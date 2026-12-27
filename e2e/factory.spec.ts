@@ -1,8 +1,10 @@
 import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
+import AxeBuilder from "@axe-core/playwright";
 import type { APIRequestContext, Page } from "@playwright/test";
 import type { RunId } from "../apps/server/src/api.ts";
 import { stubGateFile } from "../apps/server/src/modules/runs/stub.ts";
+import { themes } from "../libs/ui/src/themes/registry.ts";
 import { allowEdits, expect, test } from "./fixtures.ts";
 
 const statusLabels = {
@@ -1020,4 +1022,152 @@ test("the owner picks a trust profile in Settings: Standard runs edits without a
 	const run = await runOfTask(request, seeded.task(1));
 	await release(honeypot.gateDir, run.id);
 	await expect(section(page, "Finished")).toContainText("Edit and test");
+});
+
+test("the live floor shows working agents per step, waiting asks, queue, holds, parked tasks, and belt out as events arrive, passes axe in all themes, and respects reduced motion", async ({
+	page,
+	request,
+	honeypot,
+}) => {
+	const seeded = await seed(
+		request,
+		[
+			{
+				number: 1,
+				title: "Build search",
+				body: "@implement bash echo verify\n@review bash hold rev",
+			},
+			{ number: 2, title: "Next in line" },
+			{ number: 3, title: "Held by curator" },
+			{
+				number: 4,
+				title: "Blocked task",
+				body: '@implement tool report_outcome {"outcome":"failed","note":"Broke on purpose"}',
+			},
+		],
+		honeypot.github,
+	);
+	const factoryId = await factoryWith(request, seeded, [4, 1, 2, 3]);
+	// Hold #3 with a curator pass first.
+	const clerkId = await curatorAgent(request, "Clerk", [
+		'tool hold_task {"task":"acme/api#3","reason":"Needs spec"}',
+	]);
+	await request.put(`/api/factories/${factoryId}`, {
+		data: { curator: { agentId: clerkId, everyMinutes: 30 } },
+	});
+	await expect
+		.poll(async () => {
+			const { factory } = await (
+				await request.get(`/api/factories/${factoryId}`)
+			).json();
+			return factory.counts.held;
+		})
+		.toBe(1);
+
+	// Run #4 to blocked first (runLimit 1), then #1 starts and waits on `bash echo verify`.
+	await request.put(`/api/factories/${factoryId}`, { data: { on: true } });
+	const run4 = await runOfTask(request, seeded.task(4));
+	await release(honeypot.gateDir, run4.id);
+	const run1 = await runOfTask(request, seeded.task(1));
+
+	await page.goto(`/factory/${factoryId}/floor`);
+	const implementRoom = page.getByRole("region", { name: "Implement" });
+	const reviewRoom = page.getByRole("region", { name: "Review" });
+	const beltIn = page.getByRole("region", { name: "Belt in" });
+	const parked = page.getByRole("region", { name: "Parked" });
+	const beltOut = page.getByRole("region", { name: "Belt out" });
+	const upNext = page.getByRole("complementary", { name: "Up next" });
+
+	// #1 waits on you in Implement, #2 is queued, #3 is held, #4 is parked as blocked.
+	await expect(implementRoom).toContainText("Build search");
+	await expect(implementRoom).toContainText("Scout");
+	await expect(implementRoom).toContainText("Waiting on you");
+	await expect(upNext).toContainText("Build search");
+	await expect(upNext).toContainText("Next in line");
+	await expect(upNext).toContainText("Held by curator");
+	await expect(beltIn).toContainText("api#2");
+	await expect(beltIn).toContainText("api#3");
+	await expect(parked).toContainText("Blocked task");
+	await expect(parked).toContainText("Held: Needs spec");
+
+	// Axe accessibility check across all five Primepaw themes while live tasks populate every region.
+	for (const theme of themes) {
+		await page.evaluate(
+			async ({ id, appearance }) => {
+				const root = document.documentElement;
+				root.dataset.theme = id;
+				root.dataset.appearance = appearance;
+				root.classList.toggle("dark", appearance === "dark");
+				// Wait for theme-switch color transitions to finish before measuring contrast.
+				await new Promise<void>((resolve) =>
+					requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+				);
+				await Promise.allSettled(
+					document
+						.getAnimations()
+						.filter((animation) => animation instanceof CSSTransition)
+						.map((animation) => animation.finished),
+				);
+			},
+			{ id: theme.id, appearance: theme.appearance },
+		);
+		const results = await new AxeBuilder({ page }).analyze();
+		const report = results.violations.flatMap((v) =>
+			v.nodes.map(
+				(n) =>
+					`${v.id} (${v.impact ?? "unknown"}) [${theme.id}]: ${n.target.join(" ")}\n    ${n.failureSummary?.split("\n").slice(1).join(" ").trim()}`,
+			),
+		);
+		expect(report, `axe violations on floor in theme ${theme.id}`).toEqual([]);
+	}
+
+	// Answer #1's command request and release implement gate -> #1 moves live to Review room.
+	const reqs = (
+		await (
+			await request.get(
+				`/api/permissions/requests?waiting=true&runId=${run1.id}`,
+			)
+		).json()
+	).requests as { id: string }[];
+	expect(reqs).toHaveLength(1);
+	await request.post(`/api/permissions/requests/${reqs[0]?.id}/answer`, {
+		data: { decision: "allow" },
+	});
+	await release(honeypot.gateDir, run1.id);
+
+	// Allow review's `bash hold rev` so #1 sits in Review room while we verify live handoff & reduced motion.
+	await expect
+		.poll(async () => {
+			const list = (
+				await (
+					await request.get(
+						`/api/permissions/requests?waiting=true&runId=${run1.id}`,
+					)
+				).json()
+			).requests as { id: string }[];
+			if (list.length === 0) return false;
+			await request.post(`/api/permissions/requests/${list[0]?.id}/answer`, {
+				data: { decision: "allow" },
+			});
+			return true;
+		})
+		.toBe(true);
+
+	await expect(reviewRoom).toContainText("Build search");
+	await expect(reviewRoom).toContainText("Scout");
+
+	// Reduced motion disables all CSS animations on the live floor.
+	await page.emulateMedia({ reducedMotion: "reduce" });
+	const runningAnimations = await page.evaluate(() =>
+		[...document.querySelectorAll("main *")]
+			.map((el) => getComputedStyle(el).animationName)
+			.filter((name) => name !== "none"),
+	);
+	expect(runningAnimations).toEqual([]);
+
+	// Release review gate -> #1 finishes and lands on Belt out.
+	const reviewGate = `${honeypot.gateDir}/${run1.id}-rev.held`;
+	await expect.poll(() => existsSync(reviewGate)).toBe(true);
+	await rm(reviewGate);
+	await expect(beltOut).toContainText("api#1");
 });
