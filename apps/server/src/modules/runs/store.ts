@@ -398,7 +398,12 @@ export function createRuns(deps: {
 		});
 	};
 
-	const recordStepUsage = (runId: RunId, visit: number, usage: Usage) => {
+	const recordStepUsage = (
+		runId: RunId,
+		visit: number,
+		usage: Usage,
+		notify = false,
+	) => {
 		db.commit((tx) => {
 			const existing = tx
 				.select()
@@ -418,7 +423,7 @@ export function createRuns(deps: {
 				})
 				.where(and(eq(runSteps.runId, runId), eq(runSteps.visit, visit)))
 				.run();
-			return { value: undefined, events: [] };
+			return { value: undefined, events: notify ? changed(runId) : [] };
 		});
 	};
 
@@ -569,10 +574,10 @@ export function createRuns(deps: {
 				},
 				signal,
 			);
-			if (signal.aborted) return undefined;
 			if (visit !== undefined && end.usage !== undefined) {
-				recordStepUsage(run.id, visit.visit, end.usage);
+				recordStepUsage(run.id, visit.visit, end.usage, signal.aborted);
 			}
+			if (signal.aborted) return undefined;
 			if (end.kind === "waiting") {
 				if (!agents.listAgents().some((agent) => agent.id === agentOf.id)) {
 					permissions.endTurn(scope.owner);

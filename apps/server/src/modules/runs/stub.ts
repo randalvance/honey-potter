@@ -300,6 +300,7 @@ export function createStubRuntime(config: {
 				signal,
 			};
 			let brief = session.brief;
+			let usage: Usage | undefined;
 			try {
 				session.onSessionId?.(sessionId);
 				let cursor: Cursor = { script: session.brief, next: 0, calls: 0 };
@@ -335,7 +336,7 @@ export function createStubRuntime(config: {
 					);
 				}
 				const waiting = await play(stage, plan, cursor, session.resume);
-				const usage = stubUsage(script);
+				usage = stubUsage(script);
 				if (waiting)
 					return { kind: "waiting", sessionId, call: waiting, usage };
 				if (config.gateDir !== undefined && (session.step?.visit ?? 0) === 0) {
@@ -354,6 +355,7 @@ export function createStubRuntime(config: {
 				return {
 					kind: "failed",
 					message: error instanceof Error ? error.message : String(error),
+					...(usage === undefined ? {} : { usage }),
 				};
 			}
 		},

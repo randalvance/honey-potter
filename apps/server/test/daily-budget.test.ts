@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import BetterSqlite3 from "better-sqlite3";
@@ -509,3 +509,36 @@ test("migration 0018_daily_budget preserves every existing row in a populated da
 	).toEqual({ state: "finished", cost_usd: null });
 	verify.close();
 });
+
+test(
+	"cancelling a running step still records returned usage toward today's spend",
+	async () => {
+		const github = await gitHub([
+			ready(1, "Cancelled task", "@implement cost 0.75 900 100"),
+		]);
+		const { api, gateDir, server } = await serve(github);
+		const { agent, factory, tasks } = await factoryOn(api, server.url);
+		await ok(api.factories.budget.$put({ json: { limitUsd: 0.5 } }));
+		await setFactory(api, factory.id, { on: true });
+		await assign(api, tasks(1), agent.id);
+		const run = await runOf(api, tasks(1));
+
+		const gate = join(gateDir, `${run.id}.held`);
+		await until(async () => {
+			if (!existsSync(gate)) throw new Error("waiting for gate");
+		});
+
+		await ok(api.runs[":runId"].cancel.$post({ param: { runId: run.id } }));
+
+		const { budget } = await until(async () => {
+			const list = await ok(api.factories.$get());
+			if (list.budget.spentUsd < 0.75) {
+				throw new Error(`spend still ${list.budget.spentUsd}`);
+			}
+			return list;
+		});
+		expect(budget.spentUsd).toBeCloseTo(0.75, 4);
+		expect(budget.paused).toBe(true);
+	},
+	timeout,
+);
