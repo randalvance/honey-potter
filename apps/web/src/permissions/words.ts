@@ -7,7 +7,15 @@ import type {
 	PermissionRule,
 	PermissionSubject,
 	RuleScope,
+	TrustProfile,
 } from "@honeypot/server/api";
+
+export const trustProfileWords: Record<TrustProfile, string> = {
+	agent: "Agent's own levels",
+	careful: "Careful",
+	standard: "Standard",
+	trusted: "Trusted",
+};
 
 export const levelWords: Record<Level, string> = {
 	allow: "Allow",
@@ -132,8 +140,12 @@ export function decidedBy(by: DecidedBy): string {
 			return "You";
 		case "rule":
 			return `${by.effect === "allow" ? "Your rule" : "Your deny rule"} ${by.pattern}`;
-		case "level":
-			return `${by.tool === undefined ? kindWords(by.kind).label : `The tool ${by.tool}`} is set to ${levelWords[by.level]}`;
+		case "level": {
+			const base = `${by.tool === undefined ? kindWords(by.kind).label : `The tool ${by.tool}`} is set to ${levelWords[by.level]}`;
+			return by.profile === undefined
+				? base
+				: `${base} (${trustProfileWords[by.profile]})`;
+		}
 		case "limit":
 			return "A fixed limit";
 		case "nobody":

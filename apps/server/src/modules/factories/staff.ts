@@ -2,6 +2,10 @@ import { and, eq } from "drizzle-orm";
 import type { Reader } from "../../db.ts";
 import type { AgentSummary } from "../agents/model.ts";
 import { agents } from "../agents/schema.ts";
+import {
+	defaultTrustProfile,
+	type TrustProfile,
+} from "../permissions/model.ts";
 import { defaultFixRounds, type Step } from "../workflows/model.ts";
 import type { FactoryId } from "./model.ts";
 import { factories, factoryStepAgents } from "./schema.ts";
@@ -37,5 +41,19 @@ export function fixRoundsOf(read: Reader, factoryId: FactoryId): number {
 			.from(factories)
 			.where(eq(factories.id, factoryId))
 			.get()?.fixRounds ?? defaultFixRounds
+	);
+}
+
+/** The trust profile a factory applies to its runs. A deleted factory's runs keep the default. */
+export function trustProfileOf(
+	read: Reader,
+	factoryId: FactoryId,
+): TrustProfile {
+	return (
+		read
+			.select({ trustProfile: factories.trustProfile })
+			.from(factories)
+			.where(eq(factories.id, factoryId))
+			.get()?.trustProfile ?? defaultTrustProfile
 	);
 }

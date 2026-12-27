@@ -75,6 +75,7 @@ import { FactorySettingsSheet } from "@/factory/settings-sheet";
 import { StepTrack, stepName, taskTrack } from "@/factory/step-track";
 import { ApiRequestError } from "@/lib/api";
 import { agentQueries, factoryQueries, projectQueries } from "@/lib/queries";
+import { trustProfileWords } from "@/permissions/words";
 import { FormError } from "@/projects/form-error";
 import { RunTranscript } from "@/runs/run-transcript";
 
@@ -207,6 +208,11 @@ function FactoryView({
 				<span className="text-xs text-muted-foreground tabular-nums">
 					{factory.live} of {slots(factory.runLimit)} at work
 				</span>
+				{factory.trustProfile !== "agent" && (
+					<span className="text-xs text-muted-foreground">
+						· {trustProfileWords[factory.trustProfile]}
+					</span>
+				)}
 				<div className="ml-auto flex flex-wrap items-center gap-2">
 					{/* biome-ignore lint/a11y/noLabelWithoutControl: The label wraps Switch, which renders the switch control. */}
 					<label className="flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium">

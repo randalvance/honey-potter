@@ -42,6 +42,7 @@ import {
 	ruleChoices,
 	startingLevel,
 	subagentMessage,
+	type TrustProfile,
 } from "./model.ts";
 import {
 	permissionDecisions,
@@ -58,6 +59,8 @@ export interface GateScope {
 	/** The chat's title or the run's brief. */
 	readonly ownerLabel: string;
 	readonly projectId?: ProjectId;
+	/** Reads the factory's current trust profile for a factory run. Unset for chats and plain runs. */
+	readonly trustProfile?: (read: Reader) => TrustProfile;
 }
 
 /** What a chat or run that the server found on start still owes its request or question. */
@@ -447,6 +450,7 @@ export function createPermissions(deps: {
 				scope,
 				levelTable(tx, scope.subject),
 				rulesOf(tx, scope.subject),
+				scope.trustProfile?.(tx),
 			);
 			if (verdict.outcome === "allow") {
 				record(tx, scope, call, read.action, "allowed", verdict.by);

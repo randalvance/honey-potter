@@ -8,7 +8,7 @@ import type { AgentId, AgentSummary } from "../agents/model.ts";
 import type { Agents } from "../agents/store.ts";
 import type { Boards } from "../boards/store.ts";
 import { boardTools } from "../boards/tools.ts";
-import { fixRoundsOf, stepAgent } from "../factories/staff.ts";
+import { fixRoundsOf, stepAgent, trustProfileOf } from "../factories/staff.ts";
 import type { RequestOwner } from "../permissions/model.ts";
 import type { GateScope, PermissionsStore } from "../permissions/store.ts";
 import { repoKey, repoRef, sameRepoKey } from "../projects/model.ts";
@@ -434,6 +434,15 @@ export function createRuns(deps: {
 		owner: ownerOf(run.id),
 		ownerLabel: firstLine(run.brief),
 		projectId: run.projectId,
+		...(run.task === undefined
+			? {}
+			: {
+					trustProfile: (read) =>
+						trustProfileOf(
+							read,
+							(run.task as NonNullable<Run["task"]>).factoryId,
+						),
+				}),
 	});
 
 	/**

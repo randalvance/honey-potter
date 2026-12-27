@@ -12,6 +12,7 @@ import type { AgentId } from "../agents/model.ts";
 import { agents } from "../agents/schema.ts";
 import type { BoardId, TaskId } from "../boards/model.ts";
 import { boards, tasks } from "../boards/schema.ts";
+import type { TrustProfile } from "../permissions/model.ts";
 import type { RunId } from "../runs/model.ts";
 import { runs } from "../runs/schema.ts";
 import type { StepId } from "../workflows/model.ts";
@@ -37,6 +38,11 @@ export const factories = sqliteTable(
 		createdAt: text("created_at").notNull(),
 		/** How many times a review may send a run's work back before the task is blocked. */
 		fixRounds: integer("fix_rounds").notNull().default(2),
+		/** Which permission levels apply to agents while working for this factory. */
+		trustProfile: text("trust_profile")
+			.$type<TrustProfile>()
+			.notNull()
+			.default("agent"),
 	},
 	(t) => [uniqueIndex("factories_board").on(t.boardId)],
 );

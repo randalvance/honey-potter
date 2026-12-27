@@ -7,6 +7,7 @@ import {
 	type TaskId,
 	taskRef,
 } from "../boards/model.ts";
+import { TrustProfile } from "../permissions/model.ts";
 import type { ProjectId } from "../projects/model.ts";
 import type { PullRequest } from "../pull-requests/model.ts";
 import type { Run, RunFailure, RunId } from "../runs/model.ts";
@@ -53,6 +54,8 @@ export interface Factory {
 	readonly workflow: Workflow;
 	/** How many times a review may send a run's work back before the task is blocked. */
 	readonly fixRounds: number;
+	/** Which permission levels apply to agents while working for this factory. */
+	readonly trustProfile: TrustProfile;
 	/** The agent the factory names for each step it staffs. A step it names none for uses the task's assignee. */
 	readonly stepAgents: Readonly<Partial<Record<StepId, AgentSummary>>>;
 	/** Unset while the curator is off, which it is until a person picks its agent. */
@@ -227,6 +230,7 @@ export const FactoryChange = z
 		on: z.boolean(),
 		runLimit: FactoryRunLimit,
 		fixRounds: FixRounds,
+		trustProfile: TrustProfile,
 		/** The agent for each named step the factory staffs. `null` goes back to the task's assignee. */
 		stepAgents: z.record(StepId, AgentId.nullable()),
 		/** The curator's agent and how often it wakes. `null` turns the curator off. */

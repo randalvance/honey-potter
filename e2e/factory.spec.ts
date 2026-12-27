@@ -318,6 +318,9 @@ test("a run that asks before an edit waits beside its task, and the owner answer
 	await expect(pane).toContainText("holds this factory's slot");
 	await card.getByRole("button", { name: "Allow once" }).click();
 	await release(honeypot.gateDir, run.id);
+	// Review is a fresh step visit, so with Allow once its edit asks again.
+	await expect(card).toContainText("README.md");
+	await card.getByRole("button", { name: "Allow once" }).click();
 	await expect(pane.getByRole("heading", { name: "Finished" })).toBeVisible();
 });
 
@@ -975,4 +978,46 @@ test("reaching the daily budget pauses pickup, shows Daily budget reached on Fac
 	await release(honeypot.gateDir, secondRun.id);
 	await page.goto(`/factory/${factoryId}`);
 	await expect(section(page, "Finished")).toContainText("Waits behind budget");
+});
+
+test("the owner picks a trust profile in Settings: Standard runs edits without asking while still asking before a command", async ({
+	page,
+	request,
+	honeypot,
+}) => {
+	const seeded = await seed(
+		request,
+		[{ number: 1, title: "Edit and test", body: "@implement bash echo hi" }],
+		honeypot.github,
+		{ edits: false },
+	);
+	const factoryId = await factoryWith(request, seeded, [1]);
+
+	await page.goto(`/factory/${factoryId}/settings`);
+	const settings = page.getByRole("dialog", { name: "Factory settings" });
+	const group = settings.getByRole("group", { name: "Trust profile" });
+	await expect(
+		group.getByRole("radio", { name: /Agent's own levels/ }),
+	).toBeChecked();
+	await expect(group).toContainText(
+		"Edits in the run's own copy of the code run without asking. Commands still ask.",
+	);
+	await group.getByRole("radio", { name: /Standard/ }).check();
+	await settings.getByRole("switch", { name: "On" }).click();
+	await settings.getByRole("button", { name: "Save" }).click();
+	await expect(settings).toBeHidden();
+
+	await expect(page.getByText("Standard")).toBeVisible();
+	// Edit ran without asking, so the task stops on the bash command.
+	await expect(section(page, "Waiting on you")).toContainText("Edit and test");
+	await section(page, "Waiting on you")
+		.getByRole("button", { name: /Edit and test/ })
+		.click();
+	const pane = page.getByRole("region", { name: "Task" });
+	await expect(pane).toContainText("echo hi");
+	await pane.getByRole("button", { name: "Allow once" }).click();
+
+	const run = await runOfTask(request, seeded.task(1));
+	await release(honeypot.gateDir, run.id);
+	await expect(section(page, "Finished")).toContainText("Edit and test");
 });

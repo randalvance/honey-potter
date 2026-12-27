@@ -90,7 +90,7 @@ test("a client connected across a restart receives what was written while it was
 const workflowColumns: Record<string, Record<string, unknown>> = {
 	runs: { workflow_id: null, resumed_from: null },
 	run_parts: { visit: null },
-	factories: { fix_rounds: 2 },
+	factories: { fix_rounds: 2, trust_profile: "agent" },
 };
 
 /** The rows without the workflows migration's columns, once each holds the value an old row gets. */
@@ -1844,8 +1844,15 @@ test("every factory row stored before the curator existed is still there after t
 			budget_override_day: null,
 		})),
 	);
+	expect(after.factories, "trust profile starts at agent").toEqual(
+		(before.factories as object[]).map((row) => ({
+			...row,
+			trust_profile: "agent",
+		})),
+	);
 	expect({
 		...after,
+		factories: before.factories,
 		factory_queue_ranks: before.factory_queue_ranks,
 		factory_settings: before.factory_settings,
 	}).toEqual(before);

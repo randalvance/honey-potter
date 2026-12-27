@@ -54,6 +54,8 @@ interface Cursor {
 interface Stage {
 	/** `<runId>` or `chat-<chatId>`. Names the session's gate files. */
 	readonly id: string;
+	/** Distinct per step visit so a later visit's call ids never collide with an earlier visit's stored requests. */
+	readonly callPrefix?: string;
 	readonly cwd: string;
 	readonly scratch: string;
 	readonly access: FolderAccess;
@@ -233,12 +235,13 @@ export function createStubRuntime(config: {
 			const planned = plan[index] as Step;
 			const step = remake ? (planned.remade ?? planned) : planned;
 			const resumed = cursor.waitingCallId !== undefined && !remake;
+			const prefix = stage.callPrefix ?? stage.id;
 			const callId =
 				cursor.waitingCallId !== undefined && !remake
 					? cursor.waitingCallId
 					: cursor.calls === 0
-						? `stub-${stage.id}`
-						: `stub-${stage.id}-${cursor.calls}`;
+						? `stub-${prefix}`
+						: `stub-${prefix}-${cursor.calls}`;
 			if (!resumed) {
 				stage.onPart?.({
 					kind: "tool_call",
@@ -291,6 +294,9 @@ export function createStubRuntime(config: {
 			const sessionId = `stub-session-${session.runId}`;
 			const stage: Stage = {
 				id: session.runId,
+				...(session.step !== undefined && session.step.visit > 0
+					? { callPrefix: `${session.runId}-v${session.step.visit}` }
+					: {}),
 				cwd: session.cwd,
 				scratch: session.scratch,
 				access: session.access,
