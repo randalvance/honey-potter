@@ -4,6 +4,7 @@ import {
 	index,
 	integer,
 	primaryKey,
+	real,
 	sqliteTable,
 	text,
 } from "drizzle-orm/sqlite-core";
@@ -110,6 +111,13 @@ export const runSteps = sqliteTable(
 		to: text("handoff_to").$type<StepId | End>(),
 		head: text("head"),
 		endedAt: text("ended_at"),
+		/** Estimated cost and token use reported by the runtime for this visit, and when it was recorded. */
+		costUsd: real("cost_usd"),
+		inputTokens: integer("input_tokens"),
+		outputTokens: integer("output_tokens"),
+		cacheReadTokens: integer("cache_read_tokens"),
+		cacheCreationTokens: integer("cache_creation_tokens"),
+		usageAt: text("usage_at"),
 	},
 	(t) => [
 		primaryKey({ columns: [t.runId, t.visit] }),

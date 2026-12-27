@@ -66,6 +66,10 @@ export const factorySettings = sqliteTable(
 		runLimit: integer("run_limit").notNull(),
 		/** Pause all: no factory starts a run while it is set. */
 		paused: integer("paused", { mode: "boolean" }).notNull().default(false),
+		/** Daily spend limit in USD across all factories and curator passes. Null means off. */
+		dailyBudgetUsd: real("daily_budget_usd"),
+		/** Local YYYY-MM-DD day for which the owner chose "Keep going today", lifting the budget pause until midnight. */
+		budgetOverrideDay: text("budget_override_day"),
 	},
 	(t) => [check("factory_settings_one_row", sql`${t.id} = 1`)],
 );
@@ -140,6 +144,12 @@ export const curatorPasses = sqliteTable("curator_passes", {
 	failure: text("failure"),
 	/** The eligible tasks' ids and words when the pass started. A wake whose tasks match the last finished pass's is skipped. */
 	fingerprint: text("fingerprint").notNull(),
+	/** Estimated cost and token use reported by the runtime for this pass. */
+	costUsd: real("cost_usd"),
+	inputTokens: integer("input_tokens"),
+	outputTokens: integer("output_tokens"),
+	cacheReadTokens: integer("cache_read_tokens"),
+	cacheCreationTokens: integer("cache_creation_tokens"),
 });
 
 /** The size the curator gave a task in one factory, and why. */

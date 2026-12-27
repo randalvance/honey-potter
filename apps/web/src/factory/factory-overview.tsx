@@ -245,6 +245,8 @@ function LedgerLine({
 			) : (
 				<>You resumed every factory.</>
 			);
+		case "budget_kept_going":
+			return <>You chose to keep going past the daily budget for today.</>;
 		case "curator_failed":
 			return (
 				<>

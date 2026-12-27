@@ -2,7 +2,13 @@ import type { AgentSummary } from "../agents/model.ts";
 import type { PermissionRequest } from "../permissions/model.ts";
 import type { PullRequest } from "../pull-requests/model.ts";
 import type { Question } from "../questions/model.ts";
-import type { Run, RunFailure, RunId } from "../runs/model.ts";
+import {
+	addUsage,
+	type Run,
+	type RunFailure,
+	type RunId,
+	type Usage,
+} from "../runs/model.ts";
 import {
 	type Outcome,
 	type StepId,
@@ -23,6 +29,8 @@ export interface ReportStep {
 	readonly endedAt: string;
 	/** What the agent reported with the report_outcome tool, if it did. */
 	readonly outcome?: Outcome;
+	/** Estimated cost and token use reported by the runtime for this visit. */
+	readonly usage?: Usage;
 }
 
 /** A step agent's own note, which it wrote with report_outcome. Shown as the agent's words, never as a fact. */
@@ -68,6 +76,8 @@ export interface FinishReport {
 	readonly steps: readonly ReportStep[];
 	/** How many times the work was sent back to the step it went back to most. */
 	readonly fixRounds: number;
+	/** Estimated total cost and token use across all worked steps, when reported by the runtime. */
+	readonly usage?: Usage;
 	/** Oldest first. */
 	readonly questions: readonly Question[];
 	/** Oldest first. */
@@ -114,8 +124,18 @@ export function finishReport(input: {
 			startedAt: visit.startedAt,
 			endedAt: visit.handoff?.at ?? state.at,
 			...(visit.report && { outcome: visit.report.outcome }),
+			...(visit.usage && { usage: visit.usage }),
 		};
 	});
+	const totalUsage = steps.reduce<Usage | undefined>(
+		(acc, step) =>
+			step.usage === undefined
+				? acc
+				: acc === undefined
+					? step.usage
+					: addUsage(acc, step.usage),
+		undefined,
+	);
 	const visitsOf = new Map<StepId, number>();
 	for (const visit of visits) {
 		visitsOf.set(visit.step, (visitsOf.get(visit.step) ?? 0) + 1);
@@ -167,6 +187,7 @@ export function finishReport(input: {
 		outcome,
 		steps,
 		fixRounds,
+		...(totalUsage && { usage: totalUsage }),
 		questions: input.questions,
 		requests: input.requests,
 		...(run.resumedFrom && { resumedFrom: run.resumedFrom }),

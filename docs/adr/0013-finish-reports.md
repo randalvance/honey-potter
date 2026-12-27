@@ -1,6 +1,6 @@
 # ADR 0013: A finish report is worked out from the stored run on every read, and quotes the agents only in its look back
 
-- Status: accepted
+- Status: accepted. [ADR 0015](0015-daily-budget.md) adds runtime cost and token usage to each step and to the report.
 - Date: 2026-12-26
 
 ## Context

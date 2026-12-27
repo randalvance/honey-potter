@@ -52,6 +52,46 @@ export interface Handoff {
 	readonly at: string;
 }
 
+/** Estimated cost and token use reported by the runtime for one agent session. */
+export interface Usage {
+	readonly costUsd: number;
+	readonly inputTokens: number;
+	readonly outputTokens: number;
+	readonly cacheReadTokens: number;
+	readonly cacheCreationTokens: number;
+}
+
+export function addUsage(a: Usage, b: Usage): Usage {
+	return {
+		costUsd: a.costUsd + b.costUsd,
+		inputTokens: a.inputTokens + b.inputTokens,
+		outputTokens: a.outputTokens + b.outputTokens,
+		cacheReadTokens: a.cacheReadTokens + b.cacheReadTokens,
+		cacheCreationTokens: a.cacheCreationTokens + b.cacheCreationTokens,
+	};
+}
+
+/** Combines cumulative session totals across resumes without losing recorded spend on a zeroed error result. */
+export function mergeUsage(
+	existing: Usage | undefined,
+	incoming: Usage,
+): Usage {
+	if (existing === undefined) return incoming;
+	return {
+		costUsd: Math.max(existing.costUsd, incoming.costUsd),
+		inputTokens: Math.max(existing.inputTokens, incoming.inputTokens),
+		outputTokens: Math.max(existing.outputTokens, incoming.outputTokens),
+		cacheReadTokens: Math.max(
+			existing.cacheReadTokens,
+			incoming.cacheReadTokens,
+		),
+		cacheCreationTokens: Math.max(
+			existing.cacheCreationTokens,
+			incoming.cacheCreationTokens,
+		),
+	};
+}
+
 /** One visit of one step in a run that follows a workflow. */
 export interface RunStep {
 	/** 0 for the run's first visit, counting up. */
@@ -66,6 +106,8 @@ export interface RunStep {
 	readonly report?: { readonly outcome: Outcome; readonly note: string };
 	/** Set once the run left the step. */
 	readonly handoff?: Handoff;
+	/** Estimated cost and token use reported by the runtime for this step visit. */
+	readonly usage?: Usage;
 }
 
 /**

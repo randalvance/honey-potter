@@ -59,6 +59,7 @@ export async function serve(
 	dbPath = tempDbPath(),
 	syncEveryMs?: number,
 	curatorPassMs?: number,
+	now?: () => Date,
 ) {
 	const gateDir = join(dirname(dbPath), "gate");
 	mkdirSync(gateDir, { recursive: true });
@@ -67,6 +68,7 @@ export async function serve(
 		runtime: { kind: "stub", gateDir },
 		...(syncEveryMs === undefined ? {} : { syncEveryMs }),
 		...(curatorPassMs === undefined ? {} : { curatorPassMs }),
+		...(now === undefined ? {} : { now }),
 	});
 	return { server, dbPath, gateDir, api: hc<AppType>(server.url.href).api };
 }

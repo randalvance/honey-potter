@@ -1,23 +1,27 @@
 import type {
 	AgentSummary,
 	AskingAgent,
+	DailyBudget,
 	FactoryId,
 	FactoryState,
 	FactoryTask,
 	FactoryTaskState,
 	ProjectSummary,
 	RunFailure,
+	Usage,
 } from "@honeypot/server/api";
 import { Badge, Button, cn, toast } from "@primepaw/ui";
 import { useMutation } from "@tanstack/react-query";
 import { CircleAlertIcon, PauseIcon, ShieldAlertIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { Link } from "react-router";
 import { ticketRef } from "@/boards/parts";
 import { client, unwrap } from "@/lib/api";
 
 export const factoryStateWords: Record<FactoryState, string> = {
 	off: "Off",
 	paused: "Paused",
+	budget_reached: "Daily budget reached",
 	idle: "Idle",
 	running: "Running",
 	at_limit: "At its limit",
@@ -26,6 +30,7 @@ export const factoryStateWords: Record<FactoryState, string> = {
 const factoryTone: Record<FactoryState, string> = {
 	off: "border-dashed border-border text-muted-foreground",
 	paused: "border-warning/60 text-warning-foreground",
+	budget_reached: "border-warning/60 text-warning-foreground",
 	idle: "border-border text-foreground",
 	running: "bg-info/15 text-foreground",
 	at_limit: "border-warning/60 text-warning-foreground",
@@ -41,7 +46,9 @@ export function FactoryStateBadge({ state }: { state: FactoryState }) {
 			{state === "running" && (
 				<span className="size-1.5 animate-pulse rounded-full bg-info" />
 			)}
-			{state === "at_limit" && <CircleAlertIcon />}
+			{(state === "at_limit" || state === "budget_reached") && (
+				<CircleAlertIcon />
+			)}
 			{state === "paused" && <PauseIcon />}
 			{factoryStateWords[state]}
 		</Badge>
@@ -219,6 +226,106 @@ export function useSetPaused() {
 			}),
 		onError: (error) => toast.error(error.message),
 	});
+}
+
+export function useSetBudget() {
+	return useMutation({
+		mutationFn: (limitUsd: number | null) =>
+			unwrap(client.api.factories.budget.$put({ json: { limitUsd } })),
+		onError: (error) => toast.error(error.message),
+	});
+}
+
+export function useKeepGoingToday() {
+	return useMutation({
+		mutationFn: () => unwrap(client.api.factories.budget["keep-going"].$post()),
+		onSuccess: () =>
+			toast("Keeping going today", {
+				description:
+					"The daily budget pause is lifted until local midnight. Pickup and curators resume now.",
+			}),
+		onError: (error) => toast.error(error.message),
+	});
+}
+
+export function formatUsd(usd: number): string {
+	if (usd <= 0) return "$0.00";
+	if (usd < 0.01) return `$${usd.toFixed(4)}`;
+	return `$${usd.toFixed(2)}`;
+}
+
+export function formatTokens(usage: Usage): string {
+	const cached = usage.cacheReadTokens + usage.cacheCreationTokens;
+	const total = usage.inputTokens + usage.outputTokens + cached;
+	const parts = [
+		`${usage.inputTokens.toLocaleString()} in`,
+		`${usage.outputTokens.toLocaleString()} out`,
+		...(cached > 0 ? [`${cached.toLocaleString()} cached`] : []),
+	];
+	return `${total.toLocaleString()} tokens (${parts.join(", ")})`;
+}
+
+export function DailyBudgetBanner({
+	budget,
+	settingsHref,
+}: {
+	budget: DailyBudget;
+	settingsHref?: string;
+}) {
+	const keepGoing = useKeepGoingToday();
+	if (!budget.paused && !budget.keepGoingToday) return null;
+	const spent = formatUsd(budget.spentUsd);
+	const limit =
+		budget.limitUsd === undefined ? undefined : formatUsd(budget.limitUsd);
+	if (!budget.paused && budget.keepGoingToday) {
+		return (
+			<div
+				role="status"
+				className="flex flex-wrap items-center gap-3 rounded-xl border bg-card px-4 py-3 text-sm"
+			>
+				<CircleAlertIcon className="size-4 shrink-0 text-warning" />
+				<p className="min-w-0 flex-1">
+					<span className="font-medium">Daily budget reached</span>{" "}
+					<span className="text-muted-foreground tabular-nums">
+						({spent}
+						{limit ? ` of ${limit}` : ""} spent today). Keeping going until
+						local midnight.
+					</span>
+				</p>
+			</div>
+		);
+	}
+	return (
+		<div
+			role="status"
+			className="flex flex-wrap items-center gap-3 rounded-xl border border-l-2 border-l-warning bg-card px-4 py-3"
+		>
+			<CircleAlertIcon className="size-4 shrink-0 text-warning" />
+			<div className="min-w-0 flex-1">
+				<p className="text-sm font-medium">Daily budget reached</p>
+				<p className="text-xs text-muted-foreground tabular-nums">
+					{spent}
+					{limit ? ` of ${limit}` : ""} spent today across all factories and
+					curators. Running steps finish; nothing new starts until local
+					midnight, you raise the budget, or you keep going today.
+				</p>
+			</div>
+			<div className="flex flex-wrap items-center gap-2">
+				{settingsHref && (
+					<Button variant="outline" size="sm" asChild>
+						<Link to={settingsHref}>Raise budget</Link>
+					</Button>
+				)}
+				<Button
+					size="sm"
+					disabled={keepGoing.isPending}
+					onClick={() => keepGoing.mutate()}
+				>
+					Keep going today
+				</Button>
+			</div>
+		</div>
+	);
 }
 
 export function useSetFactory(factoryId: FactoryId) {

@@ -1080,7 +1080,13 @@ test("every factory row stored before queue order and Pause all existed is still
 	});
 	const after = dump(upgraded);
 	expect(after.factory_settings, "Pause all starts off").toEqual([
-		{ id: 1, run_limit: 3, paused: 0 },
+		{
+			id: 1,
+			run_limit: 3,
+			paused: 0,
+			daily_budget_usd: null,
+			budget_override_day: null,
+		},
 	]);
 	expect({ ...after, factory_settings: before.factory_settings }).toEqual(
 		before,
@@ -1831,9 +1837,17 @@ test("every factory row stored before the curator existed is still there after t
 			by_owner: 1,
 		})),
 	);
+	expect(after.factory_settings, "daily budget starts off").toEqual(
+		(before.factory_settings as object[]).map((row) => ({
+			...row,
+			daily_budget_usd: null,
+			budget_override_day: null,
+		})),
+	);
 	expect({
 		...after,
 		factory_queue_ranks: before.factory_queue_ranks,
+		factory_settings: before.factory_settings,
 	}).toEqual(before);
 	expect(upgraded.pragma("foreign_key_check"), "no dangling reference").toEqual(
 		[],

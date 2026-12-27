@@ -33,6 +33,7 @@ export async function startFresh(
 		runtime = { kind: "stub" },
 		syncEveryMs,
 		curatorPassMs,
+		now,
 	}: {
 		port?: number;
 		github?: GitHubConfig;
@@ -41,6 +42,7 @@ export async function startFresh(
 		runtime?: RuntimeConfig;
 		syncEveryMs?: number;
 		curatorPassMs?: number;
+		now?: () => Date;
 	} = {},
 ) {
 	vi.resetModules();
@@ -54,6 +56,7 @@ export async function startFresh(
 		runtime,
 		...(syncEveryMs === undefined ? {} : { syncEveryMs }),
 		...(curatorPassMs === undefined ? {} : { curatorPassMs }),
+		...(now === undefined ? {} : { now }),
 	});
 	onTestFinished(() => server.stop());
 	return server;
