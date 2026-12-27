@@ -15,6 +15,8 @@ import {
 	type AgentToolSet,
 	type ChatTurn,
 	type ChatTurnEnd,
+	type CuratorEnd,
+	type CuratorSession,
 	type PermissionGate,
 	type RuntimeAdapter,
 	type Session,
@@ -245,7 +247,75 @@ export function createClaudeRuntime(deps: Deps): RuntimeAdapter {
 				signal.removeEventListener("abort", abort);
 			}
 		},
+
+		curate: (session, signal) => curate(session, signal, deps),
 	};
+}
+
+/**
+ * A curator pass: no built-in tools, no skills, none of the agent's own MCP servers, only Honeypot's curator tools,
+ * which the gate allows and nothing else. The sandbox and the hook stay on as for every session.
+ */
+async function curate(
+	session: CuratorSession,
+	signal: AbortSignal,
+	deps: Deps,
+): Promise<CuratorEnd> {
+	const abortController = new AbortController();
+	const abort = () => abortController.abort(signal.reason);
+	signal.addEventListener("abort", abort, { once: true });
+	let tools: ToolServer | undefined;
+	try {
+		signal.throwIfAborted();
+		await mkdir(session.cwd, { recursive: true });
+		await mkdir(join(session.scratch, "claude"), { recursive: true });
+		tools = await serveTools(session.tools);
+		const access = withClaudeFolders(
+			session.access,
+			session.cwd,
+			session.scratch,
+			undefined,
+		);
+		const options: Options = {
+			cwd: session.cwd,
+			...confine(access, session.cwd, deps.hiddenDirs, {}, session.permissions),
+			...(deps.executablePath === undefined
+				? {}
+				: { pathToClaudeCodeExecutable: deps.executablePath }),
+			systemPrompt: session.systemPrompt,
+			tools: [],
+			settingSources: [],
+			strictMcpConfig: true,
+			mcpServers: { [toolServerName]: tools.config },
+			permissionMode,
+			disallowedTools,
+			maxTurns: 40,
+			env: agentEnv(session.scratch, {}),
+			abortController,
+		};
+		for await (const message of query({ prompt: session.brief, options })) {
+			if (message.type !== "result") continue;
+			if (message.subtype === "success" && !message.is_error) {
+				return { kind: "finished" };
+			}
+			return {
+				kind: "failed",
+				message:
+					message.subtype === "success"
+						? message.result
+						: [message.subtype, ...message.errors].join(": "),
+			};
+		}
+		return { kind: "failed", message: "the agent stopped without a result" };
+	} catch (error) {
+		return {
+			kind: "failed",
+			message: error instanceof Error ? error.message : String(error),
+		};
+	} finally {
+		tools?.close();
+		signal.removeEventListener("abort", abort);
+	}
 }
 
 function runOptions(

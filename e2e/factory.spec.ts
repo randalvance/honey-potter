@@ -753,3 +753,153 @@ test("a task retried twice at review points every later attempt at the implement
 	).toBeVisible();
 	await expect(done).toContainText("Wrote the change.");
 });
+
+/** An agent whose system prompt the stub runtime's curator plays as a script of Honeypot tool calls. */
+async function curatorAgent(
+	request: APIRequestContext,
+	name: string,
+	script: string[],
+) {
+	const agent = await request.post("/api/agents", {
+		data: {
+			name,
+			profile: { systemPrompt: script.join("\n"), skills: [], mcpServers: {} },
+		},
+	});
+	expect(agent.status()).toBe(201);
+	return (await agent.json()).agent.id as string;
+}
+
+test("the owner picks a factory's curator agent and how often it wakes in Settings, and turns it off again", async ({
+	page,
+	request,
+	honeypot,
+}) => {
+	const seeded = await seed(request, [], honeypot.github);
+	const factoryId = await factoryWith(request, seeded, []);
+	const clerkId = await curatorAgent(request, "Clerk", []);
+
+	await page.goto(`/factory/${factoryId}/settings`);
+	const settings = page.getByRole("dialog", { name: "Factory settings" });
+	const agent = settings.getByLabel("Curator agent");
+	const every = settings.getByLabel("Wakes every (minutes)");
+	await expect(agent).toHaveValue("");
+	await expect(every).toBeDisabled();
+	await agent.selectOption({ label: "Clerk" });
+	await every.fill("45");
+	await settings.getByRole("button", { name: "Save" }).click();
+	await expect(settings).toBeHidden();
+
+	await page.reload();
+	await page.getByRole("link", { name: "Settings" }).click();
+	await expect(agent).toHaveValue(clerkId);
+	await expect(every).toHaveValue("45");
+	await agent.selectOption({ label: "Off" });
+	await settings.getByRole("button", { name: "Save" }).click();
+	await expect(settings).toBeHidden();
+
+	await page.reload();
+	await page.getByRole("link", { name: "Settings" }).click();
+	await expect(agent).toHaveValue("");
+	await expect(every).toHaveValue("30");
+});
+
+test("the curator sizes, orders, and holds queued tasks, one click releases a held task into the queue, and the ledger lists every decision and override", async ({
+	page,
+	request,
+	honeypot,
+}) => {
+	const seeded = await seed(
+		request,
+		[
+			{ number: 1, title: "Fix the typo" },
+			{ number: 2, title: "Add sessions" },
+			{ number: 3, title: "Make it better" },
+		],
+		honeypot.github,
+	);
+	const factoryId = await factoryWith(request, seeded, [1, 2, 3]);
+	const clerkId = await curatorAgent(request, "Clerk", [
+		'tool size_task {"task":"acme/api#1","size":"S","reason":"One string to change"}',
+		'tool size_task {"task":"acme/api#2","size":"L","reason":"Touches the session store"}',
+		'tool set_queue_order {"tasks":["acme/api#2","acme/api#1"],"reason":"Sessions unblock the rest"}',
+		'tool hold_task {"task":"acme/api#3","reason":"Unclear: no acceptance criteria"}',
+	]);
+	await page.goto(`/factory/${factoryId}`);
+	await request.put(`/api/factories/${factoryId}`, {
+		data: { curator: { agentId: clerkId, everyMinutes: 30 } },
+	});
+
+	const held = section(page, "Held");
+	await expect(held).toContainText("Make it better");
+	await expect(held).toContainText("Held: Unclear: no acceptance criteria");
+	const queue = section(page, "Queue");
+	await expect(queue.getByRole("listitem")).toHaveText([
+		/api#2.*1st in line.*Add sessions.*Size L: Touches the session store/,
+		/api#1.*2nd in line.*Fix the typo.*Size S: One string to change/,
+	]);
+
+	await held.getByRole("button", { name: "Release api#3" }).click();
+	await expect(section(page, "Held")).toHaveCount(0);
+	const released = queue.getByRole("listitem").filter({ hasText: "api#3" });
+	await expect(released).toContainText("You released this.");
+	await released
+		.getByRole("button", { name: "Let the curator decide on api#3" })
+		.click();
+	await expect(released).not.toContainText("You released this.");
+
+	await page.getByRole("link", { name: "Overview" }).click();
+	const ledger = page.getByRole("table", { name: "Factory ledger" });
+	await expect(ledger.getByRole("row")).toContainText([
+		"What happened",
+		"You let the curator decide on acme/api#3 Make it better again.",
+		"You released acme/api#3 Make it better into the queue.",
+	]);
+	for (const line of [
+		"Curator Clerk put acme/api#2 Add sessions 1st in the queue (was 2nd): Sessions unblock the rest",
+		"Curator Clerk sized acme/api#1 Fix the typo S: One string to change",
+		"Curator Clerk sized acme/api#2 Add sessions L: Touches the session store",
+		"Curator Clerk held acme/api#3 Make it better out of the queue: Unclear: no acceptance criteria",
+	]) {
+		await expect(ledger).toContainText(line);
+	}
+	await expect(page.getByRole("list", { name: "Counts" })).toContainText(
+		"Held0",
+	);
+});
+
+test("a failed curator pass changes nothing, and the ledger and Settings say why", async ({
+	page,
+	request,
+	honeypot,
+}) => {
+	const seeded = await seed(
+		request,
+		[{ number: 1, title: "Fix the typo" }],
+		honeypot.github,
+	);
+	const factoryId = await factoryWith(request, seeded, [1]);
+	const grumpId = await curatorAgent(request, "Grump", [
+		'tool hold_task {"task":"acme/api#1","reason":"Not today"}',
+		"fail: the model is overloaded",
+	]);
+	await request.put(`/api/factories/${factoryId}`, {
+		data: { curator: { agentId: grumpId, everyMinutes: 30 } },
+	});
+
+	await page.goto(`/factory/${factoryId}/overview`);
+	await expect(
+		page.getByRole("table", { name: "Factory ledger" }),
+	).toContainText(
+		"Curator Grump's pass failed: the model is overloaded. Nothing changed.",
+	);
+	await page.getByRole("link", { name: "Tasks" }).click();
+	await expect(section(page, "Queue")).toContainText("Fix the typo");
+	await expect(section(page, "Held")).toHaveCount(0);
+	await page.getByRole("link", { name: "Settings" }).click();
+	await expect(
+		page.getByRole("dialog", { name: "Factory settings" }),
+	).toContainText(
+		/The last pass failed .* ago: the model is overloaded\. Nothing changed\./,
+	);
+});

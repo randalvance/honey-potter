@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
 import { and, asc, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import type { Database, Reader, Tx } from "../../db.ts";
 import type { ServerEventType } from "../../events.ts";
@@ -6,6 +8,7 @@ import { ApiError, notFound } from "../../http.ts";
 import { events as eventRows } from "../../schema.ts";
 import type { AgentId, AgentSummary } from "../agents/model.ts";
 import { agents as agentRows } from "../agents/schema.ts";
+import type { Agents } from "../agents/store.ts";
 import type { BoardId, BoardTask, TaskId } from "../boards/model.ts";
 import {
 	boards as boardRows,
@@ -20,14 +23,29 @@ import type { Projects } from "../projects/store.ts";
 import type { PullRequests } from "../pull-requests/store.ts";
 import type { QuestionsStore } from "../questions/store.ts";
 import type { Run, RunId, TaskRun } from "../runs/model.ts";
+import type { RuntimeAdapter } from "../runs/runtime.ts";
 import { runs as runRows } from "../runs/schema.ts";
 import type { Runs } from "../runs/store.ts";
 import { type StepId, seedWorkflow, stepOf } from "../workflows/model.ts";
 import { workflowOf } from "../workflows/store.ts";
 import {
+	type CuratedTask,
+	curatorBrief,
+	curatorGate,
+	curatorSystemPrompt,
+	curatorTools,
+	type Decisions,
+	fingerprint,
+	noDecisions,
+	ownerKept,
+	planOrder,
+} from "./curator.ts";
+import {
 	type AllFactoriesLimit,
 	type AllFactoriesLimitChange,
 	type AskingAgent,
+	type Curator,
+	CuratorPassId,
 	defaultAllFactoriesRunLimit,
 	defaultRunLimit,
 	type Factory,
@@ -40,21 +58,28 @@ import {
 	type FactoryTask,
 	type FactoryTaskState,
 	type InboxFactoryTask,
+	type LedgerChange,
 	type LedgerEntry,
 	type LedgerTask,
 	type NewFactory,
 	type PauseChange,
 	type QueueMove,
+	type SizeNote,
 	taskBrief,
 } from "./model.ts";
 import { type FinishReport, finishReport } from "./report.ts";
 import {
+	curatorPasses,
 	factories,
+	factoryCurators,
+	factoryHolds,
+	factoryLedger,
 	factoryQueueRanks,
 	factoryRetries,
 	factorySettings,
 	factoryStepAgents,
 	factoryTakeOuts,
+	factoryTaskSizes,
 } from "./schema.ts";
 import { stepAgent } from "./staff.ts";
 
@@ -86,6 +111,13 @@ export interface Factories {
 	 * stops, or a blocked run, no longer blocks the task. A finished task is a `conflict`.
 	 */
 	takeOut(id: FactoryId, taskId: TaskId): FactoryDetail;
+	/** Puts a task the curator held back in the queue. The curator never holds it again until the owner hands it back. A task that is not held is a `conflict`. */
+	release(id: FactoryId, taskId: TaskId): FactoryDetail;
+	/**
+	 * Lets the curator place and hold a task again that the owner placed or released. The task keeps its place until
+	 * the curator's next pass. A task the owner kept neither way is a `conflict`.
+	 */
+	handBack(id: FactoryId, taskId: TaskId): FactoryDetail;
 	/** What the Inbox lists from every factory. */
 	inbox(): FactoryInbox;
 	/**
@@ -117,10 +149,20 @@ const pickupAfter: ReadonlySet<ServerEventType> = new Set([
 
 const pickupEveryMs = 60_000;
 
+/** How often the curator timer looks for a factory whose curator is due. */
+const curatorTickMs = 60_000;
+
+export const defaultCuratorPassMs = 5 * 60_000;
+
+/** How long past its limit a running pass waits before another wake takes it for a stopped process's. */
+const staleGraceMs = 60_000;
+
+const stalePass = "Honeypot stopped during the pass";
+
 export const defaultSyncEveryMs = 10 * 60_000;
 
 /** How many entries a ledger shows, and how many finished tasks the Inbox lists. */
-const ledgerLength = 30;
+const ledgerLength = 50;
 const inboxFinished = 20;
 
 /** Below every assignment's id, so a retry with no stored place still sorts first, oldest first. */
@@ -138,12 +180,39 @@ export function createFactories(deps: {
 	readonly permissions: PermissionsStore;
 	readonly questions: QuestionsStore;
 	readonly pullRequests: PullRequests;
+	readonly agents: Agents;
+	readonly runtime: RuntimeAdapter;
+	/** Each curator pass gets an empty folder of its own under `<workspaceDir>/curators`. */
+	readonly workspaceDir: string;
 	/** The sync period of the timed sync. */
 	readonly syncEveryMs?: number;
+	/** How long a curator pass may run before it fails. */
+	readonly curatorPassMs?: number;
 }): Factories {
-	const { db, boards, projects, runs, permissions, questions, pullRequests } =
-		deps;
+	const {
+		db,
+		boards,
+		projects,
+		runs,
+		permissions,
+		questions,
+		pullRequests,
+		agents,
+		runtime,
+	} = deps;
 	const syncEveryMs = deps.syncEveryMs ?? defaultSyncEveryMs;
+	const curatorPassMs = deps.curatorPassMs ?? defaultCuratorPassMs;
+	/** The passes this process runs, by factory, so a factory never has two at once here. */
+	const passing = new Map<
+		FactoryId,
+		{ controller: AbortController; done: Promise<void> }
+	>();
+	/** When this process last woke each factory's curator, so a wake that found nothing new waits for the next period. */
+	const woken = new Map<FactoryId, number>();
+	/** Factories woken while their pass ran here. Each looks again when the pass ends, so a sync during a pass is not lost. */
+	const wakeAgain = new Set<FactoryId>();
+	let curatorTimer: NodeJS.Timeout | undefined;
+	let wakeScheduled = false;
 	let started = false;
 	let closing: Promise<void> | undefined;
 	let stopListening: (() => void) | undefined;
@@ -219,7 +288,7 @@ export function createFactories(deps: {
 	const queueRanks = (
 		read: Reader,
 		factoryId: FactoryId,
-	): Map<TaskId, { assignedSeq: number; rank: number }> =>
+	): Map<TaskId, { assignedSeq: number; rank: number; byOwner: boolean }> =>
 		new Map(
 			read
 				.select()
@@ -227,6 +296,29 @@ export function createFactories(deps: {
 				.where(eq(factoryQueueRanks.factoryId, factoryId))
 				.all()
 				.map((row) => [row.taskId, row]),
+		);
+
+	const holdsOf = (read: Reader, factoryId: FactoryId) =>
+		new Map(
+			read
+				.select()
+				.from(factoryHolds)
+				.where(eq(factoryHolds.factoryId, factoryId))
+				.all()
+				.map((row) => [row.taskId, row]),
+		);
+
+	const sizesOf = (read: Reader, factoryId: FactoryId) =>
+		new Map(
+			read
+				.select()
+				.from(factoryTaskSizes)
+				.where(eq(factoryTaskSizes.factoryId, factoryId))
+				.all()
+				.map((row): [TaskId, SizeNote] => [
+					row.taskId,
+					{ size: row.size, reason: row.reason, at: row.at },
+				]),
 		);
 
 	/** When a person last assigned each task, as the seq of its activity entry. */
@@ -282,7 +374,49 @@ export function createFactories(deps: {
 					{ id, name },
 				]),
 		),
+		...curatorOf(read, row.id),
 	});
+
+	const curatorOf = (
+		read: Reader,
+		factoryId: FactoryId,
+	): { curator?: Curator } => {
+		const row = read
+			.select({
+				id: agentRows.id,
+				name: agentRows.name,
+				everyMinutes: factoryCurators.everyMinutes,
+			})
+			.from(factoryCurators)
+			.innerJoin(agentRows, eq(agentRows.id, factoryCurators.agentId))
+			.where(eq(factoryCurators.factoryId, factoryId))
+			.get();
+		if (row === undefined) return {};
+		const last = read
+			.select()
+			.from(curatorPasses)
+			.where(eq(curatorPasses.factoryId, factoryId))
+			.orderBy(desc(rowid))
+			.limit(1)
+			.get();
+		return {
+			curator: {
+				agent: { id: row.id, name: row.name },
+				everyMinutes: row.everyMinutes,
+				...(last === undefined
+					? {}
+					: {
+							lastPass: {
+								id: last.id,
+								state: last.state,
+								startedAt: last.startedAt,
+								...(last.endedAt === null ? {} : { endedAt: last.endedAt }),
+								...(last.failure === null ? {} : { failure: last.failure }),
+							},
+						}),
+			},
+		};
+	};
 
 	/**
 	 * The one place that says what a factory would start and what it shows for each task. Pickup and every read of a
@@ -309,6 +443,8 @@ export function createFactories(deps: {
 		const newest = newestRuns(read, ids);
 		const assigned = assignedOrder(read, ids);
 		const ranks = queueRanks(read, row.id);
+		const holds = holdsOf(read, row.id);
+		const sizes = sizesOf(read, row.id);
 		const keys = new Map<TaskId, number>();
 		const keyOf = (taskId: TaskId, retried?: number): number => {
 			const seq = assigned.get(taskId);
@@ -316,6 +452,40 @@ export function createFactories(deps: {
 			if (moved !== undefined && moved.assignedSeq === seq) return moved.rank;
 			if (retried !== undefined) return retried - retriedBefore;
 			return seq ?? Number.MAX_SAFE_INTEGER;
+		};
+		/** A person moved it or retried it for this assignment, so the curator orders around it. */
+		const placedByOwner = (taskId: TaskId, retried?: number): boolean => {
+			const moved = ranks.get(taskId);
+			if (moved !== undefined && moved.assignedSeq === assigned.get(taskId)) {
+				return moved.byOwner;
+			}
+			return retried !== undefined;
+		};
+		const held: FactoryTask[] = [];
+		/** A task pickup could take: queued, or held when the curator held it and the owner has not released it. */
+		const wouldQueue = (task: BoardTask, run?: Run, retried?: number) => {
+			const hold = holds.get(task.id);
+			const size = sizes.get(task.id);
+			const base = {
+				task,
+				...(run === undefined ? {} : { run }),
+				...(size === undefined ? {} : { size }),
+			};
+			keys.set(task.id, keyOf(task.id, retried));
+			if (hold !== undefined && hold.releasedAt === null) {
+				held.push({
+					state: "held",
+					...base,
+					hold: { reason: hold.reason, at: hold.heldAt },
+				});
+				return;
+			}
+			queue.push({
+				state: "queued",
+				...base,
+				...(placedByOwner(task.id, retried) ? { ownerPlaced: true } : {}),
+				...(hold === undefined ? {} : { ownerReleased: true }),
+			});
 		};
 		const pulls = pullRequests.of(
 			read,
@@ -330,8 +500,7 @@ export function createFactories(deps: {
 			const found = newest.get(task.id);
 			if (found === undefined) {
 				if (eligible(task)) {
-					queue.push({ state: "queued", task });
-					keys.set(task.id, keyOf(task.id));
+					wouldQueue(task);
 				} else if (
 					task.agent === undefined &&
 					task.issue.state === "open" &&
@@ -342,12 +511,14 @@ export function createFactories(deps: {
 				continue;
 			}
 			const { run, retried } = found;
+			const size = sizes.get(task.id);
+			const sized = size === undefined ? {} : { size };
 			switch (run.state.kind) {
 				case "running":
-					rest.push({ state: "in_flight", task, run });
+					rest.push({ state: "in_flight", task, run, ...sized });
 					break;
 				case "waiting":
-					rest.push({ state: "waiting", task, run });
+					rest.push({ state: "waiting", task, run, ...sized });
 					break;
 				case "succeeded":
 					rest.push({
@@ -355,29 +526,30 @@ export function createFactories(deps: {
 						task,
 						run,
 						pullRequest: pulls.get(run.id) ?? { state: "opening" },
+						...sized,
 					});
 					break;
 				case "failed":
 					if (retried !== undefined && eligible(task)) {
-						queue.push({ state: "queued", task, run });
-						keys.set(task.id, keyOf(task.id, retried));
+						wouldQueue(task, run, retried);
 					} else {
-						rest.push({ state: "blocked", task, run });
+						rest.push({ state: "blocked", task, run, ...sized });
 					}
 					break;
 			}
 		}
 		const keyFor = (entry: FactoryTask) =>
 			keys.get(entry.task.id) ?? Number.MAX_SAFE_INTEGER;
-		queue.sort(
-			(a, b) =>
-				keyFor(a) - keyFor(b) || a.task.issue.number - b.task.issue.number,
-		);
+		const byKey = (a: FactoryTask, b: FactoryTask) =>
+			keyFor(a) - keyFor(b) || a.task.issue.number - b.task.issue.number;
+		queue.sort(byKey);
+		held.sort(byKey);
 		const age = new Map([...newest.keys()].map((id, index) => [id, index]));
 		rest.sort((a, b) => (age.get(a.task.id) ?? 0) - (age.get(b.task.id) ?? 0));
-		const ordered = [...queue, ...rest];
+		const ordered = [...queue, ...held, ...rest];
 		const counts: Record<FactoryTaskState, number> = {
 			queued: 0,
+			held: 0,
 			in_flight: 0,
 			waiting: 0,
 			blocked: 0,
@@ -411,7 +583,7 @@ export function createFactories(deps: {
 				asking: askingAgents(
 					ordered.flatMap((entry) => {
 						const assignee =
-							entry.state === "queued"
+							entry.state === "queued" || entry.state === "held"
 								? entry.task.agent
 								: entry.state === "in_flight" || entry.state === "waiting"
 									? entry.run.agent
@@ -604,6 +776,7 @@ export function createFactories(deps: {
 		},
 
 		update(id, change) {
+			let curatorChanged = false;
 			db.commit((tx) => {
 				const row = requireFactory(tx, id);
 				const next = {
@@ -664,6 +837,41 @@ export function createFactories(deps: {
 						})
 						.run();
 				}
+				if (change.curator !== undefined) {
+					const before = tx
+						.select()
+						.from(factoryCurators)
+						.where(eq(factoryCurators.factoryId, id))
+						.get();
+					if (change.curator === null) {
+						if (before) {
+							tx.delete(factoryCurators)
+								.where(eq(factoryCurators.factoryId, id))
+								.run();
+							staffed = true;
+						}
+					} else if (
+						before?.agentId !== change.curator.agentId ||
+						before.everyMinutes !== change.curator.everyMinutes
+					) {
+						const agent = tx
+							.select({ id: agentRows.id })
+							.from(agentRows)
+							.where(eq(agentRows.id, change.curator.agentId))
+							.get();
+						if (!agent) throw new ApiError(notFound("agent").error);
+						const values = { factoryId: id, ...change.curator };
+						tx.insert(factoryCurators)
+							.values(values)
+							.onConflictDoUpdate({
+								target: factoryCurators.factoryId,
+								set: change.curator,
+							})
+							.run();
+						staffed = true;
+						curatorChanged = before?.agentId !== change.curator.agentId;
+					}
+				}
 				if (
 					!staffed &&
 					next.on === row.on &&
@@ -684,6 +892,8 @@ export function createFactories(deps: {
 					],
 				};
 			});
+			// A new curator looks at the queue at once, rather than at its first timer or sync.
+			if (curatorChanged) wake(id);
 			return factoryOf(id);
 		},
 
@@ -805,9 +1015,18 @@ export function createFactories(deps: {
 					order.splice(place, 0, queue[from] as FactoryTask);
 					order.forEach((entry, index) => {
 						const seq = assigned.get(entry.task.id);
-						if (seq !== undefined) setRank(tx, id, entry.task.id, seq, index);
+						if (seq === undefined) return;
+						const owner =
+							entry.task.id === taskId ||
+							(entry.state === "queued" && entry.ownerPlaced === true);
+						setRank(tx, id, entry.task.id, seq, index, owner);
 					});
 				}
+				record(tx, id, taskId, {
+					kind: "moved",
+					from: from + 1,
+					to: place + 1,
+				});
 				return {
 					value: undefined,
 					events: [{ type: "factory.changed", factoryId: id }],
@@ -851,6 +1070,75 @@ export function createFactories(deps: {
 					}
 				}
 			}
+			return getDetail(id);
+		},
+
+		release(id, taskId) {
+			db.commit((tx) => {
+				const entry = build(tx, requireFactory(tx, id)).detail.tasks.find(
+					(candidate) => candidate.task.id === taskId,
+				);
+				if (entry?.state !== "held") {
+					throw new ApiError({
+						code: "conflict",
+						message: "only a held task can be released",
+					});
+				}
+				tx.update(factoryHolds)
+					.set({ releasedAt: new Date().toISOString() })
+					.where(
+						and(
+							eq(factoryHolds.factoryId, id),
+							eq(factoryHolds.taskId, taskId),
+						),
+					)
+					.run();
+				record(tx, id, taskId, { kind: "released" });
+				return {
+					value: undefined,
+					events: [{ type: "factory.changed", factoryId: id }],
+				};
+			});
+			return getDetail(id);
+		},
+
+		handBack(id, taskId) {
+			db.commit((tx) => {
+				const built = build(tx, requireFactory(tx, id));
+				const entry = built.detail.tasks.find(
+					(candidate) => candidate.task.id === taskId,
+				);
+				if (
+					entry?.state !== "queued" ||
+					(entry.ownerPlaced !== true && entry.ownerReleased !== true)
+				) {
+					throw new ApiError({
+						code: "conflict",
+						message:
+							"only a queued task you placed or released can be handed back to the curator",
+					});
+				}
+				const seq = built.assigned.get(taskId);
+				const key = built.keys.get(taskId);
+				if (entry.ownerPlaced && seq !== undefined && key !== undefined) {
+					setRank(tx, id, taskId, seq, key, false);
+				}
+				if (entry.ownerReleased) {
+					tx.delete(factoryHolds)
+						.where(
+							and(
+								eq(factoryHolds.factoryId, id),
+								eq(factoryHolds.taskId, taskId),
+							),
+						)
+						.run();
+				}
+				record(tx, id, taskId, { kind: "handed_back" });
+				return {
+					value: undefined,
+					events: [{ type: "factory.changed", factoryId: id }],
+				};
+			});
 			return getDetail(id);
 		},
 
@@ -1060,6 +1348,57 @@ export function createFactories(deps: {
 					entries.push({ at: row.at, kind: "paused", paused: data.paused });
 				}
 			}
+			for (const row of db.read
+				.select({
+					at: factoryLedger.at,
+					agentId: factoryLedger.agentId,
+					agentName: factoryLedger.agentName,
+					change: factoryLedger.change,
+					taskId: taskRows.id,
+					number: taskRows.number,
+					repoKey: taskRows.repoKey,
+					title: taskRows.title,
+				})
+				.from(factoryLedger)
+				.leftJoin(taskRows, eq(taskRows.id, factoryLedger.taskId))
+				.where(eq(factoryLedger.factoryId, id))
+				.orderBy(desc(factoryLedger.id))
+				.limit(ledgerLength)
+				.all()) {
+				const { change } = row;
+				const agent =
+					row.agentId === null
+						? undefined
+						: { id: row.agentId, name: row.agentName ?? "A deleted agent" };
+				if (change.kind === "curator_failed") {
+					if (agent) entries.push({ at: row.at, agent, ...change });
+					continue;
+				}
+				if (
+					row.taskId === null ||
+					row.number === null ||
+					row.repoKey === null ||
+					row.title === null
+				) {
+					continue;
+				}
+				const task = ledgerTask({
+					...row,
+					taskId: row.taskId,
+					number: row.number,
+					repoKey: row.repoKey,
+					title: row.title,
+				});
+				switch (change.kind) {
+					case "sized":
+					case "placed":
+					case "held":
+						if (agent) entries.push({ at: row.at, task, agent, ...change });
+						break;
+					default:
+						entries.push({ at: row.at, task, ...change });
+				}
+			}
 			return entries
 				.sort((a, b) => b.at.localeCompare(a.at))
 				.slice(0, ledgerLength);
@@ -1068,7 +1407,9 @@ export function createFactories(deps: {
 		start() {
 			if (started) return;
 			started = true;
+			recoverPasses();
 			stopListening = db.onCommit((types) => {
+				if (types.has("tasks.synced")) scheduleWakes();
 				for (const type of types) {
 					if (pickupAfter.has(type)) return schedule();
 				}
@@ -1077,19 +1418,380 @@ export function createFactories(deps: {
 			timer.unref();
 			syncTimer = setInterval(syncDue, Math.max(1, syncEveryMs / 10));
 			syncTimer.unref();
+			curatorTimer = setInterval(wakeDue, curatorTickMs);
+			curatorTimer.unref();
 			pickup();
 			syncDue();
+			wakeDue();
 		},
 
 		close() {
 			closing ??= (async () => {
 				clearInterval(timer);
 				clearInterval(syncTimer);
+				clearInterval(curatorTimer);
 				stopListening?.();
+				const live = [...passing.values()];
+				for (const pass of live) pass.controller.abort();
+				await Promise.all(live.map((pass) => pass.done));
 			})();
 			return closing;
 		},
 	};
+
+	/**
+	 * A running pass that started longer ago than a pass may run belongs to a process that stopped, because a live
+	 * process ends its passes at the limit. A younger one may belong to another server on the same file, so it stays.
+	 */
+	function isStale(pass: { startedAt: string }): boolean {
+		return (
+			Date.now() - Date.parse(pass.startedAt) > curatorPassMs + staleGraceMs
+		);
+	}
+
+	/** The running passes that a stopped process left. Their decisions were only in memory. */
+	function recoverPasses() {
+		db.commit((tx) => {
+			const stale = tx
+				.select()
+				.from(curatorPasses)
+				.where(eq(curatorPasses.state, "running"))
+				.all()
+				.filter(isStale);
+			for (const pass of stale) {
+				failPass(tx, pass, stalePass);
+			}
+			return {
+				value: undefined,
+				events: [...new Set(stale.map((pass) => pass.factoryId))].map(
+					(factoryId) => ({ type: "factory.changed" as const, factoryId }),
+				),
+			};
+		});
+	}
+
+	function failPass(
+		tx: Tx,
+		pass: { id: CuratorPassId; factoryId: FactoryId; agentId: AgentId },
+		message: string,
+	) {
+		const at = new Date().toISOString();
+		tx.update(curatorPasses)
+			.set({ state: "failed", endedAt: at, failure: message })
+			.where(eq(curatorPasses.id, pass.id))
+			.run();
+		const agent = tx
+			.select({ id: agentRows.id, name: agentRows.name })
+			.from(agentRows)
+			.where(eq(agentRows.id, pass.agentId))
+			.get() ?? { id: pass.agentId, name: "A deleted agent" };
+		record(
+			tx,
+			pass.factoryId,
+			null,
+			{ kind: "curator_failed", message },
+			agent,
+			at,
+		);
+	}
+
+	/** After a board sync, every curator looks again. A wake whose tasks did not change does nothing. */
+	function scheduleWakes() {
+		if (wakeScheduled) return;
+		wakeScheduled = true;
+		setImmediate(() => {
+			wakeScheduled = false;
+			for (const { factoryId } of db.read
+				.select({ factoryId: factoryCurators.factoryId })
+				.from(factoryCurators)
+				.all()) {
+				wake(factoryId);
+			}
+		});
+	}
+
+	/** Wakes each curator whose period has passed since its last pass started, or since this process last woke it. */
+	function wakeDue() {
+		if (!started || closing !== undefined) return;
+		const now = Date.now();
+		for (const row of db.read.select().from(factoryCurators).all()) {
+			const last = db.read
+				.select({ startedAt: curatorPasses.startedAt })
+				.from(curatorPasses)
+				.where(eq(curatorPasses.factoryId, row.factoryId))
+				.orderBy(desc(rowid))
+				.limit(1)
+				.get();
+			const since = Math.max(
+				last ? Date.parse(last.startedAt) : 0,
+				woken.get(row.factoryId) ?? 0,
+			);
+			if (now - since >= row.everyMinutes * 60_000) wake(row.factoryId);
+		}
+	}
+
+	/**
+	 * Starts a curator pass when the factory has a curator, no pass of it runs, and its eligible tasks changed since its
+	 * last finished pass. The pass row is the claim: it is inserted in one commit only while no pass of the factory runs,
+	 * so a second server on the same file does not start another.
+	 */
+	function wake(factoryId: FactoryId) {
+		if (!started || closing !== undefined) return;
+		if (passing.has(factoryId)) {
+			wakeAgain.add(factoryId);
+			return;
+		}
+		woken.set(factoryId, Date.now());
+		const claimed = db.commit((tx) => {
+			const curator = tx
+				.select()
+				.from(factoryCurators)
+				.where(eq(factoryCurators.factoryId, factoryId))
+				.get();
+			if (!curator) return { value: undefined, events: [] };
+			const running = tx
+				.select()
+				.from(curatorPasses)
+				.where(
+					and(
+						eq(curatorPasses.factoryId, factoryId),
+						eq(curatorPasses.state, "running"),
+					),
+				)
+				.get();
+			if (running && !isStale(running)) {
+				return { value: undefined, events: [] };
+			}
+			if (running) failPass(tx, running, stalePass);
+			const row = requireFactory(tx, factoryId);
+			const built = build(tx, row).detail;
+			const tasks = built.tasks.filter(
+				(entry): entry is CuratedTask =>
+					entry.state === "queued" || entry.state === "held",
+			);
+			if (tasks.length === 0) return { value: undefined, events: [] };
+			const print = fingerprint(tasks);
+			const lastFinished = tx
+				.select({ fingerprint: curatorPasses.fingerprint })
+				.from(curatorPasses)
+				.where(
+					and(
+						eq(curatorPasses.factoryId, factoryId),
+						eq(curatorPasses.state, "finished"),
+					),
+				)
+				.orderBy(desc(rowid))
+				.limit(1)
+				.get();
+			if (lastFinished?.fingerprint === print) {
+				return { value: undefined, events: [] };
+			}
+			const pass = {
+				id: CuratorPassId.parse(randomUUID()),
+				factoryId,
+				agentId: curator.agentId,
+			};
+			tx.insert(curatorPasses)
+				.values({
+					...pass,
+					startedAt: new Date().toISOString(),
+					state: "running",
+					fingerprint: print,
+				})
+				.run();
+			return {
+				value: { pass, tasks, board: built.board.name },
+				events: [{ type: "factory.changed", factoryId }],
+			};
+		});
+		if (claimed === undefined) return;
+		const controller = new AbortController();
+		const done = curate(claimed, controller.signal).finally(() => {
+			passing.delete(factoryId);
+			if (wakeAgain.delete(factoryId)) wake(factoryId);
+		});
+		passing.set(factoryId, { controller, done });
+	}
+
+	async function curate(
+		{
+			pass,
+			tasks,
+			board,
+		}: {
+			pass: { id: CuratorPassId; factoryId: FactoryId; agentId: AgentId };
+			tasks: CuratedTask[];
+			board: string;
+		},
+		stop: AbortSignal,
+	): Promise<void> {
+		const decisions = noDecisions();
+		const tools = curatorTools(tasks, decisions);
+		const timeout = AbortSignal.timeout(curatorPassMs);
+		const signal = AbortSignal.any([stop, timeout]);
+		const dir = join(deps.workspaceDir, "curators", pass.id);
+		let failure: string | undefined;
+		try {
+			const agent = agents.getAgent(pass.agentId);
+			const end = await runtime.curate(
+				{
+					passId: pass.id,
+					cwd: join(dir, "cwd"),
+					scratch: join(dir, "scratch"),
+					access: {
+						write: [join(dir, "cwd")],
+						read: [],
+						commands: { read: [], write: [] },
+					},
+					systemPrompt: curatorSystemPrompt(agent),
+					brief: curatorBrief(board, tasks),
+					tools,
+					permissions: curatorGate(tools),
+				},
+				signal,
+			);
+			if (end.kind === "failed") failure = end.message;
+		} catch (error) {
+			failure = error instanceof Error ? error.message : String(error);
+		}
+		if (timeout.aborted) {
+			failure = `the pass ran past its limit of ${Math.round(curatorPassMs / 1000)} seconds`;
+		} else if (stop.aborted) {
+			failure = "Honeypot stopped during the pass";
+		}
+		await rm(dir, { recursive: true, force: true }).catch(() => {});
+		try {
+			db.commit((tx) => {
+				const row = tx
+					.select()
+					.from(curatorPasses)
+					.where(eq(curatorPasses.id, pass.id))
+					.get();
+				if (row?.state !== "running") return { value: undefined, events: [] };
+				const events = [
+					{ type: "factory.changed" as const, factoryId: pass.factoryId },
+				];
+				if (failure !== undefined) {
+					failPass(tx, pass, failure);
+					return { value: undefined, events };
+				}
+				const factory = tx
+					.select()
+					.from(factories)
+					.where(eq(factories.id, pass.factoryId))
+					.get();
+				if (factory) apply(tx, factory, pass, decisions);
+				tx.update(curatorPasses)
+					.set({ state: "finished", endedAt: new Date().toISOString() })
+					.where(eq(curatorPasses.id, pass.id))
+					.run();
+				return { value: undefined, events };
+			});
+		} catch (error) {
+			console.error(`curator pass ${pass.id} could not be recorded`, error);
+		}
+	}
+
+	/**
+	 * Applies a finished pass's decisions to the factory as it is now, in the commit that ends the pass. A decision about
+	 * a task that left the queue, or that the owner placed or released meanwhile, is dropped.
+	 */
+	function apply(
+		tx: Tx,
+		row: FactoryRow,
+		pass: { factoryId: FactoryId; agentId: AgentId },
+		decisions: Decisions,
+	) {
+		const at = new Date().toISOString();
+		const id = row.id;
+		const agentRow = tx
+			.select({ id: agentRows.id, name: agentRows.name })
+			.from(agentRows)
+			.where(eq(agentRows.id, pass.agentId))
+			.get();
+		const agent = agentRow ?? { id: pass.agentId, name: "A deleted agent" };
+		const built = build(tx, row);
+		const entries = new Map(
+			built.detail.tasks.flatMap((entry): [TaskId, CuratedTask][] =>
+				entry.state === "queued" || entry.state === "held"
+					? [[entry.task.id, entry]]
+					: [],
+			),
+		);
+		const held = new Set<TaskId>();
+		for (const [taskId, reason] of decisions.holds) {
+			const entry = entries.get(taskId);
+			if (entry?.state !== "queued" || ownerKept(entry)) continue;
+			held.add(taskId);
+			tx.insert(factoryHolds)
+				.values({ factoryId: id, taskId, reason, heldAt: at, releasedAt: null })
+				.onConflictDoUpdate({
+					target: [factoryHolds.factoryId, factoryHolds.taskId],
+					set: { reason, heldAt: at, releasedAt: null },
+				})
+				.run();
+			record(tx, id, taskId, { kind: "held", reason }, agent, at);
+		}
+		for (const [taskId, { size, reason }] of decisions.sizes) {
+			const entry = entries.get(taskId);
+			if (entry === undefined) continue;
+			if (entry.size?.size === size && entry.size.reason === reason) continue;
+			tx.insert(factoryTaskSizes)
+				.values({ factoryId: id, taskId, size, reason, at })
+				.onConflictDoUpdate({
+					target: [factoryTaskSizes.factoryId, factoryTaskSizes.taskId],
+					set: { size, reason, at },
+				})
+				.run();
+			record(
+				tx,
+				id,
+				taskId,
+				{
+					kind: "sized",
+					size,
+					...(entry.size === undefined ? {} : { from: entry.size.size }),
+					reason,
+				},
+				agent,
+				at,
+			);
+		}
+		if (decisions.order === undefined) return;
+		const queue = built.detail.tasks.filter(
+			(entry): entry is Extract<CuratedTask, { state: "queued" }> =>
+				entry.state === "queued" && !held.has(entry.task.id),
+		);
+		const current = queue.map((entry) => entry.task.id);
+		const planned = planOrder(
+			queue.map((entry) => ({ id: entry.task.id, kept: ownerKept(entry) })),
+			decisions.order.tasks,
+		);
+		if (planned.every((taskId, index) => current[index] === taskId)) return;
+		planned.forEach((taskId, index) => {
+			const entry = queue.find((candidate) => candidate.task.id === taskId);
+			const seq = built.assigned.get(taskId);
+			if (entry === undefined || seq === undefined) return;
+			setRank(tx, id, taskId, seq, index, entry.ownerPlaced === true);
+			const from = current.indexOf(taskId);
+			// Only the tasks the curator named: the others moved because those did.
+			if (from !== index && decisions.order?.tasks.includes(taskId)) {
+				record(
+					tx,
+					id,
+					taskId,
+					{
+						kind: "placed",
+						from: from + 1,
+						to: index + 1,
+						reason: decisions.order?.reason ?? "",
+					},
+					agent,
+					at,
+				);
+			}
+		});
+	}
 
 	/**
 	 * The timed sync. A board whose factory is on syncs once a sync period has passed since its last sync, failed or
@@ -1139,12 +1841,34 @@ export function createFactories(deps: {
 		taskId: TaskId,
 		assignedSeq: number,
 		rank: number,
+		byOwner = true,
 	) {
 		tx.insert(factoryQueueRanks)
-			.values({ factoryId, taskId, assignedSeq, rank })
+			.values({ factoryId, taskId, assignedSeq, rank, byOwner })
 			.onConflictDoUpdate({
 				target: [factoryQueueRanks.factoryId, factoryQueueRanks.taskId],
-				set: { assignedSeq, rank },
+				set: { assignedSeq, rank, byOwner },
+			})
+			.run();
+	}
+
+	/** Stores a ledger row: the curator's when `agent` is given, else the owner's. */
+	function record(
+		tx: Tx,
+		factoryId: FactoryId,
+		taskId: TaskId | null,
+		change: LedgerChange,
+		agent?: AgentSummary,
+		at = new Date().toISOString(),
+	) {
+		tx.insert(factoryLedger)
+			.values({
+				factoryId,
+				at,
+				taskId,
+				change,
+				agentId: agent?.id ?? null,
+				agentName: agent?.name ?? null,
 			})
 			.run();
 	}

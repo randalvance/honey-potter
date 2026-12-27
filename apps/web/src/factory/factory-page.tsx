@@ -38,6 +38,7 @@ import {
 	CircleCheckIcon,
 	ExternalLinkIcon,
 	FactoryIcon,
+	HandIcon,
 	RotateCcwIcon,
 	SettingsIcon,
 	ShieldQuestionIcon,
@@ -56,9 +57,13 @@ import {
 	duration,
 	FactoryStateBadge,
 	failureWords,
+	ordinal,
+	SizeBadge,
 	slots,
 	TaskStateBadge,
+	useHandBack,
 	useMove,
+	useRelease,
 	useRetry,
 	useSetFactory,
 	useTakeOut,
@@ -87,6 +92,11 @@ const sections: {
 		state: "queued",
 		title: "Queue",
 		hint: "Pickup takes the top task when a slot frees.",
+	},
+	{
+		state: "held",
+		title: "Held",
+		hint: "The curator held these out of the queue. Pickup leaves them alone until you release them.",
 	},
 	{ state: "finished", title: "Finished" },
 ];
@@ -434,70 +444,135 @@ function TaskRow({
 	return (
 		<li
 			className={cn(
-				"flex rounded-lg border bg-card",
+				"flex flex-col rounded-lg border bg-card",
 				selected && "border-primary ring-1 ring-primary",
 			)}
 		>
-			<button
-				type="button"
-				onClick={onOpen}
-				aria-current={selected ? "true" : undefined}
-				className="flex w-full min-w-0 flex-1 flex-col gap-1.5 rounded-lg px-3 py-2.5 text-left outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring"
-			>
-				<span className="flex flex-wrap items-center gap-2">
-					<span className="font-mono text-xs text-muted-foreground">
-						{ticketRef(task)}
+			<div className="flex">
+				<button
+					type="button"
+					onClick={onOpen}
+					aria-current={selected ? "true" : undefined}
+					className="flex w-full min-w-0 flex-1 flex-col gap-1.5 rounded-lg px-3 py-2.5 text-left outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring"
+				>
+					<span className="flex flex-wrap items-center gap-2">
+						<span className="font-mono text-xs text-muted-foreground">
+							{ticketRef(task)}
+						</span>
+						<span className="ml-auto">{badge}</span>
 					</span>
-					<span className="ml-auto">{badge}</span>
-				</span>
-				<span className="text-sm">{task.title}</span>
-				{track && (
-					<span className="flex min-w-0 items-center gap-2 text-xs">
-						<StepTrack track={track} className="shrink-0" />
-						<span className="truncate">{track.label}</span>
-					</span>
-				)}
-				<span className="flex items-center gap-2 text-xs text-muted-foreground">
-					{agent && <AgentAvatar name={agent.name} size="sm" />}
-					{agent?.name}
-					{entry.state === "finished" && (
-						<PullRequestBadge
-							pullRequest={entry.pullRequest}
-							className="ml-auto"
-						/>
-					)}
-					{entry.state === "blocked" && run?.state.kind === "failed" && (
-						<span className="ml-auto truncate">
-							{failureWords[run.state.reason]}
+					<span className="text-sm">{task.title}</span>
+					{track && (
+						<span className="flex min-w-0 items-center gap-2 text-xs">
+							<StepTrack track={track} className="shrink-0" />
+							<span className="truncate">{track.label}</span>
 						</span>
 					)}
-				</span>
-			</button>
-			{position !== undefined && queueLength > 1 && (
-				<div className="flex flex-col justify-center gap-0.5 pr-1.5">
+					<span className="flex items-center gap-2 text-xs text-muted-foreground">
+						{agent && <AgentAvatar name={agent.name} size="sm" />}
+						{agent?.name}
+						{entry.state === "finished" && (
+							<PullRequestBadge
+								pullRequest={entry.pullRequest}
+								className="ml-auto"
+							/>
+						)}
+						{entry.state === "blocked" && run?.state.kind === "failed" && (
+							<span className="ml-auto truncate">
+								{failureWords[run.state.reason]}
+							</span>
+						)}
+					</span>
+				</button>
+				{position !== undefined && queueLength > 1 && (
+					<div className="flex flex-col justify-center gap-0.5 pr-1.5">
+						<Button
+							variant="ghost"
+							size="icon"
+							className="size-7"
+							disabled={position === 0 || move.isPending}
+							onClick={() => move.mutate({ entry, to: position - 1 })}
+							aria-label={`Move ${ticketRef(task)} up`}
+						>
+							<ArrowUpIcon />
+						</Button>
+						<Button
+							variant="ghost"
+							size="icon"
+							className="size-7"
+							disabled={position === queueLength - 1 || move.isPending}
+							onClick={() => move.mutate({ entry, to: position + 1 })}
+							aria-label={`Move ${ticketRef(task)} down`}
+						>
+							<ArrowDownIcon />
+						</Button>
+					</div>
+				)}
+			</div>
+			<CuratorNotes factory={factory} entry={entry} />
+		</li>
+	);
+}
+
+/** What the curator decided about a task, and the owner's one-click overrides. */
+function CuratorNotes({
+	factory,
+	entry,
+}: {
+	factory: FactoryDetail;
+	entry: FactoryTask;
+}) {
+	const release = useRelease(factory.id);
+	const handBack = useHandBack(factory.id);
+	const ref = ticketRef(entry.task);
+	const kept =
+		factory.curator !== undefined && entry.state === "queued"
+			? entry.ownerReleased
+				? "You released this."
+				: entry.ownerPlaced
+					? "You placed this."
+					: undefined
+			: undefined;
+	if (entry.size === undefined && entry.state !== "held" && !kept) return null;
+	return (
+		<div className="flex flex-col gap-1.5 px-3 pb-2.5">
+			{entry.size && <SizeBadge size={entry.size} />}
+			{entry.state === "held" && (
+				<div className="flex items-start gap-2 text-xs">
+					<HandIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
+					<span className="min-w-0 flex-1">
+						<span className="font-medium">Held:</span> {entry.hold.reason}
+					</span>
 					<Button
-						variant="ghost"
-						size="icon"
-						className="size-7"
-						disabled={position === 0 || move.isPending}
-						onClick={() => move.mutate({ entry, to: position - 1 })}
-						aria-label={`Move ${ticketRef(task)} up`}
+						variant="outline"
+						size="sm"
+						className="h-7 text-xs"
+						disabled={release.isPending}
+						onClick={() => release.mutate(entry)}
+						aria-label={`Release ${ref}`}
 					>
-						<ArrowUpIcon />
-					</Button>
-					<Button
-						variant="ghost"
-						size="icon"
-						className="size-7"
-						disabled={position === queueLength - 1 || move.isPending}
-						onClick={() => move.mutate({ entry, to: position + 1 })}
-						aria-label={`Move ${ticketRef(task)} down`}
-					>
-						<ArrowDownIcon />
+						Release
 					</Button>
 				</div>
 			)}
-		</li>
+			{kept && (
+				<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+					<span className="flex-1">
+						{kept} The curator leaves it where it is.
+					</span>
+					<Button
+						variant="ghost"
+						size="sm"
+						className="h-7 text-xs"
+						disabled={handBack.isPending}
+						onClick={() => handBack.mutate(entry)}
+						aria-label={`Let the curator decide on ${ref}`}
+					>
+						Let the curator decide
+					</Button>
+				</div>
+			)}
+		</div>
 	);
 }
 
@@ -604,6 +679,7 @@ function TaskPane({
 						<span>{track.label}</span>
 					</span>
 				)}
+				{entry.size && <SizeBadge size={entry.size} className="w-full" />}
 			</header>
 			<Conversation className="min-h-0 flex-1">
 				<ConversationContent className="mx-auto w-full max-w-2xl gap-4 px-4 py-4">
@@ -632,7 +708,7 @@ function TaskPane({
 							<p className="text-sm whitespace-pre-wrap">{run.brief}</p>
 						</section>
 					)}
-					{run && entry.state !== "queued" && (
+					{run && entry.state !== "queued" && entry.state !== "held" && (
 						<section aria-label="Transcript" className="flex flex-col gap-4">
 							<RunTranscript
 								run={run}
@@ -659,6 +735,7 @@ function TaskEnd({
 	takeOut: ReturnType<typeof useTakeOut>;
 }) {
 	const retry = useRetry(factory.id);
+	const release = useRelease(factory.id);
 	const visit = entry.run?.workflow?.steps.at(-1);
 	const working = visit?.agent ?? entry.run?.agent;
 	const at = visit ? ` on ${stepName(factory.workflow, visit.step)}` : "";
@@ -726,6 +803,32 @@ function TaskEnd({
 				</section>
 			);
 		}
+		case "held":
+			return (
+				<section className="rounded-lg border border-l-2 border-l-warning bg-card px-3 py-3">
+					<div className="flex items-start gap-2">
+						<HandIcon className="mt-0.5 size-4 shrink-0 text-warning" />
+						<div className="min-w-0 flex-1">
+							<h3 className="text-sm font-medium">Held by the curator</h3>
+							<p className="text-sm text-muted-foreground">
+								{entry.hold.reason}
+							</p>
+						</div>
+						<Button
+							size="sm"
+							disabled={release.isPending}
+							onClick={() => release.mutate(entry)}
+						>
+							Release
+						</Button>
+					</div>
+					<p className="mt-2 text-xs text-muted-foreground">
+						Pickup leaves it alone while it is held. Release puts it back in the
+						queue, and the curator does not hold it again until you let it
+						decide again.
+					</p>
+				</section>
+			);
 		case "in_flight":
 			return (
 				<div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
@@ -833,18 +936,3 @@ function TaskEnd({
 		}
 	}
 }
-
-const ordinal = (n: number) => {
-	const tens = n % 100;
-	const suffix =
-		tens >= 11 && tens <= 13
-			? "th"
-			: n % 10 === 1
-				? "st"
-				: n % 10 === 2
-					? "nd"
-					: n % 10 === 3
-						? "rd"
-						: "th";
-	return `${n}${suffix}`;
-};

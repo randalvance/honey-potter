@@ -1,6 +1,6 @@
 # ADR 0009: The owner orders the queue, pauses every factory, and takes tasks out, and a factory's board syncs on a timer
 
-- Status: accepted
+- Status: accepted. [ADR 0014](0014-factory-curator.md) lets a curator agent order the queue around the owner's places, hold tasks out of it, and store its decisions in the ledger.
 - Date: 2026-12-25
 
 ## Context

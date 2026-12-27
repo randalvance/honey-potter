@@ -50,6 +50,7 @@ export function FactoryStateBadge({ state }: { state: FactoryState }) {
 
 export const taskStateWords: Record<FactoryTaskState, string> = {
 	queued: "Queued",
+	held: "Held",
 	in_flight: "In flight",
 	waiting: "Waiting on you",
 	blocked: "Blocked",
@@ -58,6 +59,7 @@ export const taskStateWords: Record<FactoryTaskState, string> = {
 
 const taskTone: Record<FactoryTaskState, string> = {
 	queued: "border-border text-muted-foreground",
+	held: "border-dashed border-warning/60 text-warning-foreground",
 	in_flight: "bg-info/15 text-foreground",
 	waiting: "border-warning/60 text-warning-foreground",
 	blocked: "bg-destructive/15 text-foreground",
@@ -78,6 +80,31 @@ export function TaskStateBadge({
 			)}
 			{children ?? taskStateWords[state]}
 		</Badge>
+	);
+}
+
+/** The curator's size for a task, with its reason as text beside it. */
+export function SizeBadge({
+	size,
+	className,
+}: {
+	size: NonNullable<FactoryTask["size"]>;
+	className?: string;
+}) {
+	return (
+		<span
+			className={cn(
+				"flex min-w-0 items-start gap-1.5 text-xs text-muted-foreground",
+				className,
+			)}
+		>
+			<Badge variant="outline" className="shrink-0 font-mono">
+				<span className="sr-only">Size </span>
+				{size.size}
+				<span className="sr-only">:</span>
+			</Badge>{" "}
+			<span className="min-w-0">{size.reason}</span>
+		</span>
 	);
 }
 
@@ -128,6 +155,41 @@ export function useTakeOut(factoryId: FactoryId, onDone?: () => void) {
 			);
 			onDone?.();
 		},
+		onError: (error) => toast.error(error.message),
+	});
+}
+
+/** Puts a held task in the queue. The curator leaves it there until the owner hands it back. */
+export function useRelease(factoryId: FactoryId) {
+	return useMutation({
+		mutationFn: (entry: FactoryTask) =>
+			unwrap(
+				client.api.factories[":factoryId"].tasks[":taskId"].release.$post({
+					param: { factoryId, taskId: entry.task.id },
+				}),
+			),
+		onSuccess: (_, entry) =>
+			toast(`Released ${ticketRef(entry.task)} into the queue`, {
+				description:
+					"The curator leaves it in the queue until you let it decide again.",
+			}),
+		onError: (error) => toast.error(error.message),
+	});
+}
+
+/** Lets the curator move and hold a task the owner placed or released. */
+export function useHandBack(factoryId: FactoryId) {
+	return useMutation({
+		mutationFn: (entry: FactoryTask) =>
+			unwrap(
+				client.api.factories[":factoryId"].tasks[":taskId"]["hand-back"].$post({
+					param: { factoryId, taskId: entry.task.id },
+				}),
+			),
+		onSuccess: (_, entry) =>
+			toast(`The curator decides on ${ticketRef(entry.task)} again`, {
+				description: "It keeps its place until the curator's next pass.",
+			}),
 		onError: (error) => toast.error(error.message),
 	});
 }
@@ -185,6 +247,22 @@ export function duration(since: string, now = Date.now()): string {
 	const hours = Math.floor(minutes / 60);
 	return minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`;
 }
+
+/** "1st", "2nd", "11th". */
+export const ordinal = (n: number) => {
+	const tens = n % 100;
+	const suffix =
+		tens >= 11 && tens <= 13
+			? "th"
+			: n % 10 === 1
+				? "st"
+				: n % 10 === 2
+					? "nd"
+					: n % 10 === 3
+						? "rd"
+						: "th";
+	return `${n}${suffix}`;
+};
 
 export function slots(n: number): string {
 	return n === 1 ? "1 slot" : `${n} slots`;

@@ -79,6 +79,22 @@ export function factoriesRoute(factories: Factories) {
 				return c.json({ factory: factories.takeOut(factoryId, taskId) }, 200);
 			},
 		)
+		.post(
+			"/:factoryId/tasks/:taskId/release",
+			validate("param", TaskParam),
+			(c) => {
+				const { factoryId, taskId } = c.req.valid("param");
+				return c.json({ factory: factories.release(factoryId, taskId) }, 200);
+			},
+		)
+		.post(
+			"/:factoryId/tasks/:taskId/hand-back",
+			validate("param", TaskParam),
+			(c) => {
+				const { factoryId, taskId } = c.req.valid("param");
+				return c.json({ factory: factories.handBack(factoryId, taskId) }, 200);
+			},
+		)
 		.get(
 			"/:factoryId/tasks/:taskId/reports",
 			validate("param", TaskParam),

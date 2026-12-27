@@ -15,7 +15,13 @@ import { boards, tasks } from "../boards/schema.ts";
 import type { RunId } from "../runs/model.ts";
 import { runs } from "../runs/schema.ts";
 import type { StepId } from "../workflows/model.ts";
-import type { FactoryId } from "./model.ts";
+import type {
+	CuratorPassId,
+	CuratorPassState,
+	FactoryId,
+	LedgerChange,
+	TaskSize,
+} from "./model.ts";
 
 /** Deleting the board deletes its factory. The runs it started keep its id. */
 export const factories = sqliteTable(
@@ -92,6 +98,8 @@ export const factoryQueueRanks = sqliteTable(
 			.references(() => tasks.id),
 		assignedSeq: integer("assigned_seq").notNull(),
 		rank: real("rank").notNull(),
+		/** A person moved the task or retried it, so the curator orders around it. False for a place the curator gave it. */
+		byOwner: integer("by_owner", { mode: "boolean" }).notNull().default(true),
 	},
 	(t) => [primaryKey({ columns: [t.factoryId, t.taskId] })],
 );
@@ -103,4 +111,91 @@ export const factoryTakeOuts = sqliteTable("factory_take_outs", {
 		.primaryKey()
 		.references(() => runs.id),
 	at: text("at").notNull(),
+});
+
+/** The factory's curator: the agent that sizes, orders, and holds its eligible tasks. No row means the curator is off. Deleting the agent turns it off. */
+export const factoryCurators = sqliteTable("factory_curators", {
+	factoryId: text("factory_id")
+		.$type<FactoryId>()
+		.primaryKey()
+		.references(() => factories.id, { onDelete: "cascade" }),
+	agentId: text("agent_id")
+		.$type<AgentId>()
+		.notNull()
+		.references(() => agents.id, { onDelete: "cascade" }),
+	everyMinutes: integer("every_minutes").notNull(),
+});
+
+/** One wake of a curator that found something to look at. Only one pass of a factory is `running` at a time. */
+export const curatorPasses = sqliteTable("curator_passes", {
+	id: text("id").$type<CuratorPassId>().primaryKey(),
+	factoryId: text("factory_id")
+		.$type<FactoryId>()
+		.notNull()
+		.references(() => factories.id, { onDelete: "cascade" }),
+	agentId: text("agent_id").$type<AgentId>().notNull(),
+	startedAt: text("started_at").notNull(),
+	endedAt: text("ended_at"),
+	state: text("state").$type<CuratorPassState>().notNull(),
+	failure: text("failure"),
+	/** The eligible tasks' ids and words when the pass started. A wake whose tasks match the last finished pass's is skipped. */
+	fingerprint: text("fingerprint").notNull(),
+});
+
+/** The size the curator gave a task in one factory, and why. */
+export const factoryTaskSizes = sqliteTable(
+	"factory_task_sizes",
+	{
+		factoryId: text("factory_id")
+			.$type<FactoryId>()
+			.notNull()
+			.references(() => factories.id, { onDelete: "cascade" }),
+		taskId: text("task_id")
+			.$type<TaskId>()
+			.notNull()
+			.references(() => tasks.id),
+		size: text("size").$type<TaskSize>().notNull(),
+		reason: text("reason").notNull(),
+		at: text("at").notNull(),
+	},
+	(t) => [primaryKey({ columns: [t.factoryId, t.taskId] })],
+);
+
+/**
+ * The curator held the task out of the factory's queue. With `releasedAt` set the owner released it, and the curator
+ * never holds it again until the owner hands it back, which deletes the row.
+ */
+export const factoryHolds = sqliteTable(
+	"factory_holds",
+	{
+		factoryId: text("factory_id")
+			.$type<FactoryId>()
+			.notNull()
+			.references(() => factories.id, { onDelete: "cascade" }),
+		taskId: text("task_id")
+			.$type<TaskId>()
+			.notNull()
+			.references(() => tasks.id),
+		reason: text("reason").notNull(),
+		heldAt: text("held_at").notNull(),
+		releasedAt: text("released_at"),
+	},
+	(t) => [primaryKey({ columns: [t.factoryId, t.taskId] })],
+);
+
+/** Every curator decision and owner override, kept so the ledger shows what changed and why after later passes change it again. */
+export const factoryLedger = sqliteTable("factory_ledger", {
+	id: integer("id").primaryKey({ autoIncrement: true }),
+	factoryId: text("factory_id")
+		.$type<FactoryId>()
+		.notNull()
+		.references(() => factories.id, { onDelete: "cascade" }),
+	at: text("at").notNull(),
+	/** The curator agent, kept by name too so the entry reads the same after the agent is deleted. Null for the owner. */
+	agentId: text("agent_id").$type<AgentId>(),
+	agentName: text("agent_name"),
+	taskId: text("task_id")
+		.$type<TaskId>()
+		.references(() => tasks.id),
+	change: text("change", { mode: "json" }).$type<LedgerChange>().notNull(),
 });

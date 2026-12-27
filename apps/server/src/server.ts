@@ -22,7 +22,7 @@ import { createLocalRepos } from "./modules/projects/local.ts";
 import { createProjects } from "./modules/projects/store.ts";
 import { createPullRequests } from "./modules/pull-requests/store.ts";
 import { createQuestions } from "./modules/questions/store.ts";
-import type { RuntimeConfig } from "./modules/runs/runtime.ts";
+import { createRuntime, type RuntimeConfig } from "./modules/runs/runtime.ts";
 import { createRuns } from "./modules/runs/store.ts";
 import { createWorkflows } from "./modules/workflows/store.ts";
 
@@ -38,6 +38,8 @@ export interface Config {
 	readonly runtime: RuntimeConfig;
 	/** The timed sync's period. Ten minutes unless set. */
 	readonly syncEveryMs?: number;
+	/** How long a curator pass may run. Five minutes unless set. */
+	readonly curatorPassMs?: number;
 }
 
 export interface RunningServer {
@@ -123,9 +125,18 @@ export async function start(config: Config): Promise<RunningServer> {
 		permissions,
 		questions,
 		pullRequests,
+		agents,
+		runtime: createRuntime(config.runtime, {
+			skillsDir: config.skillsDir,
+			hiddenDirs,
+		}),
+		workspaceDir: config.workspaceDir,
 		...(config.syncEveryMs === undefined
 			? {}
 			: { syncEveryMs: config.syncEveryMs }),
+		...(config.curatorPassMs === undefined
+			? {}
+			: { curatorPassMs: config.curatorPassMs }),
 	});
 	const handle = getRequestListener(
 		createApp(

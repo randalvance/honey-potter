@@ -950,7 +950,9 @@ test(
 				? `${entry.kind} #${entry.task.ref.split("#")[1]}`
 				: entry.kind === "switched"
 					? `switched ${entry.on ? "on" : "off"}`
-					: `paused ${entry.paused}`,
+					: entry.kind === "paused"
+						? `paused ${entry.paused}`
+						: entry.kind,
 		);
 		expect(lines.slice(0, 4)).toEqual([
 			"paused false",
