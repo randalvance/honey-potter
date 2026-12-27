@@ -85,7 +85,10 @@ export function taskTrack(
 	fixRounds: number,
 ): TaskTrack | undefined {
 	const { run } = entry;
-	if (run === undefined || (entry.state === "queued" && !run.workflow)) {
+	if (
+		run === undefined ||
+		((entry.state === "queued" || entry.state === "held") && !run.workflow)
+	) {
 		return {
 			steps: workflow.steps.map((step) => ({ step, state: "upcoming" })),
 			label: "Not started",
@@ -104,7 +107,7 @@ export function taskTrack(
 			? "waiting"
 			: entry.state === "blocked"
 				? "blocked"
-				: entry.state === "queued"
+				: entry.state === "queued" || entry.state === "held"
 					? "queued"
 					: "working";
 	const steps = workflow.steps.map((step) => ({

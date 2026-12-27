@@ -21,7 +21,7 @@ import {
 } from "@primepaw/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
-import { AskingNotes } from "@/factory/parts";
+import { AskingNotes, duration } from "@/factory/parts";
 import { outcomeWord, stepName } from "@/factory/step-track";
 import { client, unwrap } from "@/lib/api";
 import { agentQueries, factoryQueries } from "@/lib/queries";
@@ -30,6 +30,9 @@ import { FormError } from "@/projects/form-error";
 const factoryMax = 5;
 const allMax = 10;
 const fixRoundsMax = 10;
+const curatorMin = 5;
+const curatorMax = 1440;
+const curatorDefault = 30;
 
 export function FactorySettingsSheet({
 	factory,
@@ -60,12 +63,30 @@ export function FactorySettingsSheet({
 					factory.stepAgents[step.id]?.id ?? null,
 				]),
 		),
+		curatorAgent: factory.curator?.agent.id ?? null,
+		// Kept as typed, so a person can clear the field on the way to another number.
+		curatorEvery: String(factory.curator?.everyMinutes ?? curatorDefault),
 	};
 	const [draft, setDraft] = useState(saved);
 	// Start from what is saved each time the sheet opens.
 	useEffect(() => {
 		if (open) setDraft(saved);
 	}, [open, allLimit?.runLimit]);
+
+	const curatorEvery = clamp(
+		Number(draft.curatorEvery),
+		curatorMax,
+		curatorMin,
+	);
+	const curatorChange =
+		draft.curatorAgent === null
+			? saved.curatorAgent === null
+				? undefined
+				: null
+			: draft.curatorAgent !== saved.curatorAgent ||
+					curatorEvery !== Number(saved.curatorEvery)
+				? { agentId: draft.curatorAgent, everyMinutes: curatorEvery }
+				: undefined;
 
 	const save = useMutation({
 		mutationFn: async () => {
@@ -81,6 +102,7 @@ export function FactorySettingsSheet({
 								([step, agent]) => saved.stepAgents[step as StepId] !== agent,
 							),
 						),
+						...(curatorChange === undefined ? {} : { curator: curatorChange }),
 					},
 				}),
 			);
@@ -194,6 +216,76 @@ export function FactorySettingsSheet({
 						While the factory is on, its board syncs from GitHub every 10
 						minutes by itself. Pause all factories is on the Factory page.
 					</p>
+
+					<section aria-labelledby={`${id}-curator`} className="space-y-2">
+						<div>
+							<h3 id={`${id}-curator`} className="text-sm font-medium">
+								Curator
+							</h3>
+							<p className="text-xs text-muted-foreground">
+								The agent that wakes, sizes tasks, and decides what the factory
+								takes next.
+							</p>
+						</div>
+						<div className="grid grid-cols-2 gap-3">
+							<div className="space-y-1.5">
+								<Label htmlFor={`${id}-curator-agent`}>Curator agent</Label>
+								<NativeSelect
+									id={`${id}-curator-agent`}
+									className="w-full"
+									value={draft.curatorAgent ?? ""}
+									onChange={(event) => {
+										const curatorAgent = (event.target.value ||
+											null) as AgentId | null;
+										setDraft((d) => ({ ...d, curatorAgent }));
+									}}
+								>
+									<NativeSelectOption value="">Off</NativeSelectOption>
+									{agents.data?.map((agent) => (
+										<NativeSelectOption key={agent.id} value={agent.id}>
+											{agent.name}
+										</NativeSelectOption>
+									))}
+								</NativeSelect>
+							</div>
+							<div className="space-y-1.5">
+								<Label htmlFor={`${id}-curator-every`}>
+									Wakes every (minutes)
+								</Label>
+								<Input
+									id={`${id}-curator-every`}
+									type="number"
+									min={curatorMin}
+									max={curatorMax}
+									disabled={draft.curatorAgent === null}
+									value={draft.curatorEvery}
+									onChange={(event) =>
+										setDraft((d) => ({
+											...d,
+											curatorEvery: event.target.value,
+										}))
+									}
+									onBlur={() =>
+										setDraft((d) => ({
+											...d,
+											curatorEvery: String(curatorEvery),
+										}))
+									}
+								/>
+							</div>
+						</div>
+						<p className="text-xs text-muted-foreground">
+							It sizes each eligible task S, M, L, or XL with a reason, orders
+							the queue, and holds out a task that should not start yet. It
+							never starts a run, assigns a task, or touches GitHub. It also
+							wakes after each board sync, and skips a wake when the tasks have
+							not changed. You win: a task you place or release stays where you
+							put it until you let the curator decide.
+						</p>
+						{factory.curator?.lastPass && (
+							<LastPass pass={factory.curator.lastPass} />
+						)}
+					</section>
 
 					<section aria-labelledby={`${id}-steps`} className="space-y-2">
 						<div>
@@ -325,6 +417,35 @@ export function FactorySettingsSheet({
 			</SheetContent>
 		</Sheet>
 	);
+}
+
+function LastPass({
+	pass,
+}: {
+	pass: NonNullable<NonNullable<FactoryDetail["curator"]>["lastPass"]>;
+}) {
+	switch (pass.state) {
+		case "running":
+			return (
+				<p className="text-xs">
+					A pass is running. It started {duration(pass.startedAt)} ago.
+				</p>
+			);
+		case "finished":
+			return (
+				<p className="text-xs">
+					The last pass finished {duration(pass.endedAt ?? pass.startedAt)} ago.
+				</p>
+			);
+		case "failed":
+			return (
+				<p className="text-xs text-destructive-foreground">
+					The last pass failed {duration(pass.endedAt ?? pass.startedAt)} ago
+					{pass.failure ? `: ${pass.failure.replace(/\.$/, "")}` : ""}. Nothing
+					changed.
+				</p>
+			);
+	}
 }
 
 const clamp = (n: number, max: number, min = 1) =>

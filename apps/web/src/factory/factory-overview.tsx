@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { ticketRef } from "@/boards/parts";
-import { failureWords, slots, TaskStateBadge } from "@/factory/parts";
+import { failureWords, ordinal, slots, TaskStateBadge } from "@/factory/parts";
 import {
 	outcomeWord,
 	StepTrack,
@@ -75,6 +75,7 @@ export function FactoryOverview({
 			),
 		},
 		{ label: "Queued", value: factory.counts.queued },
+		{ label: "Held", value: factory.counts.held },
 		{ label: "Finished", value: factory.counts.finished },
 	];
 
@@ -83,7 +84,7 @@ export function FactoryOverview({
 			<div className="mx-auto flex max-w-5xl flex-col gap-6 p-4">
 				<ul
 					aria-label="Counts"
-					className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"
+					className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6"
 				>
 					{cards.map((card) => (
 						<li
@@ -244,6 +245,13 @@ function LedgerLine({
 			) : (
 				<>You resumed every factory.</>
 			);
+		case "curator_failed":
+			return (
+				<>
+					Curator {entry.agent.name}'s pass failed:{" "}
+					{entry.message.replace(/\.$/, "")}. Nothing changed.
+				</>
+			);
 	}
 	const task = (
 		<Link to={`${base}/tasks/${entry.task.id}`} className="hover:underline">
@@ -270,6 +278,42 @@ function LedgerLine({
 			return <>You retried {task}. It went first in the queue.</>;
 		case "taken_out":
 			return <>You took {task} out of the factory.</>;
+		case "sized":
+			return entry.from === undefined ? (
+				<>
+					Curator {entry.agent.name} sized {task} {entry.size}: {entry.reason}
+				</>
+			) : (
+				<>
+					Curator {entry.agent.name} resized {task} from {entry.from} to{" "}
+					{entry.size}: {entry.reason}
+				</>
+			);
+		case "placed":
+			return (
+				<>
+					Curator {entry.agent.name} put {task} {ordinal(entry.to)} in the queue
+					(was {ordinal(entry.from)}): {entry.reason}
+				</>
+			);
+		case "held":
+			return (
+				<>
+					Curator {entry.agent.name} held {task} out of the queue:{" "}
+					{entry.reason}
+				</>
+			);
+		case "moved":
+			return (
+				<>
+					You moved {task} from {ordinal(entry.from)} to {ordinal(entry.to)} in
+					the queue.
+				</>
+			);
+		case "released":
+			return <>You released {task} into the queue.</>;
+		case "handed_back":
+			return <>You let the curator decide on {task} again.</>;
 		case "handoff": {
 			const from = stepName(factory.workflow, entry.from);
 			return (
