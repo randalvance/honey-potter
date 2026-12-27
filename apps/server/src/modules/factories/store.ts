@@ -27,6 +27,11 @@ import {
 	tasks as taskRows,
 } from "../boards/schema.ts";
 import type { Boards } from "../boards/store.ts";
+import {
+	applyTrustProfile,
+	type LevelTable,
+	type TrustProfile,
+} from "../permissions/model.ts";
 import type { PermissionsStore } from "../permissions/store.ts";
 import type { ProjectId, RepoRef } from "../projects/model.ts";
 import { repoKey, sameRepoKey } from "../projects/model.ts";
@@ -427,6 +432,7 @@ export function createFactories(deps: {
 		createdAt: row.createdAt,
 		workflow: workflowOf(read, seedWorkflow.id),
 		fixRounds: row.fixRounds,
+		trustProfile: row.trustProfile,
 		stepAgents: Object.fromEntries(
 			read
 				.select({
@@ -669,6 +675,7 @@ export function createFactories(deps: {
 						].map((agent) => ({ agent, projectId: entry.task.projectId }));
 					}),
 					permissions,
+					factory.trustProfile,
 				),
 			},
 			keys,
@@ -855,6 +862,7 @@ export function createFactories(deps: {
 					on: change.on ?? row.on,
 					runLimit: change.runLimit ?? row.runLimit,
 					fixRounds: change.fixRounds ?? row.fixRounds,
+					trustProfile: change.trustProfile ?? row.trustProfile,
 				};
 				const workflow = workflowOf(tx, seedWorkflow.id);
 				let staffed = false;
@@ -948,7 +956,8 @@ export function createFactories(deps: {
 					!staffed &&
 					next.on === row.on &&
 					next.runLimit === row.runLimit &&
-					next.fixRounds === row.fixRounds
+					next.fixRounds === row.fixRounds &&
+					next.trustProfile === row.trustProfile
 				) {
 					return { value: undefined, events: [] };
 				}
@@ -2105,6 +2114,7 @@ function askingAgents(
 		readonly projectId: ProjectId;
 	}[],
 	permissions: PermissionsStore,
+	trustProfile: TrustProfile,
 ): AskingAgent[] {
 	const byAgent = new Map<
 		AgentId,
@@ -2124,8 +2134,10 @@ function askingAgents(
 		// A live run can outlast its deleted agent until its next request cancels it.
 		if (subject === undefined) continue;
 		const { levels, rules } = subject;
-		const level = (kind: string) =>
-			levels.find((row) => row.kind === kind)?.level;
+		const table: LevelTable = Object.fromEntries(
+			levels.map((row) => [row.kind, row.level]),
+		);
+		const effective = applyTrustProfile(table, trustProfile);
 		const allowsEdits = (projectId: ProjectId) =>
 			rules.some(
 				(rule) =>
@@ -2137,10 +2149,10 @@ function askingAgents(
 							rule.scope.projectId === projectId)),
 			);
 		const edit =
-			level("edit") === "ask"
+			effective.edit === "ask"
 				? [...projects].filter((projectId) => !allowsEdits(projectId))
 				: [];
-		const command = level("command") === "ask";
+		const command = effective.command === "ask";
 		if (edit.length > 0 || command) {
 			asking.push({ agent: { id: agentId, name }, edit, command });
 		}

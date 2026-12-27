@@ -1,6 +1,6 @@
 # ADR 0007: An agent asks before it acts, and a waiting request survives a restart
 
-- Status: accepted
+- Status: accepted. [ADR 0016](0016-factory-trust-profile.md) adds a per-factory trust profile that chooses edit and command levels for factory runs without widening any limit or changing saved rules.
 - Date: 2026-12-20
 
 ## Context

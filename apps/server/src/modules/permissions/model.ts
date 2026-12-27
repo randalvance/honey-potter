@@ -16,6 +16,39 @@ export type PermissionSubject = z.infer<typeof PermissionSubject>;
 export const Level = z.enum(["allow", "ask", "deny"]);
 export type Level = z.infer<typeof Level>;
 
+/** Per-factory override for what agents ask about while working for that factory. Never widens folder limits, the sandbox, network deny, or explicit Deny levels. */
+export const TrustProfile = z.enum(["agent", "careful", "standard", "trusted"]);
+export type TrustProfile = z.infer<typeof TrustProfile>;
+export const defaultTrustProfile: TrustProfile = "agent";
+
+const trustProfileLevels: Record<
+	TrustProfile,
+	Partial<Record<ActionKind, Level>> | undefined
+> = {
+	agent: undefined,
+	careful: { edit: "ask", command: "ask" },
+	standard: { edit: "allow", command: "ask" },
+	trusted: { edit: "allow", command: "allow" },
+};
+
+/** Applies a factory's trust profile to an agent's levels. Only changes `allow`/`ask` for edits and commands; explicit `deny` and fixed limits stay intact. */
+export function applyTrustProfile(
+	table: LevelTable,
+	profile: TrustProfile,
+): LevelTable {
+	const overrides = trustProfileLevels[profile];
+	if (overrides === undefined) return table;
+	const next: Record<string, Level> = { ...table };
+	for (const [kind, level] of Object.entries(overrides) as [
+		ActionKind,
+		Level,
+	][]) {
+		if (levelOf(table, kind) === "deny") continue;
+		next[kind] = level;
+	}
+	return next;
+}
+
 export const baseKinds = [
 	"read",
 	"edit",
@@ -134,6 +167,8 @@ export type DecidedBy =
 			readonly kind: ActionKind;
 			readonly level: Level;
 			readonly tool?: string;
+			/** The factory trust profile that supplied this level, when not using the agent's own levels. */
+			readonly profile?: TrustProfile;
 			/** The level moved to Deny while the request was already waiting. */
 			readonly late?: boolean;
 	  }
@@ -451,6 +486,7 @@ function evaluateOne(
 	table: LevelTable,
 	rules: readonly PermissionRule[],
 	wildcards: boolean,
+	profile?: TrustProfile,
 ): Verdict {
 	const mine = rules.filter(
 		(rule) => applies(rule, action, at) && matches(rule.pattern, action.target),
@@ -462,7 +498,15 @@ function evaluateOne(
 		action.tool === undefined
 			? undefined
 			: table[`${action.kind}/${action.tool}`];
-	const level = own ?? levelOf(table, action.kind);
+	const baseLevel = own ?? levelOf(table, action.kind);
+	const override =
+		own === undefined &&
+		baseLevel !== "deny" &&
+		profile !== undefined &&
+		profile !== "agent"
+			? trustProfileLevels[profile]?.[action.kind]
+			: undefined;
+	const level = override ?? baseLevel;
 	const byLevel: DecidedBy = {
 		type: "level",
 		kind: action.kind,
@@ -470,6 +514,7 @@ function evaluateOne(
 		...(own === undefined || action.tool === undefined
 			? {}
 			: { tool: action.tool }),
+		...(override !== undefined && profile !== undefined ? { profile } : {}),
 	};
 	if (level === "deny") return { outcome: "deny", by: byLevel };
 
@@ -493,17 +538,27 @@ export function evaluate(
 	at: ActionScope,
 	table: LevelTable,
 	rules: readonly PermissionRule[],
+	profile?: TrustProfile,
 ): Verdict {
 	if (call.parts.length === 1 && !call.opaque) {
-		return evaluateOne(call.action, at, table, rules, true);
+		return evaluateOne(call.action, at, table, rules, true, profile);
 	}
-	const whole = evaluateOne(call.action, at, table, rules, false);
+	const whole = evaluateOne(call.action, at, table, rules, false, profile);
 	if (whole.outcome === "deny") return whole;
 	const parts = call.opaque
 		? splitCommand(call.action.target).segments.map((target) =>
-				evaluateOne({ kind: "command", target }, at, table, rules, false),
+				evaluateOne(
+					{ kind: "command", target },
+					at,
+					table,
+					rules,
+					false,
+					profile,
+				),
 			)
-		: call.parts.map((part) => evaluateOne(part, at, table, rules, true));
+		: call.parts.map((part) =>
+				evaluateOne(part, at, table, rules, true, profile),
+			);
 	const denied = parts.find((verdict) => verdict.outcome === "deny");
 	if (denied) return denied;
 	if (whole.by.type === "rule" || call.opaque) return whole;

@@ -51,7 +51,8 @@ This page defines the words Honeypot uses and the data shape behind each one. Co
 | Inbox | What needs the owner: every question and request that waits for an answer, every blocked factory task, every pull request from the factory that waits on a person, the newest finished factory tasks, and a notice when the daily budget is reached. |
 | Handoff | A recorded transition inside a run: the step visit ended with an outcome, and the run moved to the next step or ended. It carries the outcome's note and the change so far to the next agent. |
 | Board | A named kanban view of the tasks of one or more projects, with one column for each task status. Its status labels decide each task's column. A project can be on several boards. |
-| Factory | One board's automation, with an on/off switch. While it is on, pickup starts a run for each eligible task of the board, up to its run limit. A board has at most one factory. |
+| Factory | One board's automation, with an on/off switch and a trust profile. While it is on, pickup starts a run for each eligible task of the board, up to its run limit. A board has at most one factory. |
+| Trust profile | A factory's setting that chooses whether agents ask before edits and commands while working for that factory: `agent` (agent's own levels, the default), `careful` (edits and commands ask), `standard` (edits in the run's worktree allowed, commands ask), or `trusted` (edits and commands allowed). It only changes what is asked about: folder limits, the sandbox, network deny, fixed refusals, explicit Deny levels, and saved rules still apply, and chats and plain runs are unaffected. |
 | Eligible task | A task that a person assigned to an agent, whose issue is open, and that sits in the board's `ready` column. Only a person's assignment makes a task eligible. |
 | Pickup | The part of the server that starts factory runs. It reads the factories, the tasks, and the runs from the database and starts a run for each queued task that has a free slot. |
 | Queue | A factory's eligible tasks that have no factory run yet, or that a person retried, less the held ones. Pickup takes them in queue order. |
@@ -336,6 +337,7 @@ interface Factory {
 	createdAt: string;
 	workflow: Workflow;
 	fixRounds: number;
+	trustProfile: TrustProfile;
 	stepAgents: Partial<Record<StepId, AgentSummary>>;
 	/** Unset while the curator is off. */
 	curator?: Curator;
@@ -503,6 +505,7 @@ interface FinishReport {
 
 type PermissionSubject = "companion" | AgentId;
 type Level = "allow" | "ask" | "deny";
+type TrustProfile = "agent" | "careful" | "standard" | "trusted";
 type ActionKind =
 	| "read"
 	| "edit"
@@ -543,7 +546,7 @@ type RequestOwner =
 type DecidedBy =
 	| { type: "person"; note?: string }
 	| { type: "rule"; ruleId: PermissionRuleId; pattern: string; effect: "allow" | "deny"; late?: boolean }
-	| { type: "level"; kind: ActionKind; level: Level; tool?: string; late?: boolean }
+	| { type: "level"; kind: ActionKind; level: Level; tool?: string; profile?: TrustProfile; late?: boolean }
 	| { type: "limit"; reason: string }
 	| { type: "nobody"; reason: string };
 
@@ -766,5 +769,5 @@ A `SkillRef` is the name of a folder directly under the skills library. `mcpServ
 - Pickup starts only after the server has ended the runs that were `running` when it stopped. A run that a restart interrupted leaves its task blocked, and pickup never restarts it.
 - Turning a factory off starts nothing new, and its live runs carry on to the end.
 - When a project has one GitHub repo twice, as a GitHub repo and as the origin of a local repo, a factory run works in the GitHub repo.
-- A factory run has the same folder access, sandbox, and permissions as a run started by hand. Each visit's agent keeps its own levels and rules.
+- A factory run has the same folder access, sandbox, and network deny as a run started by hand. Its factory's trust profile chooses whether non-deny `edit` and `command` levels ask or allow while working for that factory; fixed limits, explicit Deny levels, and saved rules still apply, and chats and plain runs are unaffected.
 - While a factory is on, the server syncs its board on the timed sync. Pause all does not stop it. The sync still only reads GitHub.

@@ -90,6 +90,7 @@ export type {
 	RequestState,
 	RuleChoice,
 	RuleScope,
+	TrustProfile,
 } from "./modules/permissions/model.ts";
 export type {
 	ContextEntry,

@@ -44,6 +44,7 @@ import {
 } from "@/factory/parts";
 import { client, unwrap } from "@/lib/api";
 import { boardQueries, factoryQueries } from "@/lib/queries";
+import { trustProfileWords } from "@/permissions/words";
 import { FormError } from "@/projects/form-error";
 
 export function useNewFactory() {
@@ -391,6 +392,9 @@ function FactoryCard({ factory }: { factory: FactorySummary }) {
 				<span>
 					{factory.live} of {slots(factory.runLimit)} at work
 				</span>
+				{factory.trustProfile !== "agent" && (
+					<span>Trust: {trustProfileWords[factory.trustProfile]}</span>
+				)}
 				<Link
 					to={to}
 					className="ml-auto flex items-center gap-1 text-link hover:underline"

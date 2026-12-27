@@ -3,9 +3,11 @@ import type {
 	FactoryDetail,
 	ProjectSummary,
 	StepId,
+	TrustProfile,
 } from "@honeypot/server/api";
 import {
 	Button,
+	cn,
 	Input,
 	Label,
 	NativeSelect,
@@ -30,7 +32,39 @@ import {
 import { outcomeWord, stepName } from "@/factory/step-track";
 import { client, unwrap } from "@/lib/api";
 import { agentQueries, factoryQueries } from "@/lib/queries";
+import { trustProfileWords } from "@/permissions/words";
 import { FormError } from "@/projects/form-error";
+
+const trustProfiles: readonly {
+	readonly value: TrustProfile;
+	readonly label: string;
+	readonly summary: string;
+}[] = [
+	{
+		value: "agent",
+		label: trustProfileWords.agent,
+		summary:
+			"Each agent uses its own permission levels and saved rules (default).",
+	},
+	{
+		value: "careful",
+		label: trustProfileWords.careful,
+		summary:
+			"Edits and commands ask before running. Reading files and git commits stay allowed.",
+	},
+	{
+		value: "standard",
+		label: trustProfileWords.standard,
+		summary:
+			"Edits in the run's own copy of the code run without asking. Commands still ask.",
+	},
+	{
+		value: "trusted",
+		label: trustProfileWords.trusted,
+		summary:
+			"Edits in the run's own copy of the code and sandboxed commands run without asking.",
+	},
+];
 
 const factoryMax = 5;
 const allMax = 10;
@@ -63,6 +97,7 @@ export function FactorySettingsSheet({
 		allLimit: allLimit?.runLimit ?? 2,
 		dailyBudget: budget?.limitUsd === undefined ? "" : String(budget.limitUsd),
 		fixRounds: factory.fixRounds,
+		trustProfile: factory.trustProfile,
 		stepAgents: Object.fromEntries(
 			workflow.steps
 				.filter((step) => step.staff === "factory")
@@ -79,7 +114,7 @@ export function FactorySettingsSheet({
 	// Start from what is saved each time the sheet opens.
 	useEffect(() => {
 		if (open) setDraft(saved);
-	}, [open, allLimit?.runLimit, budget?.limitUsd]);
+	}, [open, allLimit?.runLimit, budget?.limitUsd, factory.trustProfile]);
 
 	const curatorEvery = clamp(
 		Number(draft.curatorEvery),
@@ -105,6 +140,7 @@ export function FactorySettingsSheet({
 						on: draft.on,
 						runLimit: draft.runLimit,
 						fixRounds: draft.fixRounds,
+						trustProfile: draft.trustProfile,
 						stepAgents: Object.fromEntries(
 							Object.entries(draft.stepAgents).filter(
 								([step, agent]) => saved.stepAgents[step as StepId] !== agent,
@@ -266,6 +302,55 @@ export function FactorySettingsSheet({
 							</div>
 						)}
 					</section>
+
+					<fieldset className="space-y-2">
+						<legend className="text-sm font-medium">Trust profile</legend>
+						<p className="text-xs text-muted-foreground">
+							Which permission levels apply to agents while they work for this
+							factory. Only changes what is asked about: folder limits, the
+							sandbox, network deny, git push blocks, explicit Deny levels, and
+							saved rules still apply. Chats and runs started by hand are not
+							affected.
+						</p>
+						<div className="grid gap-2">
+							{trustProfiles.map((profile) => {
+								const checked = draft.trustProfile === profile.value;
+								return (
+									<label
+										key={profile.value}
+										className={cn(
+											"flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
+											checked
+												? "border-primary bg-primary/10"
+												: "border-border hover:bg-muted/40",
+										)}
+									>
+										<input
+											type="radio"
+											name={`${id}-trust`}
+											value={profile.value}
+											checked={checked}
+											onChange={() =>
+												setDraft((d) => ({
+													...d,
+													trustProfile: profile.value,
+												}))
+											}
+											className="mt-1 size-3.5 shrink-0 accent-primary"
+										/>
+										<span className="flex min-w-0 flex-col gap-0.5">
+											<span className="text-sm font-medium">
+												{profile.label}
+											</span>
+											<span className="text-xs text-muted-foreground">
+												{profile.summary}
+											</span>
+										</span>
+									</label>
+								);
+							})}
+						</div>
+					</fieldset>
 
 					<div className="space-y-1.5">
 						<p className="text-xs font-medium text-muted-foreground">

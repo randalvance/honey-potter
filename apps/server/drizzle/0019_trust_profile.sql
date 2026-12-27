@@ -1,0 +1,1 @@
+ALTER TABLE `factories` ADD `trust_profile` text DEFAULT 'agent' NOT NULL;
