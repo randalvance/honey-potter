@@ -29,7 +29,7 @@ Two doors, both a person's decision. A person commands through the companion, or
 
 ## Capabilities and Constraints
 
-- Vocabulary is fixed by docs/domain.md and used verbatim: dark factory, companion, agent, agent profile, project, artifact, context, task, playbook, workflow, step, outcome, transition, run, handoff, board, factory, pickup, queue. No synonyms in UI copy.
+- Vocabulary is fixed by docs/domain.md and used verbatim: dark factory, companion, agent, agent profile, project, artifact, context, task, playbook, workflow, step, outcome, transition, run, handoff, board, factory, pickup, queue, curator, size, hold, ledger. No synonyms in UI copy.
 - Rules the model enforces, and the UI must show where they bind: a project has at least one repo; a workflow's entry step and every transition endpoint exist; every step has an outgoing transition and is reachable from the entry; at most one transition per step and outcome; a playbook has a brief for every step in its workflow; a run is at one step at a time and moves only along defined transitions; a factory starts a run only for a task a person assigned, whose issue is open and in ready, and only below its run limits.
 - Task statuses: backlog, ready, in_progress, in_review, done. Run states: running at a step, waiting on the owner, succeeded, failed with a reason.
 - Local and single-user: no accounts, no sharing, no tenancy. The UI never implies multi-user features.

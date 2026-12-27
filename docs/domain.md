@@ -54,17 +54,22 @@ This page defines the words Honeypot uses and the data shape behind each one. Co
 | Factory | One board's automation, with an on/off switch. While it is on, pickup starts a run for each eligible task of the board, up to its run limit. A board has at most one factory. |
 | Eligible task | A task that a person assigned to an agent, whose issue is open, and that sits in the board's `ready` column. Only a person's assignment makes a task eligible. |
 | Pickup | The part of the server that starts factory runs. It reads the factories, the tasks, and the runs from the database and starts a run for each queued task that has a free slot. |
-| Queue | A factory's eligible tasks that have no factory run yet, or that a person retried. Pickup takes them in queue order. |
-| Queue order | The order pickup takes a queue in: by when each task was assigned, except where a person moved a task or Retry put it first. Only those tasks have a stored place. |
+| Queue | A factory's eligible tasks that have no factory run yet, or that a person retried, less the held ones. Pickup takes them in queue order. |
+| Queue order | The order pickup takes a queue in: by when each task was assigned, except where a person moved a task, Retry put it first, or the curator ordered it. Only those tasks have a stored place. |
+| Curator | The agent a factory names to size, order, and hold its eligible tasks. It is off until a person picks its agent in the factory's Settings. It wakes on its own timer, after a board sync, and when its agent is set, and skips a wake when the eligible tasks did not change since its last finished pass. It never assigns a task, makes one eligible, starts a run, changes a setting, or touches GitHub. |
+| Curator pass | One wake of a curator that found something to look at. Its agent works in an empty folder with only the curator's tools, under a time limit, and one pass of a factory runs at a time. A finished pass applies its decisions in one commit; a failed pass applies none. A pass is not a run, so it counts towards no run limit. |
+| Size | How big the curator judged a task, S, M, L, or XL, with a one-line reason. A factory keeps one size per task. |
+| Hold | The curator's decision to keep a queued task out of the queue, with a reason the owner reads. Pickup does not start a held task. Only the owner releases it. |
+| Owner's choice | A task the owner placed in the queue (moved or retried) or released from a hold. The curator never moves or holds it until the owner hands it back. |
 | Run limit | The most runs one factory has live at once. A run is live while it is `running` or `waiting`. |
 | Limit across all factories | The most factory runs live at once across every factory. Runs started by hand do not count. |
 | Factory state | What a factory is doing, worked out on every read: off, paused, idle, running, or at limit. |
 | Pause all | One switch for every factory. While it is on, pickup starts nothing anywhere, live runs carry on to the end, and every queue keeps its order. |
-| Factory task state | What a factory shows for one task: queued, in flight, waiting on you, blocked, or finished. |
+| Factory task state | What a factory shows for one task: queued, held, in flight, waiting on you, blocked, or finished. |
 | Blocked | A factory task whose newest factory run failed: it was interrupted, cancelled, or could not start, its agent failed, or it ran out of fix rounds. Pickup leaves it alone until a person retries it. |
 | Retry | A person's request to put one blocked task back in the queue, first in line. Its next run carries on from the blocked run's last step. |
 | Take out | A person's request that a task leave its factory until someone assigns it again. It unassigns the task. For a task with a live run it is called Stop, and it cancels the run. |
-| Ledger | What happened in one factory, newest first: switched on or off, every factory paused or resumed, and each task started, finished, blocked, retried, or taken out. It is worked out from the runs, the retries, the take-outs, and the event log. |
+| Ledger | What happened in one factory, newest first: switched on or off, every factory paused or resumed, each task started, finished, blocked, retried, or taken out, each curator decision with its reason, each failed curator pass, and each owner override: a move, a release, or a hand back. Curator decisions and owner overrides are stored as ledger rows. The rest is worked out from the runs, the retries, the take-outs, and the event log. |
 | Timed sync | The issue sync that the server starts by itself for each board whose factory is on, once every sync period. |
 | Sync period | How long the timed sync waits after a board's last sync, failed or not. Ten minutes. |
 | A run's task | The task a factory run works on, with the factory that started it. A run started by hand has none. |
@@ -94,6 +99,7 @@ type PermissionRequestId = Brand<string, "PermissionRequestId">;
 type QuestionId = Brand<string, "QuestionId">;
 type BoardId = Brand<string, "BoardId">;
 type FactoryId = Brand<string, "FactoryId">;
+type CuratorPassId = Brand<string, "CuratorPassId">;
 type RunId = Brand<string, "RunId">;
 type ChatId = Brand<string, "ChatId">;
 type ChatMessageId = Brand<string, "ChatMessageId">;
@@ -320,16 +326,48 @@ interface Factory {
 	workflow: Workflow;
 	fixRounds: number;
 	stepAgents: Partial<Record<StepId, AgentSummary>>;
+	/** Unset while the curator is off. */
+	curator?: Curator;
+}
+
+interface Curator {
+	agent: AgentSummary;
+	/** 5 to 1440, 30 to start. */
+	everyMinutes: number;
+	lastPass?: CuratorPass;
+}
+
+interface CuratorPass {
+	id: CuratorPassId;
+	state: "running" | "finished" | "failed";
+	startedAt: string;
+	endedAt?: string;
+	failure?: string;
+}
+
+type TaskSize = "S" | "M" | "L" | "XL";
+
+interface SizeNote {
+	size: TaskSize;
+	reason: string;
+	at: string;
+}
+
+interface Hold {
+	reason: string;
+	at: string;
 }
 
 type FactoryState = "off" | "paused" | "idle" | "running" | "at_limit";
-type FactoryTaskState = "queued" | "in_flight" | "waiting" | "blocked" | "finished";
+type FactoryTaskState = "queued" | "held" | "in_flight" | "waiting" | "blocked" | "finished";
 
-type FactoryTask =
-	/** `run` is the failed run of a retried task. */
-	| { state: "queued"; task: BoardTask; run?: Run }
-	| { state: Exclude<FactoryTaskState, "queued" | "finished">; task: BoardTask; run: Run }
-	| { state: "finished"; task: BoardTask; run: Run; pullRequest: PullRequest };
+type FactoryTask = { size?: SizeNote } & (
+	/** `run` is the failed run of a retried task. `ownerPlaced` and `ownerReleased` mark the owner's choices. */
+	| { state: "queued"; task: BoardTask; run?: Run; ownerPlaced?: true; ownerReleased?: true }
+	| { state: "held"; task: BoardTask; run?: Run; hold: Hold }
+	| { state: Exclude<FactoryTaskState, "queued" | "held" | "finished">; task: BoardTask; run: Run }
+	| { state: "finished"; task: BoardTask; run: Run; pullRequest: PullRequest }
+);
 
 type PullRequest =
 	| { state: "opening" }
@@ -385,6 +423,14 @@ type LedgerEntry = { at: string } & (
 	| { kind: "started" | "finished" | "retried" | "taken_out"; task: LedgerTask; runId: RunId; agent: AgentSummary }
 	| { kind: "blocked"; task: LedgerTask; runId: RunId; agent: AgentSummary; reason: RunFailure }
 	| { kind: "handoff"; task: LedgerTask; runId: RunId; agent: AgentSummary; from: StepId; outcome: Outcome; to: StepId | End }
+	/** The curator's decisions. Places are 1-based. */
+	| { kind: "sized"; task: LedgerTask; agent: AgentSummary; size: TaskSize; from?: TaskSize; reason: string }
+	| { kind: "placed"; task: LedgerTask; agent: AgentSummary; from: number; to: number; reason: string }
+	| { kind: "held"; task: LedgerTask; agent: AgentSummary; reason: string }
+	| { kind: "curator_failed"; agent: AgentSummary; message: string }
+	/** The owner's overrides. */
+	| { kind: "moved"; task: LedgerTask; from: number; to: number }
+	| { kind: "released" | "handed_back"; task: LedgerTask }
 );
 
 interface ReportStep {
@@ -598,7 +644,7 @@ A run copies its repo and its agent's name when it starts, so it reads the same 
 
 A factory run follows its factory's workflow. Its `workflow.steps` lists its step visits in order, and the last one is the run's step. Each visit is a fresh agent session in the run's worktree, staffed by the visit's `agent`: the task's assigned agent for an `assignee` step, and for a `factory` step the agent in the factory's `stepAgents`, or the assignee while it names none. The run's `agent` is the agent of its first visit. A visit's brief holds the task's brief, the step's name, round, and instructions, the note the previous visit handed over in a block marked as information, the diff of the change so far against the default branch, and how to finish. The agent finishes by calling `report_outcome` with one of the outcomes its step offers and a note. A visit's `report` is that call, and only the open visit of the run can be reported. When the agent ends, Honeypot commits what it left, and the handoff ends the visit with `to` and `head` in the same commit that opens the next visit or ends the run. `done` ends the run `succeeded`, and its pull request opens. `failed`, or an agent that ended without a report, ends the run `failed` with `agent_failed`. A step whose next visit would pass the factory's fix rounds plus one ends the run `failed` with `fix_rounds`, and the message names the step that sent the work back and how often. A visit's `base` is the commit it started from. A run that a retry started has `resumedFrom`: it starts at the blocked run's last step, from that visit's base, with the note it was handed, and a fresh count of fix rounds. A blocked run with no visits, from before workflows, is retried from the entry step. A transcript part of a factory run has the `visit` it belongs to. The `run.handoff` event says that a run left a step. The ledger's `handoff` entry names the visit's agent, the step it left, its outcome, and where the run went.
 
-A factory's state is worked out on every read and never stored. `off` means its switch is off. `paused` means it is on and Pause all is set. `at_limit` means a task waits in the queue because the factory's live runs, or every factory's, reached their limit. `running` means it has a live run and no task waits for a slot. `idle` means it is on with nothing live. A factory task's state comes from the task and its newest factory run, from any factory: none, a retried failed run, or a failed run the task was taken out after, is `queued` while the task is eligible; `running` is `in_flight`; `waiting` is `waiting`; `failed` is `blocked`; `succeeded` is `finished`. A factory shows a task that is no longer eligible only while it has a factory run. `live` counts the factory's runs that are `running` or `waiting`. `attention` is the first task that waits on the owner, or else the first blocked one. `tasks` lists the queue first, in queue order, then the rest, newest run first. Which run is newest, and which retry is oldest, goes by the order the rows were stored in, never by their times, because a clock can step back. A task's place in the queue is the id of its newest `assigned` activity entry, unless a person moved it or Retry put it first for that same assignment: then it is the stored place, on the same scale. Each factory stores its own places, so a task on two boards can hold a different place in each queue. A move stores a place halfway between its new neighbours, so only the moved task has one; when two neighbours share a place, the move stores a place for every queued task. Assigning the task again drops its stored place. The ledger lists the 30 newest entries. The Inbox's `finished` lists the 20 newest finished tasks. `readyWithoutAgent` lists the open tasks in the ready column that nobody assigned. `asking` lists the agents of queued and live tasks whose level for edits is Ask with no rule that allows every edit in the task's project, and those whose level for commands is Ask. The run limit is 1 to 5 and starts at 1. The limit across all factories is 1 to 10 and starts at 2.
+A factory's state is worked out on every read and never stored. `off` means its switch is off. `paused` means it is on and Pause all is set. `at_limit` means a task waits in the queue because the factory's live runs, or every factory's, reached their limit. `running` means it has a live run and no task waits for a slot. `idle` means it is on with nothing live. A factory task's state comes from the task and its newest factory run, from any factory: none, a retried failed run, or a failed run the task was taken out after, is `queued` while the task is eligible; `running` is `in_flight`; `waiting` is `waiting`; `failed` is `blocked`; `succeeded` is `finished`. A factory shows a task that is no longer eligible only while it has a factory run. `live` counts the factory's runs that are `running` or `waiting`. `attention` is the first task that waits on the owner, or else the first blocked one. `tasks` lists the queue first, in queue order, then the held tasks, then the rest, newest run first. Which run is newest, and which retry is oldest, goes by the order the rows were stored in, never by their times, because a clock can step back. A task's place in the queue is the id of its newest `assigned` activity entry, unless a person moved it or Retry put it first for that same assignment: then it is the stored place, on the same scale. Each factory stores its own places, so a task on two boards can hold a different place in each queue. A move stores a place halfway between its new neighbours, so only the moved task has one; when two neighbours share a place, the move stores a place for every queued task. Assigning the task again drops its stored place. The ledger lists the 50 newest entries. The Inbox's `finished` lists the 20 newest finished tasks. `readyWithoutAgent` lists the open tasks in the ready column that nobody assigned. `asking` lists the agents of queued and live tasks whose level for edits is Ask with no rule that allows every edit in the task's project, and those whose level for commands is Ask. The run limit is 1 to 5 and starts at 1. The limit across all factories is 1 to 10 and starts at 2.
 
 A finish report is worked out on every read and never stored. Every factory run of a task that ended has one, from any factory, and a task's reports list newest first. `attempt` counts the task's factory runs in the order they were stored, from 1. Its times are the run's and its visits' own: a step ends at its handoff, or when the run ended while it was at that step. A run that ran out of fix rounds recorded the visit a retry would start at, and nobody worked it, so its report leaves that visit out. `fixRounds` is how many times the work went back to the step it went back to most. `questions` and `requests` are the run's, oldest first, with their answers. `outcome` is `finished` with the pull request, or `blocked` with the run's failure reason. Its `message` is Honeypot's, and it is left out when the reason is the agent's own `failed` report, whose note the look back already quotes. The look back holds the only words an agent wrote: `summary` is the newest note of the workflow's entry step, and `verdicts` are the notes of every other step. A run from before workflows has no visits, so its report has no steps and no look back. Honeypot shows a report's agent words, and an agent's question, as text, never as markup. Token use and cost are not in it, because no runtime reports them to Honeypot yet.
 
@@ -684,6 +730,10 @@ A `SkillRef` is the name of a folder directly under the skills library. `mcpServ
 - Pickup reads every factory, task, and run from the database each time. It claims a task by inserting its run in the same commit that read the queue, so a task never gets two factory runs at once, even with two servers on one database.
 - A task gets one factory run. After that run fails, only a person's retry queues the task again. A retry puts the task first in the queue, ahead of tasks a person moved, and does not get around a limit. Assigning the task again does not queue it.
 - A person can move a queued task to any place in its queue. Moving a task changes no other task's stored place.
+- The curator works only on a factory's eligible tasks that are queued or held, and only through its tools: `size_task`, `set_queue_order`, and `hold_task`. Text it writes decides nothing. It cannot release a hold, assign a task, start a run, change a setting, or reach GitHub, files, commands, or the network.
+- A curator pass keeps its decisions in memory and applies them in the commit that ends it, against the factory as it is then. A decision about a task that left the queue or that the owner placed or released meanwhile is dropped. A pass that fails, runs past its time limit, or is cut short by a restart applies nothing and adds a `curator_failed` ledger row.
+- The curator orders around the owner's choices: a task the owner moved, retried, or released keeps its index in the queue, and the curator neither moves nor holds it until the owner hands it back. Handing back keeps the task where it is until the next pass.
+- A factory has one curator pass running at most. A pass is claimed by inserting its row in a commit that finds none running, so a second server on the same file does not start another.
 - Taking a task out unassigns it, and stops its live run with reason `cancelled`. Its newest factory run, when that run failed, no longer blocks it, so assigning the task again queues it like a task that never ran. A finished task cannot be taken out.
 - Pause all starts nothing new in any factory, and live runs carry on to the end. Pickup reads the flag from the database each time, so a second server on the same file honours it.
 - Pickup starts only after the server has ended the runs that were `running` when it stopped. A run that a restart interrupted leaves its task blocked, and pickup never restarts it.

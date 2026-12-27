@@ -15,6 +15,7 @@ import {
 	type AgentToolSet,
 	agentToolName,
 	type ChatTurnEnd,
+	type CuratorEnd,
 	type PermissionGate,
 	type Resume,
 	type RuntimeAdapter,
@@ -73,6 +74,7 @@ interface Stage {
  * In a run that follows a workflow, a line `@<step> <call>` is a call of that step's visits only, and `@<step>#<n> <call>` of its nth visit only.
  * A session that offers report_outcome and whose script does not call it reports the first outcome its step offers, as its last call.
  * Only a run's first visit holds on `<gateDir>/<runId>.held`. A later visit holds only where its script says `bash hold <name>`.
+ * A curator pass plays the agent's system prompt and then its brief as one script, so a line of issue text in the brief is a call the stub makes, as an agent that obeys it would. A line `stall` makes the pass wait until its signal aborts, and a line `fail: <message>` ends it failed after its calls.
  */
 export function createStubRuntime(config: {
 	readonly gateDir?: string;
@@ -352,6 +354,40 @@ export function createStubRuntime(config: {
 				text: `Updated README.md with: ${brief}`,
 			});
 			return { kind: "finished" };
+		},
+
+		async curate(session, signal): Promise<CuratorEnd> {
+			const script = `${session.systemPrompt}\n${session.brief}`;
+			const stage: Stage = {
+				id: `curator-${session.passId}`,
+				cwd: session.cwd,
+				scratch: session.scratch,
+				access: session.access,
+				permissions: session.permissions,
+				tools: session.tools,
+				signal,
+			};
+			try {
+				await mkdir(session.cwd, { recursive: true });
+				await play(
+					stage,
+					steps(script, stage, []),
+					{ script, next: 0, calls: 0 },
+					undefined,
+				);
+				if (/^stall$/m.test(script)) {
+					await delay(2 ** 31 - 1, undefined, { signal });
+				}
+			} catch (error) {
+				return {
+					kind: "failed",
+					message: error instanceof Error ? error.message : String(error),
+				};
+			}
+			const failure = /^fail: (.+)$/m.exec(script);
+			return failure?.[1] === undefined
+				? { kind: "finished" }
+				: { kind: "failed", message: failure[1] };
 		},
 
 		async chat(turn, signal): Promise<ChatTurnEnd> {

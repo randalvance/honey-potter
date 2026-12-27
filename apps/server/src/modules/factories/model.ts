@@ -26,6 +26,19 @@ export const FactoryRunLimit = z.number().int().min(1).max(5);
 /** The most factory runs live at once across every factory. */
 export const AllFactoriesRunLimit = z.number().int().min(1).max(10);
 
+export const CuratorPassId = z.uuid().brand<"CuratorPassId">();
+export type CuratorPassId = z.infer<typeof CuratorPassId>;
+
+/** How big the curator judged a task: S, M, L, or XL. */
+export const TaskSize = z.enum(["S", "M", "L", "XL"]);
+export type TaskSize = z.infer<typeof TaskSize>;
+
+/** How often a curator wakes, in minutes. */
+export const CuratorEvery = z.number().int().min(5).max(1440);
+export const defaultCuratorEvery = 30;
+
+export type CuratorPassState = "running" | "finished" | "failed";
+
 export const defaultRunLimit = 1;
 export const defaultAllFactoriesRunLimit = 2;
 
@@ -42,6 +55,38 @@ export interface Factory {
 	readonly fixRounds: number;
 	/** The agent the factory names for each step it staffs. A step it names none for uses the task's assignee. */
 	readonly stepAgents: Readonly<Partial<Record<StepId, AgentSummary>>>;
+	/** Unset while the curator is off, which it is until a person picks its agent. */
+	readonly curator?: Curator;
+}
+
+/** The agent that sizes, orders, and holds a factory's eligible tasks, how often it wakes, and its newest pass. */
+export interface Curator {
+	readonly agent: AgentSummary;
+	readonly everyMinutes: number;
+	readonly lastPass?: CuratorPass;
+}
+
+/** One curator wake that found eligible tasks that changed since its last finished pass. */
+export interface CuratorPass {
+	readonly id: CuratorPassId;
+	readonly state: CuratorPassState;
+	readonly startedAt: string;
+	readonly endedAt?: string;
+	/** Why a `failed` pass failed. Its decisions were dropped. */
+	readonly failure?: string;
+}
+
+/** The size the curator gave a task, with its one-line reason. */
+export interface SizeNote {
+	readonly size: TaskSize;
+	readonly reason: string;
+	readonly at: string;
+}
+
+/** Why the curator held a task out of the queue. */
+export interface Hold {
+	readonly reason: string;
+	readonly at: string;
 }
 
 /**
@@ -55,16 +100,33 @@ export type FactoryState = "off" | "paused" | "idle" | "running" | "at_limit";
 /** What a factory shows for one task, worked out from the task and its newest factory run. */
 export type FactoryTaskState =
 	| "queued"
+	| "held"
 	| "in_flight"
 	| "waiting"
 	| "blocked"
 	| "finished";
 
-export type FactoryTask =
-	/** Eligible, with no factory run yet, or retried after its newest one failed. `run` is that failed run. */
-	| { readonly state: "queued"; readonly task: BoardTask; readonly run?: Run }
+export type FactoryTask = { readonly size?: SizeNote } /**
+ * Eligible, with no factory run yet, or retried after its newest one failed. `run` is that failed run.
+ * `ownerPlaced`: a person moved or retried it, and `ownerReleased`: a person released it from a hold. The curator
+ * never moves or holds such a task until the owner hands it back.
+ */ & (
 	| {
-			readonly state: Exclude<FactoryTaskState, "queued" | "finished">;
+			readonly state: "queued";
+			readonly task: BoardTask;
+			readonly run?: Run;
+			readonly ownerPlaced?: true;
+			readonly ownerReleased?: true;
+	  }
+	/** Would be queued, and the curator held it out of the queue. Pickup leaves it alone until the owner releases it. */
+	| {
+			readonly state: "held";
+			readonly task: BoardTask;
+			readonly run?: Run;
+			readonly hold: Hold;
+	  }
+	| {
+			readonly state: Exclude<FactoryTaskState, "queued" | "held" | "finished">;
 			readonly task: BoardTask;
 			readonly run: Run;
 	  }
@@ -74,7 +136,8 @@ export type FactoryTask =
 			readonly run: Run;
 			/** What became of the run's branch on GitHub. */
 			readonly pullRequest: PullRequest;
-	  };
+	  }
+);
 
 /** An agent whose factory runs will stop and ask: at its first edit in each listed project, and before each command. */
 export interface AskingAgent {
@@ -93,7 +156,7 @@ export interface FactorySummary extends Factory {
 }
 
 export interface FactoryDetail extends FactorySummary {
-	/** The queue first, in the order pickup takes it, then the rest, newest run first. */
+	/** The queue first, in the order pickup takes it, then the held tasks, then the rest, newest run first. */
 	readonly tasks: readonly FactoryTask[];
 	/** Open tasks in the ready column that nobody assigned. Pickup leaves them alone. */
 	readonly readyWithoutAgent: readonly BoardTask[];
@@ -116,6 +179,10 @@ export const FactoryChange = z
 		fixRounds: FixRounds,
 		/** The agent for each named step the factory staffs. `null` goes back to the task's assignee. */
 		stepAgents: z.record(StepId, AgentId.nullable()),
+		/** The curator's agent and how often it wakes. `null` turns the curator off. */
+		curator: z
+			.strictObject({ agentId: AgentId, everyMinutes: CuratorEvery })
+			.nullable(),
 	})
 	.partial();
 export type FactoryChange = z.infer<typeof FactoryChange>;
@@ -142,8 +209,51 @@ export interface LedgerTask {
 	readonly title: string;
 }
 
-/** One thing that happened in a factory, worked out from its runs, its retries, its take-outs, and the event log. */
+/**
+ * A curator decision or an owner override, as the ledger stores it. Places are 1-based queue positions. `sized`,
+ * `placed`, `held`, and `curator_failed` are the curator's; `moved`, `released`, and `handed_back` are the owner's.
+ */
+export type LedgerChange =
+	| {
+			readonly kind: "sized";
+			readonly size: TaskSize;
+			readonly from?: TaskSize;
+			readonly reason: string;
+	  }
+	| {
+			readonly kind: "placed";
+			readonly from: number;
+			readonly to: number;
+			readonly reason: string;
+	  }
+	| { readonly kind: "held"; readonly reason: string }
+	| { readonly kind: "curator_failed"; readonly message: string }
+	| { readonly kind: "moved"; readonly from: number; readonly to: number }
+	| { readonly kind: "released" | "handed_back" };
+
+type CuratorChange = Extract<
+	LedgerChange,
+	{ kind: "sized" | "placed" | "held" }
+>;
+type OwnerChange = Extract<
+	LedgerChange,
+	{ kind: "moved" | "released" | "handed_back" }
+>;
+
+/** One thing that happened in a factory, worked out from its runs, its retries, its take-outs, its stored ledger rows, and the event log. */
 export type LedgerEntry = { readonly at: string } & (
+	| (CuratorChange & {
+			readonly task: LedgerTask;
+			readonly agent: AgentSummary;
+	  })
+	/** A curator pass failed, and its decisions were dropped. */
+	| {
+			readonly kind: "curator_failed";
+			readonly agent: AgentSummary;
+			readonly message: string;
+	  }
+	/** The owner overrode the curator, or moved a task. */
+	| (OwnerChange & { readonly task: LedgerTask })
 	| { readonly kind: "switched"; readonly on: boolean }
 	| { readonly kind: "paused"; readonly paused: boolean }
 	| {

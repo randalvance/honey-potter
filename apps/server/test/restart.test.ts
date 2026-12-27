@@ -1678,3 +1678,221 @@ test("every row stored before questions existed is still there after the upgrade
 	if (questions.status !== 200) throw new Error("expected 200");
 	expect((await questions.json()).questions).toEqual([]);
 });
+
+test("every factory row stored before the curator existed is still there after the upgrade, and a task the owner moved stays the owner's through a curator pass", async () => {
+	const github = await startGitHubStub({
+		"acme/api": { defaultBranch: "main" },
+	});
+	onTestFinished(() => github.close());
+	const dbPath = tempDbPath();
+	const ids = {
+		project: randomUUID(),
+		agent: randomUUID(),
+		reviewer: randomUUID(),
+		board: randomUUID(),
+		factory: randomUUID(),
+		tasks: [randomUUID(), randomUUID(), randomUUID()],
+		failedRun: randomUUID(),
+	};
+	const at = "2026-12-26T10:00:00.000Z";
+	const old = databaseAt(dbPath, "0016_questions");
+	const insert = (sql: string, ...values: unknown[]) =>
+		old.prepare(sql).run(...values);
+	const profile = JSON.stringify({
+		systemPrompt: "",
+		skills: [],
+		mcpServers: {},
+	});
+	insert("insert into projects (id, name) values (?, 'Checkout')", ids.project);
+	insert(
+		"insert into project_repos (project_id, kind, key, default_branch) values (?, 'github', 'acme/api', 'main')",
+		ids.project,
+	);
+	for (const [id, name] of [
+		[ids.agent, "Scout"],
+		[ids.reviewer, "Critic"],
+	]) {
+		insert(
+			"insert into agents (id, name, profile) values (?, ?, ?)",
+			id,
+			name,
+			profile,
+		);
+	}
+	insert(
+		"insert into boards (id, name, status_labels, last_synced_at, created_at) values (?, 'Launch', ?, ?, ?)",
+		ids.board,
+		JSON.stringify({
+			backlog: [],
+			ready: ["status: ready"],
+			in_progress: [],
+			in_review: [],
+			done: [],
+		}),
+		new Date().toISOString(),
+		at,
+	);
+	insert(
+		"insert into board_projects (board_id, project_id) values (?, ?)",
+		ids.board,
+		ids.project,
+	);
+	const assignedSeq: number[] = [];
+	ids.tasks.forEach((id, index) => {
+		const number = 31 + index;
+		insert(
+			`insert into tasks (id, project_id, repo_key, number, issue_url, issue_state, title, body, labels, assignees, agent_id, created_at, updated_at)
+			values (?, ?, 'acme/api', ?, ?, 'open', ?, '', ?, '[]', ?, ?, ?)`,
+			id,
+			ids.project,
+			number,
+			`https://github.com/acme/api/issues/${number}`,
+			`Task ${number}`,
+			JSON.stringify(["status: ready"]),
+			ids.agent,
+			at,
+			at,
+		);
+		assignedSeq.push(
+			Number(
+				insert(
+					"insert into task_events (task_id, at, kind, data) values (?, ?, 'assigned', ?)",
+					id,
+					at,
+					JSON.stringify({
+						agent: { id: ids.agent, name: "Scout" },
+						by: { kind: "person" },
+					}),
+				).lastInsertRowid,
+			),
+		);
+	});
+	insert(
+		'insert into factories (id, board_id, "on", run_limit, created_at, fix_rounds) values (?, ?, 0, 1, ?, 3)',
+		ids.factory,
+		ids.board,
+		at,
+	);
+	insert(
+		"insert into factory_step_agents (factory_id, step_id, agent_id) values (?, 'review', ?)",
+		ids.factory,
+		ids.reviewer,
+	);
+	insert(
+		"insert into factory_settings (id, run_limit, paused) values (1, 3, 0)",
+	);
+	// The owner moved task 33 to the front of the queue before the upgrade.
+	insert(
+		"insert into factory_queue_ranks (factory_id, task_id, assigned_seq, rank) values (?, ?, ?, ?)",
+		ids.factory,
+		ids.tasks[2],
+		assignedSeq[2],
+		0,
+	);
+	insert(
+		"insert into events (type, at, data) values ('factory.changed', ?, ?)",
+		at,
+		JSON.stringify({ factoryId: ids.factory }),
+	);
+	const tables = [
+		"factories",
+		"factory_step_agents",
+		"factory_settings",
+		"factory_queue_ranks",
+		"tasks",
+		"task_events",
+		"agents",
+	];
+	const dump = (db: BetterSqlite3.Database) =>
+		Object.fromEntries(
+			tables.map((table) => [
+				table,
+				db.prepare(`select * from ${table} order by rowid`).all(),
+			]),
+		);
+	const before = dump(old);
+	old.close();
+
+	const server = await startFresh(dbPath, {
+		github: github.config,
+		runtime: { kind: "stub" },
+	});
+	const upgraded = new BetterSqlite3(dbPath, { readonly: true });
+	onTestFinished(() => {
+		upgraded.close();
+	});
+	const after = dump(upgraded);
+	expect(
+		after.factory_queue_ranks,
+		"a place stored before the curator is the owner's",
+	).toEqual(
+		(before.factory_queue_ranks as object[]).map((row) => ({
+			...row,
+			by_owner: 1,
+		})),
+	);
+	expect({
+		...after,
+		factory_queue_ranks: before.factory_queue_ranks,
+	}).toEqual(before);
+	expect(upgraded.pragma("foreign_key_check"), "no dangling reference").toEqual(
+		[],
+	);
+
+	const api = hc<AppType>(server.url.href).api;
+	const read = async () => {
+		const response = await api.factories[":factoryId"].$get({
+			param: { factoryId: ids.factory },
+		});
+		if (response.status !== 200) throw new Error("expected 200");
+		return (await response.json()).factory;
+	};
+	const factory = await read();
+	expect(factory.curator, "the curator starts off").toBeUndefined();
+	expect(factory.fixRounds).toBe(3);
+	expect(Object.values(factory.stepAgents).map((agent) => agent?.name)).toEqual(
+		["Critic"],
+	);
+	expect(
+		factory.tasks.map((entry) => [
+			entry.task.issue.number,
+			entry.state === "queued" && entry.ownerPlaced === true,
+		]),
+	).toEqual([
+		[33, true],
+		[31, false],
+		[32, false],
+	]);
+
+	const created = await api.agents.$post({
+		json: {
+			name: "Clerk",
+			profile: {
+				systemPrompt: `tool set_queue_order ${JSON.stringify({ tasks: ["acme/api#32", "acme/api#31", "acme/api#33"], reason: "Newest first" })}`,
+				skills: [],
+				mcpServers: {},
+			},
+		},
+	});
+	if (created.status !== 201) throw new Error("expected 201");
+	const { agent } = await created.json();
+	const saved = await api.factories[":factoryId"].$put({
+		param: { factoryId: ids.factory },
+		json: { curator: { agentId: agent.id, everyMinutes: 30 } },
+	});
+	expect(saved.status).toBe(200);
+	const curated = await vi.waitFor(
+		async () => {
+			const factory = await read();
+			if (factory.curator?.lastPass?.state !== "finished") {
+				throw new Error("the pass has not finished");
+			}
+			return factory;
+		},
+		{ timeout: 10_000, interval: 20 },
+	);
+	expect(
+		curated.tasks.map((entry) => entry.task.issue.number),
+		"the owner's place from before the upgrade wins",
+	).toEqual([33, 32, 31]);
+});

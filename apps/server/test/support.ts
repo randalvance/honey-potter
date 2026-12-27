@@ -32,6 +32,7 @@ export async function startFresh(
 		workspaceDir = join(dirname(dbPath), "workspace"),
 		runtime = { kind: "stub" },
 		syncEveryMs,
+		curatorPassMs,
 	}: {
 		port?: number;
 		github?: GitHubConfig;
@@ -39,6 +40,7 @@ export async function startFresh(
 		workspaceDir?: string;
 		runtime?: RuntimeConfig;
 		syncEveryMs?: number;
+		curatorPassMs?: number;
 	} = {},
 ) {
 	vi.resetModules();
@@ -51,6 +53,7 @@ export async function startFresh(
 		github,
 		runtime,
 		...(syncEveryMs === undefined ? {} : { syncEveryMs }),
+		...(curatorPassMs === undefined ? {} : { curatorPassMs }),
 	});
 	onTestFinished(() => server.stop());
 	return server;

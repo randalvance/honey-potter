@@ -73,6 +73,8 @@ export function agentTool<Shape extends z.ZodRawShape>(definition: {
 	): AgentToolResult | Promise<AgentToolResult>;
 }): AgentTool {
 	const schema = z.object(definition.input);
+	// The tool server sends this schema to Claude Code. A transform or a refinement has none, so a tool with one fails every real session, and the stub never notices.
+	z.toJSONSchema(schema);
 	return {
 		name: definition.name,
 		description: definition.description,
@@ -219,6 +221,26 @@ export type ChatTurnEnd =
 			readonly sessionId?: string;
 	  };
 
+/**
+ * One curator pass. It works in an empty folder of its own, its only tools are Honeypot's curator tools, and the
+ * gate denies every other call, so it reads and writes nothing and reaches no network.
+ */
+export interface CuratorSession {
+	/** Names the stub's files. */
+	readonly passId: string;
+	readonly cwd: string;
+	readonly scratch: string;
+	readonly access: FolderAccess;
+	readonly systemPrompt: string;
+	readonly brief: string;
+	readonly tools: AgentToolSet;
+	readonly permissions: PermissionGate;
+}
+
+export type CuratorEnd =
+	| { readonly kind: "finished" }
+	| { readonly kind: "failed"; readonly message: string };
+
 export interface RuntimeAdapter {
 	/**
 	 * Runs the agent until it stops. An agent failure resolves `failed` and never rejects.
@@ -230,6 +252,11 @@ export interface RuntimeAdapter {
 	 * After `signal` aborts, it ends the agent and settles promptly. The caller checks the signal.
 	 */
 	chat(turn: ChatTurn, signal: AbortSignal): Promise<ChatTurnEnd>;
+	/**
+	 * Runs one curator pass until the agent ends its turn. Resolves `finished` or `failed` and never rejects.
+	 * After `signal` aborts, it ends the agent and settles promptly. The caller checks the signal.
+	 */
+	curate(session: CuratorSession, signal: AbortSignal): Promise<CuratorEnd>;
 }
 
 export function createRuntime(
@@ -273,6 +300,20 @@ export function createRuntime(
 							...(turn.resumeSessionId === undefined
 								? {}
 								: { sessionId: turn.resumeSessionId }),
+						};
+					}
+				},
+				async curate(session, signal) {
+					try {
+						const { createClaudeRuntime } = await import("./claude.ts");
+						return await createClaudeRuntime(claudeDeps).curate(
+							session,
+							signal,
+						);
+					} catch (error) {
+						return {
+							kind: "failed",
+							message: error instanceof Error ? error.message : String(error),
 						};
 					}
 				},
