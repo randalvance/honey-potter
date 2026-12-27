@@ -44,7 +44,7 @@ export function FactoryStateBadge({ state }: { state: FactoryState }) {
 			data-factory-state={state}
 		>
 			{state === "running" && (
-				<span className="size-1.5 animate-pulse rounded-full bg-info" />
+				<span className="size-1.5 rounded-full bg-info motion-safe:animate-pulse" />
 			)}
 			{(state === "at_limit" || state === "budget_reached") && (
 				<CircleAlertIcon />
@@ -83,7 +83,7 @@ export function TaskStateBadge({
 	return (
 		<Badge variant="outline" className={cn(taskTone[state])}>
 			{state === "in_flight" && (
-				<span className="size-1.5 animate-pulse rounded-full bg-info" />
+				<span className="size-1.5 rounded-full bg-info motion-safe:animate-pulse" />
 			)}
 			{children ?? taskStateWords[state]}
 		</Badge>

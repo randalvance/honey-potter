@@ -50,6 +50,7 @@ import { Link, Navigate, useNavigate, useParams } from "react-router";
 import { BoardFrame } from "@/boards/boards-page";
 import { ticketRef, useNow } from "@/boards/parts";
 import { useAssign } from "@/boards/task-sheet";
+import { FactoryFloor } from "@/factory/factory-floor";
 import { FactoryOverview } from "@/factory/factory-overview";
 import { FinishReportButton } from "@/factory/finish-report";
 import {
@@ -107,9 +108,11 @@ const sections: {
 export function FactoryPage({
 	settings = false,
 	overview = false,
+	floor = false,
 }: {
 	settings?: boolean;
 	overview?: boolean;
+	floor?: boolean;
 }) {
 	const params = useParams();
 	const factoryId = params.factoryId as FactoryId | undefined;
@@ -156,6 +159,7 @@ export function FactoryPage({
 			taskId={taskId}
 			settingsOpen={settings}
 			overview={overview}
+			floor={floor}
 		/>
 	);
 }
@@ -165,11 +169,13 @@ function FactoryView({
 	taskId,
 	settingsOpen,
 	overview,
+	floor,
 }: {
 	factory: FactoryDetail;
 	taskId?: TaskId;
 	settingsOpen: boolean;
 	overview: boolean;
+	floor: boolean;
 }) {
 	useNow();
 	const navigate = useNavigate();
@@ -253,7 +259,8 @@ function FactoryView({
 				<nav aria-label="Factory views" className="-my-1.5 flex gap-1">
 					{[
 						{ to: `${base}/overview`, label: "Overview", active: overview },
-						{ to: base, label: "Tasks", active: !overview },
+						{ to: base, label: "Tasks", active: !overview && !floor },
+						{ to: `${base}/floor`, label: "Floor", active: floor },
 					].map((tab) => (
 						<Link
 							key={tab.label}
@@ -323,6 +330,8 @@ function FactoryView({
 
 			{overview ? (
 				<FactoryOverview factory={factory} allLimit={allLimit} />
+			) : floor ? (
+				<FactoryFloor factory={factory} allLimit={allLimit} />
 			) : (
 				<div className="flex min-h-0 flex-1">
 					<nav
