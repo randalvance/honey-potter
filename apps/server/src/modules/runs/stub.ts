@@ -74,7 +74,7 @@ interface Stage {
  * In a run that follows a workflow, a line `@<step> <call>` is a call of that step's visits only, and `@<step>#<n> <call>` of its nth visit only.
  * A session that offers report_outcome and whose script does not call it reports the first outcome its step offers, as its last call.
  * Only a run's first visit holds on `<gateDir>/<runId>.held`. A later visit holds only where its script says `bash hold <name>`.
- * A curator pass plays the agent's system prompt and then its brief as one script, so a line of issue text in the brief is a call the stub makes, as an agent that obeys it would. A line `stall` makes the pass wait until its signal aborts, and a line `fail: <message>` ends it failed after its calls.
+ * A curator pass plays the agent's system prompt and then its brief as one script, so a line of issue text in the brief is a call the stub makes, as an agent that obeys it would. A line `stall` makes the pass wait until its signal aborts, a line `wait <name>` makes it wait after its calls until `<gateDir>/<name>.held` is deleted, and a line `fail: <message>` ends it failed after its calls.
  */
 export function createStubRuntime(config: {
 	readonly gateDir?: string;
@@ -375,6 +375,8 @@ export function createStubRuntime(config: {
 					{ script, next: 0, calls: 0 },
 					undefined,
 				);
+				const gate = /^wait (\S+)$/m.exec(script)?.[1];
+				if (gate !== undefined) await hold(`${gate}.held`, signal, true);
 				if (/^stall$/m.test(script)) {
 					await delay(2 ** 31 - 1, undefined, { signal });
 				}

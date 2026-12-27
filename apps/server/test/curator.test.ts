@@ -1,6 +1,7 @@
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import BetterSqlite3 from "better-sqlite3";
 import { expect, test } from "vitest";
 import type { FactoryId } from "../src/modules/factories/model.ts";
 import {
@@ -432,4 +433,141 @@ test("turning the curator off stops its wakes, and its sizes stay on the tasks",
 	expect(read.curator).toBeUndefined();
 	expect(read.tasks[0]?.size?.size).toBe("M");
 	expect(pass.state).toBe("finished");
+});
+
+/** Waits for a stub curator pass to reach `wait <name>`, then lets it go on. */
+async function letGo(gateDir: string, name: string) {
+	const gate = join(gateDir, `${name}.held`);
+	await until(async () => {
+		if (!existsSync(gate)) throw new Error("the pass has not reached its gate");
+	});
+	rmSync(gate);
+}
+
+test("a sync while a pass runs makes the curator look again when the pass ends", {
+	timeout,
+}, async () => {
+	const github = await gitHub([ready(1, "One")]);
+	const { api, server, gateDir } = await serve(github);
+	const { factory, board, agent, tasks } = await factoryOn(api, server.url);
+	await assign(api, tasks(1), agent.id);
+	const clerk = await curatorAgent(api, [size(1, "S", "Small"), "wait gate"]);
+	await ok(
+		api.factories[":factoryId"].$put({
+			param: { factoryId: factory.id },
+			json: { curator: { agentId: clerk.id, everyMinutes: 30 } },
+		}),
+	);
+	const first = await until(async () => {
+		const pass = (await readFactory(api, factory.id)).curator?.lastPass;
+		if (pass?.state !== "running") throw new Error("no pass runs yet");
+		return pass;
+	});
+
+	issue(github, 1).title = "One, reworded while the curator works";
+	await sync(api, board.id);
+	await letGo(gateDir, "gate");
+
+	await letGo(gateDir, "gate");
+	const second = await passAfter(api, factory.id, first.id);
+	expect(second.state).toBe("finished");
+});
+
+test("a task the owner moves while the curator's hold on it is pending keeps the owner's place, and the others order around it", {
+	timeout,
+}, async () => {
+	const github = await gitHub([
+		ready(1, "One"),
+		ready(2, "Two"),
+		ready(3, "Three"),
+	]);
+	const { api, server, gateDir } = await serve(github);
+	const { factory, agent, tasks } = await factoryOn(api, server.url);
+	for (const number of [1, 2, 3]) {
+		await assign(api, tasks(number), agent.id);
+	}
+	const clerk = await curatorAgent(api, [
+		hold(2, "Unclear"),
+		order([3, 1], "Three first"),
+		"wait gate",
+	]);
+	await ok(
+		api.factories[":factoryId"].$put({
+			param: { factoryId: factory.id },
+			json: { curator: { agentId: clerk.id, everyMinutes: 30 } },
+		}),
+	);
+	const gate = join(gateDir, "gate.held");
+	await until(async () => {
+		if (!existsSync(gate)) throw new Error("the pass has not reached its gate");
+	});
+	await ok(
+		api.factories[":factoryId"].tasks[":taskId"].move.$post({
+			param: { factoryId: factory.id, taskId: tasks(2) },
+			json: { to: 0 },
+		}),
+	);
+	rmSync(gate);
+	await passAfter(api, factory.id, undefined);
+
+	expect(await states(api, factory.id)).toEqual([
+		"#2 queued",
+		"#3 queued",
+		"#1 queued",
+	]);
+});
+
+test("a second server on the same file leaves a pass the first server runs alone, and takes over one a stopped server left", {
+	timeout,
+}, async () => {
+	const github = await gitHub([ready(1, "One")]);
+	const first = await serve(github, undefined, undefined, 60_000);
+	const { factory, board, agent, tasks } = await factoryOn(
+		first.api,
+		first.server.url,
+	);
+	await assign(first.api, tasks(1), agent.id);
+	const clerk = await curatorAgent(first.api, ["wait gate"]);
+	await ok(
+		first.api.factories[":factoryId"].$put({
+			param: { factoryId: factory.id },
+			json: { curator: { agentId: clerk.id, everyMinutes: 30 } },
+		}),
+	);
+	const gate = join(first.gateDir, "gate.held");
+	await until(async () => {
+		if (!existsSync(gate)) throw new Error("the pass has not reached its gate");
+	});
+	const running = (await readFactory(first.api, factory.id)).curator?.lastPass;
+
+	const second = await serve(github, first.dbPath);
+	await sync(second.api, board.id);
+	await delay(300);
+	expect(
+		(await readFactory(second.api, factory.id)).curator?.lastPass,
+		"the second server neither fails the live pass nor starts another",
+	).toEqual(running);
+
+	// The first server's pass now looks like one a stopped process left long ago.
+	const sqlite = new BetterSqlite3(first.dbPath);
+	sqlite
+		.prepare(
+			"update curator_passes set started_at = '2026-01-01T00:00:00.000Z' where state = 'running'",
+		)
+		.run();
+	sqlite.close();
+	issue(github, 1).title = "One, reworded";
+	await sync(second.api, board.id);
+	const taken = await until(async () => {
+		const pass = (await readFactory(second.api, factory.id)).curator?.lastPass;
+		if (pass === undefined || pass.id === running?.id) {
+			throw new Error("the second server has not taken over");
+		}
+		return pass;
+	});
+	expect(taken.state).toBe("running");
+	expect(await ledger(second.api, factory.id)).toEqual([
+		"curator_failed: Honeypot stopped during the pass",
+	]);
+	rmSync(gate, { force: true });
 });

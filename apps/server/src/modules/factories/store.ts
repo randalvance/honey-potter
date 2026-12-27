@@ -154,6 +154,11 @@ const curatorTickMs = 60_000;
 
 export const defaultCuratorPassMs = 5 * 60_000;
 
+/** How long past its limit a running pass waits before another wake takes it for a stopped process's. */
+const staleGraceMs = 60_000;
+
+const stalePass = "Honeypot stopped during the pass";
+
 export const defaultSyncEveryMs = 10 * 60_000;
 
 /** How many entries a ledger shows, and how many finished tasks the Inbox lists. */
@@ -204,6 +209,8 @@ export function createFactories(deps: {
 	>();
 	/** When this process last woke each factory's curator, so a wake that found nothing new waits for the next period. */
 	const woken = new Map<FactoryId, number>();
+	/** Factories woken while their pass ran here. Each looks again when the pass ends, so a sync during a pass is not lost. */
+	const wakeAgain = new Set<FactoryId>();
 	let curatorTimer: NodeJS.Timeout | undefined;
 	let wakeScheduled = false;
 	let started = false;
@@ -1432,17 +1439,27 @@ export function createFactories(deps: {
 		},
 	};
 
-	/** A pass that was running when the previous process stopped failed with it. Its decisions were only in memory. */
+	/**
+	 * A running pass that started longer ago than a pass may run belongs to a process that stopped, because a live
+	 * process ends its passes at the limit. A younger one may belong to another server on the same file, so it stays.
+	 */
+	function isStale(pass: { startedAt: string }): boolean {
+		return (
+			Date.now() - Date.parse(pass.startedAt) > curatorPassMs + staleGraceMs
+		);
+	}
+
+	/** The running passes that a stopped process left. Their decisions were only in memory. */
 	function recoverPasses() {
 		db.commit((tx) => {
 			const stale = tx
 				.select()
 				.from(curatorPasses)
 				.where(eq(curatorPasses.state, "running"))
-				.all();
-			const message = "Honeypot stopped during the pass";
+				.all()
+				.filter(isStale);
 			for (const pass of stale) {
-				failPass(tx, pass, message);
+				failPass(tx, pass, stalePass);
 			}
 			return {
 				value: undefined,
@@ -1519,7 +1536,11 @@ export function createFactories(deps: {
 	 * so a second server on the same file does not start another.
 	 */
 	function wake(factoryId: FactoryId) {
-		if (!started || closing !== undefined || passing.has(factoryId)) return;
+		if (!started || closing !== undefined) return;
+		if (passing.has(factoryId)) {
+			wakeAgain.add(factoryId);
+			return;
+		}
 		woken.set(factoryId, Date.now());
 		const claimed = db.commit((tx) => {
 			const curator = tx
@@ -1529,7 +1550,7 @@ export function createFactories(deps: {
 				.get();
 			if (!curator) return { value: undefined, events: [] };
 			const running = tx
-				.select({ id: curatorPasses.id })
+				.select()
 				.from(curatorPasses)
 				.where(
 					and(
@@ -1538,7 +1559,10 @@ export function createFactories(deps: {
 					),
 				)
 				.get();
-			if (running) return { value: undefined, events: [] };
+			if (running && !isStale(running)) {
+				return { value: undefined, events: [] };
+			}
+			if (running) failPass(tx, running, stalePass);
 			const row = requireFactory(tx, factoryId);
 			const built = build(tx, row).detail;
 			const tasks = built.tasks.filter(
@@ -1582,9 +1606,10 @@ export function createFactories(deps: {
 		});
 		if (claimed === undefined) return;
 		const controller = new AbortController();
-		const done = curate(claimed, controller.signal).finally(() =>
-			passing.delete(factoryId),
-		);
+		const done = curate(claimed, controller.signal).finally(() => {
+			passing.delete(factoryId);
+			if (wakeAgain.delete(factoryId)) wake(factoryId);
+		});
 		passing.set(factoryId, { controller, done });
 	}
 
@@ -1693,9 +1718,11 @@ export function createFactories(deps: {
 					: [],
 			),
 		);
+		const held = new Set<TaskId>();
 		for (const [taskId, reason] of decisions.holds) {
 			const entry = entries.get(taskId);
 			if (entry?.state !== "queued" || ownerKept(entry)) continue;
+			held.add(taskId);
 			tx.insert(factoryHolds)
 				.values({ factoryId: id, taskId, reason, heldAt: at, releasedAt: null })
 				.onConflictDoUpdate({
@@ -1733,7 +1760,7 @@ export function createFactories(deps: {
 		if (decisions.order === undefined) return;
 		const queue = built.detail.tasks.filter(
 			(entry): entry is Extract<CuratedTask, { state: "queued" }> =>
-				entry.state === "queued" && !decisions.holds.has(entry.task.id),
+				entry.state === "queued" && !held.has(entry.task.id),
 		);
 		const current = queue.map((entry) => entry.task.id);
 		const planned = planOrder(
