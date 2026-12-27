@@ -51,6 +51,8 @@ export type {
 export type {
 	AllFactoriesLimit,
 	AskingAgent,
+	DailyBudget,
+	DailyBudgetChange,
 	Factory,
 	FactoryDetail,
 	FactoryId,
@@ -123,6 +125,7 @@ export type {
 	RunStep,
 	StoredTranscriptPart,
 	TranscriptPart,
+	Usage,
 } from "./modules/runs/model.ts";
 export type {
 	End,

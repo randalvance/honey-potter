@@ -40,6 +40,7 @@ export interface Config {
 	readonly syncEveryMs?: number;
 	/** How long a curator pass may run. Five minutes unless set. */
 	readonly curatorPassMs?: number;
+	readonly now?: () => Date;
 }
 
 export interface RunningServer {
@@ -86,6 +87,7 @@ export async function start(config: Config): Promise<RunningServer> {
 		skillsDir: config.skillsDir,
 		hiddenDirs,
 		runtime: config.runtime,
+		...(config.now === undefined ? {} : { now: config.now }),
 	});
 	const chats = createChats({
 		db,
@@ -98,6 +100,7 @@ export async function start(config: Config): Promise<RunningServer> {
 		skillsDir: config.skillsDir,
 		hiddenDirs,
 		runtime: config.runtime,
+		...(config.now === undefined ? {} : { now: config.now }),
 	});
 	permissions.attach({
 		carryOn: (owner) =>
@@ -137,6 +140,7 @@ export async function start(config: Config): Promise<RunningServer> {
 		...(config.curatorPassMs === undefined
 			? {}
 			: { curatorPassMs: config.curatorPassMs }),
+		...(config.now === undefined ? {} : { now: config.now }),
 	});
 	const handle = getRequestListener(
 		createApp(

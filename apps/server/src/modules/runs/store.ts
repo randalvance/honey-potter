@@ -25,6 +25,7 @@ import {
 } from "../workflows/model.ts";
 import { workflowOf } from "../workflows/store.ts";
 import {
+	mergeUsage,
 	type NewRun,
 	type Run,
 	RunFailure,
@@ -35,6 +36,7 @@ import {
 	type StoredTranscriptPart,
 	type TaskRun,
 	TranscriptPart,
+	type Usage,
 } from "./model.ts";
 import {
 	type AgentToolSet,
@@ -108,8 +110,10 @@ export function createRuns(deps: {
 	readonly skillsDir: string;
 	readonly hiddenDirs: readonly string[];
 	readonly runtime: RuntimeConfig;
+	readonly now?: () => Date;
 }): Runs {
 	const { db, projects, agents, boards, permissions, questions } = deps;
+	const now = deps.now ?? (() => new Date());
 	const worktrees = createWorktrees({
 		dir: deps.workspaceDir,
 		serverUrl: deps.serverUrl,
@@ -394,6 +398,35 @@ export function createRuns(deps: {
 		});
 	};
 
+	const recordStepUsage = (
+		runId: RunId,
+		visit: number,
+		usage: Usage,
+		notify = false,
+	) => {
+		db.commit((tx) => {
+			const existing = tx
+				.select()
+				.from(runSteps)
+				.where(and(eq(runSteps.runId, runId), eq(runSteps.visit, visit)))
+				.get();
+			if (existing === undefined) return { value: undefined, events: [] };
+			const merged = mergeUsage(stepUsage(existing), usage);
+			tx.update(runSteps)
+				.set({
+					costUsd: merged.costUsd,
+					inputTokens: merged.inputTokens,
+					outputTokens: merged.outputTokens,
+					cacheReadTokens: merged.cacheReadTokens,
+					cacheCreationTokens: merged.cacheCreationTokens,
+					usageAt: now().toISOString(),
+				})
+				.where(and(eq(runSteps.runId, runId), eq(runSteps.visit, visit)))
+				.run();
+			return { value: undefined, events: notify ? changed(runId) : [] };
+		});
+	};
+
 	const ownerOf = (id: RunId): RequestOwner => ({ kind: "run", runId: id });
 	const scopeOf = (run: Run, agent: AgentSummary): GateScope => ({
 		subject: agent.id,
@@ -541,6 +574,9 @@ export function createRuns(deps: {
 				},
 				signal,
 			);
+			if (visit !== undefined && end.usage !== undefined) {
+				recordStepUsage(run.id, visit.visit, end.usage, signal.aborted);
+			}
 			if (signal.aborted) return undefined;
 			if (end.kind === "waiting") {
 				if (!agents.listAgents().some((agent) => agent.id === agentOf.id)) {
@@ -888,7 +924,19 @@ function commitMessage(run: Run, step?: string): string {
 	return `${firstLine(run.brief)}\n\nHoneypot-Run: ${run.id}${step === undefined ? "" : `\nHoneypot-Step: ${step}`}`;
 }
 
+function stepUsage(row: StepRow): Usage | undefined {
+	if (row.costUsd === null) return undefined;
+	return {
+		costUsd: row.costUsd,
+		inputTokens: row.inputTokens ?? 0,
+		outputTokens: row.outputTokens ?? 0,
+		cacheReadTokens: row.cacheReadTokens ?? 0,
+		cacheCreationTokens: row.cacheCreationTokens ?? 0,
+	};
+}
+
 function toRunStep(row: StepRow): RunStep {
+	const usage = stepUsage(row);
 	return {
 		visit: row.visit,
 		step: row.stepId,
@@ -901,6 +949,7 @@ function toRunStep(row: StepRow): RunStep {
 		...(row.to === null || row.head === null || row.endedAt === null
 			? {}
 			: { handoff: { to: row.to, head: row.head, at: row.endedAt } }),
+		...(usage === undefined ? {} : { usage }),
 	};
 }
 

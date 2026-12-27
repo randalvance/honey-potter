@@ -19,7 +19,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { ago, ticketRef } from "@/boards/parts";
 import { FinishReportButton } from "@/factory/finish-report";
-import { failureWords, useRetry } from "@/factory/parts";
+import { DailyBudgetBanner, failureWords, useRetry } from "@/factory/parts";
 import { PullRequestBadge, PullRequestStatus } from "@/factory/pull-request";
 import {
 	type DecisionFilter,
@@ -43,6 +43,7 @@ export function InboxPage() {
 	const blocked = factories.data?.blocked ?? [];
 	const finished = factories.data?.finished ?? [];
 	const pullRequests = factories.data?.pullRequests ?? [];
+	const budget = factories.data?.budget;
 	const { notice, onConflict } = useConflictNotice();
 	const [tab, setTab] = useState("needs");
 	const loaded =
@@ -54,7 +55,8 @@ export function InboxPage() {
 		requests.length === 0 &&
 		questions.length === 0 &&
 		blocked.length === 0 &&
-		pullRequests.length === 0;
+		pullRequests.length === 0 &&
+		!budget?.paused;
 	return (
 		<div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
 			<div className="flex items-baseline justify-between gap-3">
@@ -68,6 +70,7 @@ export function InboxPage() {
 			</div>
 			{notice}
 			<FormError error={waiting.error ?? asked.error ?? factories.error} />
+			{budget && <DailyBudgetBanner budget={budget} settingsHref="/factory" />}
 			{nothing && (
 				<div className="rounded-xl border border-dashed p-6 text-center">
 					<p className="text-sm font-medium">Nothing needs you</p>

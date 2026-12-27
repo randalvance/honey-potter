@@ -10,7 +10,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import type { McpServerConfig, SkillRef } from "../agents/model.ts";
 import { describeAccess, type FolderAccess } from "./access.ts";
-import type { TranscriptPart } from "./model.ts";
+import type { TranscriptPart, Usage } from "./model.ts";
 import {
 	type AgentToolSet,
 	type ChatTurn,
@@ -295,8 +295,9 @@ async function curate(
 		};
 		for await (const message of query({ prompt: session.brief, options })) {
 			if (message.type !== "result") continue;
+			const usage = extractUsage(message);
 			if (message.subtype === "success" && !message.is_error) {
-				return { kind: "finished" };
+				return { kind: "finished", usage };
 			}
 			return {
 				kind: "failed",
@@ -304,6 +305,7 @@ async function curate(
 					message.subtype === "success"
 						? message.result
 						: [message.subtype, ...message.errors].join(": "),
+				usage,
 			};
 		}
 		return { kind: "failed", message: "the agent stopped without a result" };
@@ -648,12 +650,49 @@ function briefing(session: Session): string {
 	return sections.filter((section) => section !== "").join("\n\n");
 }
 
+function finiteNonNeg(value: unknown): number {
+	return typeof value === "number" && Number.isFinite(value) && value >= 0
+		? value
+		: 0;
+}
+
+function extractUsage(result: SDKResultMessage): Usage {
+	const models = Object.values(result.modelUsage ?? {});
+	let inputTokens = 0;
+	let outputTokens = 0;
+	let cacheReadTokens = 0;
+	let cacheCreationTokens = 0;
+	if (models.length > 0) {
+		for (const model of models) {
+			inputTokens += finiteNonNeg(model.inputTokens);
+			outputTokens += finiteNonNeg(model.outputTokens);
+			cacheReadTokens += finiteNonNeg(model.cacheReadInputTokens);
+			cacheCreationTokens += finiteNonNeg(model.cacheCreationInputTokens);
+		}
+	} else if (isRecord(result.usage)) {
+		inputTokens = finiteNonNeg(result.usage.input_tokens);
+		outputTokens = finiteNonNeg(result.usage.output_tokens);
+		cacheReadTokens = finiteNonNeg(result.usage.cache_read_input_tokens);
+		cacheCreationTokens = finiteNonNeg(
+			result.usage.cache_creation_input_tokens,
+		);
+	}
+	return {
+		costUsd: finiteNonNeg(result.total_cost_usd),
+		inputTokens: Math.round(inputTokens),
+		outputTokens: Math.round(outputTokens),
+		cacheReadTokens: Math.round(cacheReadTokens),
+		cacheCreationTokens: Math.round(cacheCreationTokens),
+	};
+}
+
 function toEnd(
 	result: SDKResultMessage,
 	sessionId: string | undefined,
 	cwd: string,
 	access: FolderAccess,
 ): SessionEnd {
+	const usage = extractUsage(result);
 	if (result.subtype === "success") {
 		if (result.terminal_reason === "tool_deferred") {
 			const call = result.deferred_tool_use;
@@ -661,6 +700,7 @@ function toEnd(
 				return {
 					kind: "failed",
 					message: "the agent stopped to ask, and named no call or session",
+					usage,
 				};
 			}
 			const waiting: WaitingCall = {
@@ -670,11 +710,11 @@ function toEnd(
 				cwd,
 				access,
 			};
-			return { kind: "waiting", sessionId, call: waiting };
+			return { kind: "waiting", sessionId, call: waiting, usage };
 		}
 		return result.is_error
-			? { kind: "failed", message: result.result }
-			: { kind: "finished" };
+			? { kind: "failed", message: result.result, usage }
+			: { kind: "finished", usage };
 	}
 	return {
 		kind: "failed",
@@ -685,6 +725,7 @@ function toEnd(
 				/Set sandbox\.failIfUnavailable=false.*$/,
 				"Honeypot does not run an agent without the sandbox.",
 			),
+		usage,
 	};
 }
 

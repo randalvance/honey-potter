@@ -35,7 +35,9 @@ import { Link, useNavigate } from "react-router";
 import { BoardFrame } from "@/boards/boards-page";
 import { ticketRef } from "@/boards/parts";
 import {
+	DailyBudgetBanner,
 	FactoryStateBadge,
+	formatUsd,
 	slots,
 	useSetFactory,
 	useSetPaused,
@@ -63,6 +65,7 @@ export function FactoryListPage() {
 		(board) => !factories.some((factory) => factory.board.id === board.id),
 	);
 	const limit = list.data?.limit;
+	const budget = list.data?.budget;
 	const running = factories.filter(
 		(factory) => factory.state === "running" || factory.state === "at_limit",
 	).length;
@@ -75,9 +78,15 @@ export function FactoryListPage() {
 			? undefined
 			: [
 					`${factories.length} ${factories.length === 1 ? "factory" : "factories"}`,
-					list.data?.paused ? "all paused" : `${running} running`,
+					list.data?.paused
+						? "all paused"
+						: budget?.paused
+							? "daily budget reached"
+							: `${running} running`,
 					waiting > 0 && `${waiting} waiting on you`,
 					`${limit.live} of ${limit.runLimit} runs across all factories`,
+					budget?.limitUsd !== undefined &&
+						`${formatUsd(budget.spentUsd)} of ${formatUsd(budget.limitUsd)} today`,
 				]
 					.filter(Boolean)
 					.join(" · ");
@@ -166,7 +175,17 @@ export function FactoryListPage() {
 					</Empty>
 				) : (
 					<>
-						<div className="mx-auto max-w-6xl px-4 pt-4">
+						<div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 pt-4">
+							{budget && (
+								<DailyBudgetBanner
+									budget={budget}
+									settingsHref={
+										factories[0]
+											? `/factory/${factories[0].id}/settings`
+											: undefined
+									}
+								/>
+							)}
 							<PauseAll paused={list.data.paused} />
 						</div>
 						<ul

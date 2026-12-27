@@ -3,7 +3,7 @@ import type { Agent, McpServerConfig, SkillRef } from "../agents/model.ts";
 import type { ChatId } from "../chat/model.ts";
 import type { Project, RepoRef } from "../projects/model.ts";
 import type { FolderAccess } from "./access.ts";
-import type { RunId, TranscriptPart } from "./model.ts";
+import type { RunId, TranscriptPart, Usage } from "./model.ts";
 import { createStubRuntime } from "./stub.ts";
 
 /** Which adapter runs agents and chats. It is data, so `main.ts` builds it from the environment and the browser tests pick the stub. */
@@ -174,13 +174,18 @@ export interface Session {
 }
 
 export type SessionEnd =
-	| { readonly kind: "finished" }
-	| { readonly kind: "failed"; readonly message: string }
+	| { readonly kind: "finished"; readonly usage?: Usage }
+	| {
+			readonly kind: "failed";
+			readonly message: string;
+			readonly usage?: Usage;
+	  }
 	/** The agent stopped on a call that needs a person. The session resumes by its id. */
 	| {
 			readonly kind: "waiting";
 			readonly sessionId: string;
 			readonly call: WaitingCall;
+			readonly usage?: Usage;
 	  };
 
 export interface ChatTurn {
@@ -238,8 +243,12 @@ export interface CuratorSession {
 }
 
 export type CuratorEnd =
-	| { readonly kind: "finished" }
-	| { readonly kind: "failed"; readonly message: string };
+	| { readonly kind: "finished"; readonly usage?: Usage }
+	| {
+			readonly kind: "failed";
+			readonly message: string;
+			readonly usage?: Usage;
+	  };
 
 export interface RuntimeAdapter {
 	/**

@@ -10,7 +10,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { git } from "../../git.ts";
 import type { ChatId } from "../chat/model.ts";
 import type { FolderAccess } from "./access.ts";
-import type { RunId, TranscriptPart } from "./model.ts";
+import type { RunId, TranscriptPart, Usage } from "./model.ts";
 import {
 	type AgentToolSet,
 	agentToolName,
@@ -300,6 +300,7 @@ export function createStubRuntime(config: {
 				signal,
 			};
 			let brief = session.brief;
+			let usage: Usage | undefined;
 			try {
 				session.onSessionId?.(sessionId);
 				let cursor: Cursor = { script: session.brief, next: 0, calls: 0 };
@@ -335,29 +336,33 @@ export function createStubRuntime(config: {
 					);
 				}
 				const waiting = await play(stage, plan, cursor, session.resume);
-				if (waiting) return { kind: "waiting", sessionId, call: waiting };
+				usage = stubUsage(script);
+				if (waiting)
+					return { kind: "waiting", sessionId, call: waiting, usage };
 				if (config.gateDir !== undefined && (session.step?.visit ?? 0) === 0) {
 					await hold(`${session.runId}.held`, signal, true);
 				}
+				const failure = /^fail:\s*(.+)/.exec(brief);
+				if (failure?.[1] !== undefined) {
+					return { kind: "failed", message: failure[1], usage };
+				}
+				session.onPart?.({
+					kind: "text",
+					text: `Updated README.md with: ${brief}`,
+				});
+				return { kind: "finished", usage };
 			} catch (error) {
 				return {
 					kind: "failed",
 					message: error instanceof Error ? error.message : String(error),
+					...(usage === undefined ? {} : { usage }),
 				};
 			}
-			const failure = /^fail:\s*(.+)/.exec(brief);
-			if (failure?.[1] !== undefined) {
-				return { kind: "failed", message: failure[1] };
-			}
-			session.onPart?.({
-				kind: "text",
-				text: `Updated README.md with: ${brief}`,
-			});
-			return { kind: "finished" };
 		},
 
 		async curate(session, signal): Promise<CuratorEnd> {
 			const script = `${session.systemPrompt}\n${session.brief}`;
+			const usage = stubUsage(script);
 			const stage: Stage = {
 				id: `curator-${session.passId}`,
 				cwd: session.cwd,
@@ -384,12 +389,13 @@ export function createStubRuntime(config: {
 				return {
 					kind: "failed",
 					message: error instanceof Error ? error.message : String(error),
+					usage,
 				};
 			}
 			const failure = /^fail: (.+)$/m.exec(script);
 			return failure?.[1] === undefined
-				? { kind: "finished" }
-				: { kind: "failed", message: failure[1] };
+				? { kind: "finished", usage }
+				: { kind: "failed", message: failure[1], usage };
 		},
 
 		async chat(turn, signal): Promise<ChatTurnEnd> {
@@ -487,6 +493,32 @@ function forStep(
 			return [rest];
 		})
 		.join("\n");
+}
+
+const defaultStubUsage: Usage = {
+	costUsd: 0.01,
+	inputTokens: 100,
+	outputTokens: 50,
+	cacheReadTokens: 0,
+	cacheCreationTokens: 0,
+};
+
+/** Parses `cost <usd> [in] [out] [cacheRead] [cacheCreate]` in a stub script, falling back to a small fixed cost. */
+function stubUsage(script: string): Usage {
+	const match =
+		/^cost\s+(\d+(?:\.\d+)?)(?:\s+(\d+))?(?:\s+(\d+))?(?:\s+(\d+))?(?:\s+(\d+))?$/m.exec(
+			script,
+		);
+	if (!match) return defaultStubUsage;
+	return {
+		costUsd: Number(match[1]),
+		inputTokens:
+			match[2] === undefined ? defaultStubUsage.inputTokens : Number(match[2]),
+		outputTokens:
+			match[3] === undefined ? defaultStubUsage.outputTokens : Number(match[3]),
+		cacheReadTokens: match[4] === undefined ? 0 : Number(match[4]),
+		cacheCreationTokens: match[5] === undefined ? 0 : Number(match[5]),
+	};
 }
 
 async function exists(path: string): Promise<boolean> {

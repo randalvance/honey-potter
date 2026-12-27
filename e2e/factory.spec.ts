@@ -903,3 +903,76 @@ test("a failed curator pass changes nothing, and the ledger and Settings say why
 		/The last pass failed .* ago: the model is overloaded\. Nothing changed\./,
 	);
 });
+
+test("reaching the daily budget pauses pickup, shows Daily budget reached on Factory and Inbox with spend, shows cost in the finish report, and Keep going today resumes work", async ({
+	page,
+	request,
+	honeypot,
+}) => {
+	const seeded = await seed(
+		request,
+		[
+			{
+				number: 1,
+				title: "Expensive task",
+				body: "@implement cost 0.60 1200 300\n@review cost 0.50 800 200",
+			},
+			{
+				number: 2,
+				title: "Waits behind budget",
+				body: "@implement cost 0.05\n@review cost 0.05",
+			},
+		],
+		honeypot.github,
+	);
+	const factoryId = await factoryWith(request, seeded, [1, 2]);
+
+	await page.goto(`/factory/${factoryId}/settings`);
+	const settings = page.getByRole("dialog", { name: "Factory settings" });
+	await settings.getByLabel("Daily budget (USD)").fill("1");
+	await settings.getByRole("switch", { name: "On" }).click();
+	await settings.getByRole("button", { name: "Save" }).click();
+	await expect(settings).toBeHidden();
+
+	const firstRun = await runOfTask(request, seeded.task(1));
+	await release(honeypot.gateDir, firstRun.id);
+
+	await expect(section(page, "Finished")).toContainText("Expensive task");
+	await expect(section(page, "Queue")).toContainText("Waits behind budget");
+
+	await section(page, "Finished")
+		.getByRole("button", { name: /Expensive task/ })
+		.click();
+	await page
+		.getByRole("region", { name: "Task" })
+		.getByRole("button", { name: "Open report" })
+		.click();
+	const report = page.getByRole("dialog", { name: /Expensive task/ });
+	await expect(report.getByRole("region", { name: "Outcome" })).toContainText(
+		"Estimated cost: $1.10 · 2,500 tokens (2,000 in, 500 out)",
+	);
+	await expect(
+		report.getByRole("region", { name: "Time per step" }),
+	).toContainText("$0.60");
+	await expect(
+		report.getByRole("region", { name: "Time per step" }),
+	).toContainText("$0.50");
+	await report.getByRole("button", { name: "Close" }).first().click();
+
+	await page.goto("/factory");
+	await expect(page.getByText("Daily budget reached").first()).toBeVisible();
+	await expect(page.getByText("$1.10 of $1.00 spent today")).toBeVisible();
+
+	await page.goto("/inbox");
+	await expect(page.getByText("Daily budget reached")).toBeVisible();
+	await expect(page.getByText("$1.10 of $1.00 spent today")).toBeVisible();
+	await page.getByRole("button", { name: "Keep going today" }).click();
+	await expect(
+		page.getByText("Keeping going until local midnight."),
+	).toBeVisible();
+
+	const secondRun = await runOfTask(request, seeded.task(2));
+	await release(honeypot.gateDir, secondRun.id);
+	await page.goto(`/factory/${factoryId}`);
+	await expect(section(page, "Finished")).toContainText("Waits behind budget");
+});

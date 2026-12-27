@@ -1,7 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import { and, asc, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	gte,
+	inArray,
+	isNotNull,
+	lt,
+	or,
+	sql,
+} from "drizzle-orm";
 import type { Database, Reader, Tx } from "../../db.ts";
 import type { ServerEventType } from "../../events.ts";
 import { ApiError, notFound } from "../../http.ts";
@@ -22,9 +33,9 @@ import { repoKey, sameRepoKey } from "../projects/model.ts";
 import type { Projects } from "../projects/store.ts";
 import type { PullRequests } from "../pull-requests/store.ts";
 import type { QuestionsStore } from "../questions/store.ts";
-import type { Run, RunId, TaskRun } from "../runs/model.ts";
+import type { Run, RunId, TaskRun, Usage } from "../runs/model.ts";
 import type { RuntimeAdapter } from "../runs/runtime.ts";
-import { runs as runRows } from "../runs/schema.ts";
+import { runs as runRows, runSteps as runStepRows } from "../runs/schema.ts";
 import type { Runs } from "../runs/store.ts";
 import { type StepId, seedWorkflow, stepOf } from "../workflows/model.ts";
 import { workflowOf } from "../workflows/store.ts";
@@ -46,6 +57,8 @@ import {
 	type AskingAgent,
 	type Curator,
 	CuratorPassId,
+	type DailyBudget,
+	type DailyBudgetChange,
 	defaultAllFactoriesRunLimit,
 	defaultRunLimit,
 	type Factory,
@@ -61,6 +74,7 @@ import {
 	type LedgerChange,
 	type LedgerEntry,
 	type LedgerTask,
+	localDay,
 	type NewFactory,
 	type PauseChange,
 	type QueueMove,
@@ -85,11 +99,12 @@ import { stepAgent } from "./staff.ts";
 
 /** Every method that misses a factory throws `not_found`. */
 export interface Factories {
-	/** In the order they were made. `paused` is Pause all. */
+	/** In the order they were made. `paused` is Pause all. `budget` is the daily spend limit across all factories. */
 	list(): {
 		factories: FactorySummary[];
 		limit: AllFactoriesLimit;
 		paused: boolean;
+		budget: DailyBudget;
 	};
 	get(id: FactoryId): FactoryDetail;
 	/** Makes the board's factory, off and at the default run limit. A board has one factory at most, so a second is a `conflict`. */
@@ -99,6 +114,10 @@ export interface Factories {
 	setLimit(change: AllFactoriesLimitChange): AllFactoriesLimit;
 	/** Pause all. While it is set no factory starts a run, live runs carry on to the end, and every queue keeps its order. */
 	setPaused(change: PauseChange): { paused: boolean };
+	/** Sets the daily budget across all factories in USD, or turns it off with null. Clears any same-day override. */
+	setBudget(change: DailyBudgetChange): DailyBudget;
+	/** Lifts the daily budget pause until local midnight. Conflicts if the daily budget has not been reached. */
+	keepGoingToday(): DailyBudget;
 	/**
 	 * Puts a blocked task first in the queue. It does not start a run: pickup does, when a slot is free. A task that
 	 * is not blocked, or that pickup could not take because it is not assigned, open, and ready, is a `conflict`.
@@ -188,6 +207,7 @@ export function createFactories(deps: {
 	readonly syncEveryMs?: number;
 	/** How long a curator pass may run before it fails. */
 	readonly curatorPassMs?: number;
+	readonly now?: () => Date;
 }): Factories {
 	const {
 		db,
@@ -202,6 +222,7 @@ export function createFactories(deps: {
 	} = deps;
 	const syncEveryMs = deps.syncEveryMs ?? defaultSyncEveryMs;
 	const curatorPassMs = deps.curatorPassMs ?? defaultCuratorPassMs;
+	const now = deps.now ?? (() => new Date());
 	/** The passes this process runs, by factory, so a factory never has two at once here. */
 	const passing = new Map<
 		FactoryId,
@@ -212,6 +233,7 @@ export function createFactories(deps: {
 	/** Factories woken while their pass ran here. Each looks again when the pass ends, so a sync during a pass is not lost. */
 	const wakeAgain = new Set<FactoryId>();
 	let curatorTimer: NodeJS.Timeout | undefined;
+	let midnightTimer: NodeJS.Timeout | undefined;
 	let wakeScheduled = false;
 	let started = false;
 	let closing: Promise<void> | undefined;
@@ -231,6 +253,53 @@ export function createFactories(deps: {
 
 	const isPaused = (read: Reader): boolean =>
 		read.select().from(factorySettings).get()?.paused ?? false;
+
+	const budgetOf = (read: Reader): DailyBudget => {
+		const day = localDay(now());
+		const settings = read.select().from(factorySettings).get();
+		const stepSpend =
+			read
+				.select({
+					total: sql<number>`coalesce(sum(${runStepRows.costUsd}), 0)`,
+				})
+				.from(runStepRows)
+				.where(
+					and(
+						isNotNull(runStepRows.costUsd),
+						gte(runStepRows.usageAt, day.startIso),
+						lt(runStepRows.usageAt, day.nextStartIso),
+					),
+				)
+				.get()?.total ?? 0;
+		const passAt = sql`coalesce(${curatorPasses.endedAt}, ${curatorPasses.startedAt})`;
+		const curatorSpend =
+			read
+				.select({
+					total: sql<number>`coalesce(sum(${curatorPasses.costUsd}), 0)`,
+				})
+				.from(curatorPasses)
+				.where(
+					and(
+						isNotNull(curatorPasses.costUsd),
+						sql`${passAt} >= ${day.startIso}`,
+						sql`${passAt} < ${day.nextStartIso}`,
+					),
+				)
+				.get()?.total ?? 0;
+		const spentUsd = Math.round((stepSpend + curatorSpend) * 1e6) / 1e6;
+		const limitUsd = settings?.dailyBudgetUsd ?? undefined;
+		const reached = limitUsd !== undefined && spentUsd >= limitUsd;
+		const keepGoingToday = settings?.budgetOverrideDay === day.key;
+		return {
+			...(limitUsd === undefined ? {} : { limitUsd }),
+			spentUsd,
+			reached,
+			keepGoingToday,
+			paused: reached && !keepGoingToday,
+			day: day.key,
+			resetsAt: day.nextStartIso,
+		};
+	};
 
 	/** `running` and `waiting` factory runs, by factory. A run counts while it waits on the owner. */
 	const liveRuns = (read: Reader): Map<FactoryId, number> => {
@@ -561,12 +630,14 @@ export function createFactories(deps: {
 			? "off"
 			: isPaused(read)
 				? "paused"
-				: counts.queued > 0 &&
-						(live >= row.runLimit || liveEverywhere(read) >= allLimit(read))
-					? "at_limit"
-					: live > 0
-						? "running"
-						: "idle";
+				: budgetOf(read).paused
+					? "budget_reached"
+					: counts.queued > 0 &&
+							(live >= row.runLimit || liveEverywhere(read) >= allLimit(read))
+						? "at_limit"
+						: live > 0
+							? "running"
+							: "idle";
 		const factory = toFactory(read, row, board.name);
 		const attention =
 			ordered.find((entry) => entry.state === "waiting") ??
@@ -643,7 +714,7 @@ export function createFactories(deps: {
 	/** Reads every factory that is on and returns the runs to start, in the transaction the runs are claimed in. */
 	const pick = (read: Reader): TaskRun[] => {
 		const picked: TaskRun[] = [];
-		if (isPaused(read)) return picked;
+		if (isPaused(read) || budgetOf(read).paused) return picked;
 		const claimed = new Set<TaskId>();
 		const live = liveRuns(read);
 		let everywhere = liveEverywhere(read);
@@ -733,6 +804,7 @@ export function createFactories(deps: {
 				}),
 				limit: allLimitOf(),
 				paused: isPaused(db.read),
+				budget: budgetOf(db.read),
 			};
 		},
 
@@ -922,6 +994,70 @@ export function createFactories(deps: {
 				};
 			});
 			return { paused: isPaused(db.read) };
+		},
+
+		setBudget({ limitUsd }) {
+			const wasPaused = budgetOf(db.read).paused;
+			db.commit((tx) => {
+				const current = tx.select().from(factorySettings).get();
+				if (
+					(current?.dailyBudgetUsd ?? null) === limitUsd &&
+					(current?.budgetOverrideDay ?? null) === null
+				) {
+					return { value: undefined, events: [] };
+				}
+				tx.insert(factorySettings)
+					.values({
+						id: 1,
+						runLimit: allLimit(tx),
+						paused: isPaused(tx),
+						dailyBudgetUsd: limitUsd,
+						budgetOverrideDay: null,
+					})
+					.onConflictDoUpdate({
+						target: factorySettings.id,
+						set: { dailyBudgetUsd: limitUsd, budgetOverrideDay: null },
+					})
+					.run();
+				return { value: undefined, events: [{ type: "factory.changed" }] };
+			});
+			const next = budgetOf(db.read);
+			if (wasPaused && !next.paused) wakeDue();
+			return next;
+		},
+
+		keepGoingToday() {
+			const wasPaused = budgetOf(db.read).paused;
+			db.commit((tx) => {
+				const current = budgetOf(tx);
+				if (!current.reached) {
+					throw new ApiError({
+						code: "conflict",
+						message: "the daily budget has not been reached",
+					});
+				}
+				if (current.keepGoingToday) return { value: undefined, events: [] };
+				tx.insert(factorySettings)
+					.values({
+						id: 1,
+						runLimit: allLimit(tx),
+						paused: isPaused(tx),
+						dailyBudgetUsd: current.limitUsd ?? null,
+						budgetOverrideDay: current.day,
+					})
+					.onConflictDoUpdate({
+						target: factorySettings.id,
+						set: { budgetOverrideDay: current.day },
+					})
+					.run();
+				return {
+					value: undefined,
+					events: [{ type: "factory.changed", budgetKeptGoing: true }],
+				};
+			});
+			const next = budgetOf(db.read);
+			if (wasPaused && !next.paused) wakeDue();
+			return next;
 		},
 
 		retry(id, taskId) {
@@ -1172,6 +1308,7 @@ export function createFactories(deps: {
 				blocked: blocked.sort(newestFirst),
 				finished: finished.sort(newestFirst).slice(0, inboxFinished),
 				pullRequests: toReview.sort(newestFirst),
+				budget: budgetOf(db.read),
 			};
 		},
 
@@ -1335,17 +1472,24 @@ export function createFactories(deps: {
 								sql`json_extract(${eventRows.data}, '$.on') is not null`,
 							),
 							sql`json_extract(${eventRows.data}, '$.paused') is not null`,
+							sql`json_extract(${eventRows.data}, '$.budgetKeptGoing') is not null`,
 						),
 					),
 				)
 				.orderBy(desc(eventRows.seq))
 				.limit(ledgerLength)
 				.all()) {
-				const data = row.data as { on?: boolean; paused?: boolean };
+				const data = row.data as {
+					on?: boolean;
+					paused?: boolean;
+					budgetKeptGoing?: boolean;
+				};
 				if (data.on !== undefined) {
 					entries.push({ at: row.at, kind: "switched", on: data.on });
 				} else if (data.paused !== undefined) {
 					entries.push({ at: row.at, kind: "paused", paused: data.paused });
+				} else if (data.budgetKeptGoing) {
+					entries.push({ at: row.at, kind: "budget_kept_going" });
 				}
 			}
 			for (const row of db.read
@@ -1420,6 +1564,7 @@ export function createFactories(deps: {
 			syncTimer.unref();
 			curatorTimer = setInterval(wakeDue, curatorTickMs);
 			curatorTimer.unref();
+			scheduleMidnight();
 			pickup();
 			syncDue();
 			wakeDue();
@@ -1430,6 +1575,7 @@ export function createFactories(deps: {
 				clearInterval(timer);
 				clearInterval(syncTimer);
 				clearInterval(curatorTimer);
+				clearTimeout(midnightTimer);
 				stopListening?.();
 				const live = [...passing.values()];
 				for (const pass of live) pass.controller.abort();
@@ -1439,13 +1585,44 @@ export function createFactories(deps: {
 		},
 	};
 
+	function scheduleMidnight() {
+		clearTimeout(midnightTimer);
+		if (!started || closing !== undefined) return;
+		const current = now();
+		const delayMs = Math.max(
+			50,
+			Math.min(
+				2 ** 31 - 1,
+				Date.parse(localDay(current).nextStartIso) - current.getTime() + 50,
+			),
+		);
+		midnightTimer = setTimeout(() => {
+			if (!started || closing !== undefined) return;
+			const settings = db.read.select().from(factorySettings).get();
+			if (
+				settings?.dailyBudgetUsd !== null &&
+				settings?.dailyBudgetUsd !== undefined
+			) {
+				db.commit(() => ({
+					value: undefined,
+					events: [{ type: "factory.changed" }],
+				}));
+			}
+			pickup();
+			wakeDue();
+			scheduleMidnight();
+		}, delayMs);
+		midnightTimer.unref();
+	}
+
 	/**
 	 * A running pass that started longer ago than a pass may run belongs to a process that stopped, because a live
 	 * process ends its passes at the limit. A younger one may belong to another server on the same file, so it stays.
 	 */
 	function isStale(pass: { startedAt: string }): boolean {
 		return (
-			Date.now() - Date.parse(pass.startedAt) > curatorPassMs + staleGraceMs
+			now().getTime() - Date.parse(pass.startedAt) >
+			curatorPassMs + staleGraceMs
 		);
 	}
 
@@ -1474,10 +1651,16 @@ export function createFactories(deps: {
 		tx: Tx,
 		pass: { id: CuratorPassId; factoryId: FactoryId; agentId: AgentId },
 		message: string,
+		usage?: Usage,
 	) {
-		const at = new Date().toISOString();
+		const at = now().toISOString();
 		tx.update(curatorPasses)
-			.set({ state: "failed", endedAt: at, failure: message })
+			.set({
+				state: "failed",
+				endedAt: at,
+				failure: message,
+				...usageColumns(usage),
+			})
 			.where(eq(curatorPasses.id, pass.id))
 			.run();
 		const agent = tx
@@ -1513,7 +1696,7 @@ export function createFactories(deps: {
 	/** Wakes each curator whose period has passed since its last pass started, or since this process last woke it. */
 	function wakeDue() {
 		if (!started || closing !== undefined) return;
-		const now = Date.now();
+		const current = now().getTime();
 		for (const row of db.read.select().from(factoryCurators).all()) {
 			const last = db.read
 				.select({ startedAt: curatorPasses.startedAt })
@@ -1526,7 +1709,7 @@ export function createFactories(deps: {
 				last ? Date.parse(last.startedAt) : 0,
 				woken.get(row.factoryId) ?? 0,
 			);
-			if (now - since >= row.everyMinutes * 60_000) wake(row.factoryId);
+			if (current - since >= row.everyMinutes * 60_000) wake(row.factoryId);
 		}
 	}
 
@@ -1541,8 +1724,10 @@ export function createFactories(deps: {
 			wakeAgain.add(factoryId);
 			return;
 		}
-		woken.set(factoryId, Date.now());
+		if (budgetOf(db.read).paused) return;
+		woken.set(factoryId, now().getTime());
 		const claimed = db.commit((tx) => {
+			if (budgetOf(tx).paused) return { value: undefined, events: [] };
 			const curator = tx
 				.select()
 				.from(factoryCurators)
@@ -1594,7 +1779,7 @@ export function createFactories(deps: {
 			tx.insert(curatorPasses)
 				.values({
 					...pass,
-					startedAt: new Date().toISOString(),
+					startedAt: now().toISOString(),
 					state: "running",
 					fingerprint: print,
 				})
@@ -1631,6 +1816,7 @@ export function createFactories(deps: {
 		const signal = AbortSignal.any([stop, timeout]);
 		const dir = join(deps.workspaceDir, "curators", pass.id);
 		let failure: string | undefined;
+		let usage: Usage | undefined;
 		try {
 			const agent = agents.getAgent(pass.agentId);
 			const end = await runtime.curate(
@@ -1650,6 +1836,7 @@ export function createFactories(deps: {
 				},
 				signal,
 			);
+			usage = end.usage;
 			if (end.kind === "failed") failure = end.message;
 		} catch (error) {
 			failure = error instanceof Error ? error.message : String(error);
@@ -1672,7 +1859,7 @@ export function createFactories(deps: {
 					{ type: "factory.changed" as const, factoryId: pass.factoryId },
 				];
 				if (failure !== undefined) {
-					failPass(tx, pass, failure);
+					failPass(tx, pass, failure, usage);
 					return { value: undefined, events };
 				}
 				const factory = tx
@@ -1682,7 +1869,11 @@ export function createFactories(deps: {
 					.get();
 				if (factory) apply(tx, factory, pass, decisions);
 				tx.update(curatorPasses)
-					.set({ state: "finished", endedAt: new Date().toISOString() })
+					.set({
+						state: "finished",
+						endedAt: now().toISOString(),
+						...usageColumns(usage),
+					})
 					.where(eq(curatorPasses.id, pass.id))
 					.run();
 				return { value: undefined, events };
@@ -1881,6 +2072,17 @@ export function createFactories(deps: {
 		const row = requireFactory(db.read, id);
 		return toFactory(db.read, row, boards.get(row.boardId).board.name);
 	}
+}
+
+function usageColumns(usage: Usage | undefined) {
+	if (usage === undefined) return {};
+	return {
+		costUsd: usage.costUsd,
+		inputTokens: usage.inputTokens,
+		outputTokens: usage.outputTokens,
+		cacheReadTokens: usage.cacheReadTokens,
+		cacheCreationTokens: usage.cacheCreationTokens,
+	};
 }
 
 function ledgerTask(row: {

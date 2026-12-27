@@ -66,6 +66,7 @@ export const ServerEvent = z.discriminatedUnion("type", [
 		factoryId: FactoryId.optional(),
 		on: z.boolean().optional(),
 		paused: z.boolean().optional(),
+		budgetKeptGoing: z.boolean().optional(),
 	}),
 	/** Honeypot pushed a finished factory run's branch and opened its pull request, failed to, read a new state of it from GitHub, or a person asked it to try again. */
 	z.object({ type: z.literal("pull_request.changed"), runId: RunId }),

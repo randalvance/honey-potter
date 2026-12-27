@@ -31,7 +31,12 @@ import {
 	FileTextIcon,
 } from "lucide-react";
 import { useState } from "react";
-import { duration, failureWords } from "@/factory/parts";
+import {
+	duration,
+	failureWords,
+	formatTokens,
+	formatUsd,
+} from "@/factory/parts";
 import { PullRequestBadge } from "@/factory/pull-request";
 import { factoryQueries } from "@/lib/queries";
 import { decidedBy } from "@/permissions/words";
@@ -350,6 +355,12 @@ function Outcome({
 					Fix rounds used:{" "}
 					<span className="tabular-nums">{report.fixRounds}</span>
 				</span>
+				{report.usage && (
+					<span className="tabular-nums">
+						Estimated cost: {formatUsd(report.usage.costUsd)} ·{" "}
+						{formatTokens(report.usage)}
+					</span>
+				)}
 				{carriedOn && <span>Carried on from {carriedOn}</span>}
 			</div>
 		</section>
@@ -395,8 +406,16 @@ function StepTimes({ report }: { report: FinishReport }) {
 							}}
 						/>
 					</span>
-					<span className="text-right tabular-nums">
-						{span(step.startedAt, step.endedAt)}
+					<span className="flex flex-col items-end text-right tabular-nums">
+						<span>{span(step.startedAt, step.endedAt)}</span>
+						{step.usage && (
+							<span
+								className="text-muted-foreground"
+								title={formatTokens(step.usage)}
+							>
+								{formatUsd(step.usage.costUsd)}
+							</span>
+						)}
 					</span>
 				</li>
 			))}

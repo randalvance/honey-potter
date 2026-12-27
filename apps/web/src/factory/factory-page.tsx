@@ -57,11 +57,13 @@ import {
 	duration,
 	FactoryStateBadge,
 	failureWords,
+	formatUsd,
 	ordinal,
 	SizeBadge,
 	slots,
 	TaskStateBadge,
 	useHandBack,
+	useKeepGoingToday,
 	useMove,
 	useRelease,
 	useRetry,
@@ -174,11 +176,13 @@ function FactoryView({
 	const list = useQuery(factoryQueries.list());
 	const projects = useQuery(projectQueries.list());
 	const setFactory = useSetFactory(factory.id);
+	const keepGoing = useKeepGoingToday();
 	const name = factory.board.name;
 	const base = `/factory/${factory.id}`;
 	const selected = factory.tasks.find((entry) => entry.task.id === taskId);
 	const queue = factory.tasks.filter((entry) => entry.state === "queued");
 	const allLimit = list.data?.limit;
+	const budget = list.data?.budget;
 	const open = (id?: TaskId) =>
 		navigate(id === undefined ? base : `${base}/tasks/${id}`);
 
@@ -269,6 +273,30 @@ function FactoryView({
 						<Link to="/factory" className="text-link underline">
 							Resume on Factory
 						</Link>
+					</span>
+				)}
+				{factory.state === "budget_reached" && budget && (
+					<span
+						className="flex flex-wrap items-center gap-2 text-foreground"
+						role="status"
+					>
+						Daily budget reached ({formatUsd(budget.spentUsd)}
+						{budget.limitUsd !== undefined
+							? ` of ${formatUsd(budget.limitUsd)}`
+							: ""}{" "}
+						spent today). Runs at work finish; nothing new starts.
+						<Link to={`${base}/settings`} className="text-link underline">
+							Raise budget
+						</Link>
+						<Button
+							variant="outline"
+							size="sm"
+							className="h-6 px-2 text-xs"
+							disabled={keepGoing.isPending}
+							onClick={() => keepGoing.mutate()}
+						>
+							Keep going today
+						</Button>
 					</span>
 				)}
 				{factory.state === "at_limit" && (
@@ -775,7 +803,9 @@ function TaskEnd({
 							? "The factory is off, so nothing starts until you turn it on."
 							: factory.state === "paused"
 								? "Every factory is paused, so nothing starts until you resume."
-								: "Pickup starts it when a slot frees."}
+								: factory.state === "budget_reached"
+									? "Daily budget reached, so nothing starts until local midnight, you raise the budget, or you keep going today."
+									: "Pickup starts it when a slot frees."}
 					</p>
 					{entry.run && (
 						<div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">

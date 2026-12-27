@@ -4,6 +4,7 @@ import { jsonBodyLimit, validate } from "../../http.ts";
 import { TaskId } from "../boards/model.ts";
 import {
 	AllFactoriesLimitChange,
+	DailyBudgetChange,
 	FactoryChange,
 	FactoryId,
 	NewFactory,
@@ -29,6 +30,12 @@ export function factoriesRoute(factories: Factories) {
 		)
 		.put("/pause", jsonBodyLimit, validate("json", PauseChange), (c) =>
 			c.json(factories.setPaused(c.req.valid("json")), 200),
+		)
+		.put("/budget", jsonBodyLimit, validate("json", DailyBudgetChange), (c) =>
+			c.json({ budget: factories.setBudget(c.req.valid("json")) }, 200),
+		)
+		.post("/budget/keep-going", (c) =>
+			c.json({ budget: factories.keepGoingToday() }, 200),
 		)
 		.get("/inbox", (c) => c.json(factories.inbox(), 200))
 		.get("/:factoryId", validate("param", FactoryParam), (c) =>

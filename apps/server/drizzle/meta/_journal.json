@@ -127,6 +127,13 @@
       "when": 1798330214874,
       "tag": "0017_curator",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1798343797054,
+      "tag": "0018_daily_budget",
+      "breakpoints": true
     }
   ]
 }

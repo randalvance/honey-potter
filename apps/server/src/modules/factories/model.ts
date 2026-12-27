@@ -91,11 +91,18 @@ export interface Hold {
 
 /**
  * Worked out on every read, never stored. `off`: pickup starts nothing. `paused`: it is on, and a person paused
- * every factory, so pickup starts nothing until they resume. `at_limit`: tasks wait in the
- * queue because this factory's live runs, or every factory's, reached their limit. `running`: it has a
- * live run and no task waits for a slot. `idle`: on, with nothing live.
+ * every factory, so pickup starts nothing until they resume. `budget_reached`: it is on, and today's spend across
+ * all factories reached the daily budget. `at_limit`: tasks wait in the queue because this factory's live runs,
+ * or every factory's, reached their limit. `running`: it has a live run and no task waits for a slot.
+ * `idle`: on, with nothing live.
  */
-export type FactoryState = "off" | "paused" | "idle" | "running" | "at_limit";
+export type FactoryState =
+	| "off"
+	| "paused"
+	| "budget_reached"
+	| "idle"
+	| "running"
+	| "at_limit";
 
 /** What a factory shows for one task, worked out from the task and its newest factory run. */
 export type FactoryTaskState =
@@ -169,6 +176,49 @@ export interface AllFactoriesLimit {
 	readonly live: number;
 }
 
+/** One daily spend budget across all factories and curator passes, resetting at local midnight. */
+export interface DailyBudget {
+	/** Limit in USD. Unset while the budget is off. */
+	readonly limitUsd?: number;
+	/** Estimated spend since local midnight across all factory runs and curator passes. */
+	readonly spentUsd: number;
+	/** True when a budget is set and today's spend has reached it. */
+	readonly reached: boolean;
+	/** True when the owner chose "Keep going today", lifting the pause until local midnight. */
+	readonly keepGoingToday: boolean;
+	/** True when pickup and curator passes are stopped because today's spend reached the budget. */
+	readonly paused: boolean;
+	/** Local YYYY-MM-DD date key for today's budget window. */
+	readonly day: string;
+	/** ISO timestamp of the next local midnight, when the budget resets. */
+	readonly resetsAt: string;
+}
+
+/** The local calendar day of `now`, its start instant, and the next local midnight. */
+export function localDay(now = new Date()): {
+	readonly key: string;
+	readonly startIso: string;
+	readonly nextStartIso: string;
+} {
+	const year = now.getFullYear();
+	const month = now.getMonth();
+	const date = now.getDate();
+	const start = new Date(year, month, date, 0, 0, 0, 0);
+	const next = new Date(year, month, date + 1, 0, 0, 0, 0);
+	const pad = (n: number) => String(n).padStart(2, "0");
+	return {
+		key: `${year}-${pad(month + 1)}-${pad(date)}`,
+		startIso: start.toISOString(),
+		nextStartIso: next.toISOString(),
+	};
+}
+
+export const DailyBudgetChange = z.strictObject({
+	/** Positive USD limit, or null to turn the daily budget off. */
+	limitUsd: z.number().finite().positive().max(100_000).nullable(),
+});
+export type DailyBudgetChange = z.infer<typeof DailyBudgetChange>;
+
 export const NewFactory = z.strictObject({ boardId: BoardId });
 export type NewFactory = z.infer<typeof NewFactory>;
 
@@ -200,6 +250,7 @@ export interface FactoryInbox {
 	readonly blocked: readonly InboxFactoryTask[];
 	readonly finished: readonly InboxFactoryTask[];
 	readonly pullRequests: readonly InboxFactoryTask[];
+	readonly budget: DailyBudget;
 }
 
 /** A task as the ledger names it, kept readable after the task leaves the board. */
@@ -256,6 +307,7 @@ export type LedgerEntry = { readonly at: string } & (
 	| (OwnerChange & { readonly task: LedgerTask })
 	| { readonly kind: "switched"; readonly on: boolean }
 	| { readonly kind: "paused"; readonly paused: boolean }
+	| { readonly kind: "budget_kept_going" }
 	| {
 			readonly kind: "started" | "finished" | "retried" | "taken_out";
 			readonly task: LedgerTask;

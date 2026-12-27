@@ -177,6 +177,12 @@ const storedRows: { [Type in ServerEventType]: [unknown, ...unknown[]] } = {
 			seq: 21,
 			at: "2026-12-25T09:30:01.000Z",
 		},
+		{
+			type: "factory.changed",
+			budgetKeptGoing: true,
+			seq: 25,
+			at: "2026-12-27T12:00:00.000Z",
+		},
 	],
 	"pull_request.changed": [
 		{

@@ -21,7 +21,12 @@ import {
 } from "@primepaw/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
-import { AskingNotes, duration } from "@/factory/parts";
+import {
+	AskingNotes,
+	duration,
+	formatUsd,
+	useKeepGoingToday,
+} from "@/factory/parts";
 import { outcomeWord, stepName } from "@/factory/step-track";
 import { client, unwrap } from "@/lib/api";
 import { agentQueries, factoryQueries } from "@/lib/queries";
@@ -48,12 +53,15 @@ export function FactorySettingsSheet({
 	const id = useId();
 	const list = useQuery(factoryQueries.list());
 	const agents = useQuery(agentQueries.agents.list());
+	const keepGoing = useKeepGoingToday();
 	const allLimit = list.data?.limit;
+	const budget = list.data?.budget;
 	const { workflow } = factory;
 	const saved = {
 		on: factory.on,
 		runLimit: factory.runLimit,
 		allLimit: allLimit?.runLimit ?? 2,
+		dailyBudget: budget?.limitUsd === undefined ? "" : String(budget.limitUsd),
 		fixRounds: factory.fixRounds,
 		stepAgents: Object.fromEntries(
 			workflow.steps
@@ -71,7 +79,7 @@ export function FactorySettingsSheet({
 	// Start from what is saved each time the sheet opens.
 	useEffect(() => {
 		if (open) setDraft(saved);
-	}, [open, allLimit?.runLimit]);
+	}, [open, allLimit?.runLimit, budget?.limitUsd]);
 
 	const curatorEvery = clamp(
 		Number(draft.curatorEvery),
@@ -110,6 +118,16 @@ export function FactorySettingsSheet({
 				await unwrap(
 					client.api.factories.limit.$put({
 						json: { runLimit: draft.allLimit },
+					}),
+				);
+			}
+			const trimmedBudget = draft.dailyBudget.trim();
+			const nextBudget = trimmedBudget === "" ? null : Number(trimmedBudget);
+			const prevBudget = budget?.limitUsd ?? null;
+			if (nextBudget !== prevBudget) {
+				await unwrap(
+					client.api.factories.budget.$put({
+						json: { limitUsd: nextBudget },
 					}),
 				);
 			}
@@ -188,6 +206,66 @@ export function FactorySettingsSheet({
 							Each run is a Claude session on your key or login.
 						</p>
 					</div>
+
+					<section
+						aria-labelledby={`${id}-budget-heading`}
+						className="space-y-2"
+					>
+						<div>
+							<h3 id={`${id}-budget-heading`} className="text-sm font-medium">
+								Daily budget
+							</h3>
+							<p className="text-xs text-muted-foreground">
+								One daily spend limit across all factories and curator passes.
+								Leave blank for no limit. Resets at local midnight.
+							</p>
+						</div>
+						<div className="flex flex-wrap items-end gap-3">
+							<div className="space-y-1.5">
+								<Label htmlFor={`${id}-budget`}>Daily budget (USD)</Label>
+								<Input
+									id={`${id}-budget`}
+									type="number"
+									min={0.01}
+									step="any"
+									placeholder="Off"
+									className="w-36"
+									value={draft.dailyBudget}
+									onChange={(event) =>
+										setDraft((d) => ({
+											...d,
+											dailyBudget: event.target.value,
+										}))
+									}
+								/>
+							</div>
+							{budget && (
+								<p className="pb-2 text-xs text-muted-foreground tabular-nums">
+									{formatUsd(budget.spentUsd)} spent today
+								</p>
+							)}
+						</div>
+						{budget?.paused && (
+							<div className="flex flex-wrap items-center gap-2 rounded-md border border-warning/60 bg-warning/10 px-3 py-2 text-xs">
+								<span className="min-w-0 flex-1">
+									Daily budget reached ({formatUsd(budget.spentUsd)}
+									{budget.limitUsd !== undefined
+										? ` of ${formatUsd(budget.limitUsd)}`
+										: ""}
+									). Raise the budget above or keep going until midnight.
+								</span>
+								<Button
+									size="sm"
+									variant="outline"
+									className="h-7 text-xs"
+									disabled={keepGoing.isPending}
+									onClick={() => keepGoing.mutate()}
+								>
+									Keep going today
+								</Button>
+							</div>
+						)}
+					</section>
 
 					<div className="space-y-1.5">
 						<p className="text-xs font-medium text-muted-foreground">
