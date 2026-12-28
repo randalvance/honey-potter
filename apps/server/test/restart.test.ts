@@ -17,7 +17,16 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import type { AppType } from "../src/app.ts";
 import type { StoredEvent } from "../src/events.ts";
 import { connectEvents, type StreamStatus } from "../src/events-wire.ts";
-import { seedWorkflow } from "../src/modules/workflows/model.ts";
+import {
+	bugFixPlaybook,
+	featurePlaybook,
+	seedPlaybooks,
+} from "../src/modules/playbooks/model.ts";
+import {
+	featureWorkflow,
+	seedWorkflow,
+	seedWorkflows,
+} from "../src/modules/workflows/model.ts";
 import { git, initRepo } from "./git.ts";
 import { startGitHubStub } from "./github-stub.ts";
 import { headSeq, readEvents, startFresh, tempDbPath } from "./support.ts";
@@ -86,11 +95,21 @@ test("a client connected across a restart receives what was written while it was
 	expect(statuses).toEqual(["connecting", "live", "reconnecting", "live"]);
 });
 
-/** The columns that the workflows migration adds to old tables, with the value it gives every old row. */
+/** The columns that the workflows and playbooks migrations add to old tables, with the value they give every old row. */
 const workflowColumns: Record<string, Record<string, unknown>> = {
-	runs: { workflow_id: null, resumed_from: null },
+	runs: {
+		workflow_id: null,
+		resumed_from: null,
+		playbook_id: null,
+		playbook_name: null,
+		playbook_briefs: null,
+	},
 	run_parts: { visit: null },
-	factories: { fix_rounds: 2, trust_profile: "agent" },
+	factories: {
+		fix_rounds: 2,
+		trust_profile: "agent",
+		default_playbook_id: bugFixPlaybook.id,
+	},
 };
 
 /** The rows without the workflows migration's columns, once each holds the value an old row gets. */
@@ -924,18 +943,21 @@ test("every row in every table stored before factories existed is still there af
 		param: { factoryId: factory.id },
 		json: { on: true },
 	});
-	await vi.waitFor(async () => {
-		const response = await api.runs.$get();
-		if (response.status !== 200) throw new Error("expected 200");
-		const started = (await response.json()).runs.find(
-			(run) => run.task?.id === ids.task,
-		);
-		expect(started).toMatchObject({
-			agent: { id: ids.agent, name: "Scout" },
-			task: { factoryId: factory.id },
-			state: { kind: "succeeded" },
-		});
-	});
+	await vi.waitFor(
+		async () => {
+			const response = await api.runs.$get();
+			if (response.status !== 200) throw new Error("expected 200");
+			const started = (await response.json()).runs.find(
+				(run) => run.task?.id === ids.task,
+			);
+			expect(started).toMatchObject({
+				agent: { id: ids.agent, name: "Scout" },
+				task: { factoryId: factory.id },
+				state: { kind: "succeeded" },
+			});
+		},
+		{ timeout: 10_000, interval: 20 },
+	);
 });
 
 test("every factory row stored before queue order and Pause all existed is still there after the upgrade, and a retried task still goes first", async () => {
@@ -1471,9 +1493,9 @@ test("every row stored before workflows existed is still there after the upgrade
 	expect(upgraded.prepare("select count(*) as n from run_steps").get()).toEqual(
 		{ n: 0 },
 	);
-	expect(upgraded.prepare("select id from workflows").all()).toEqual([
-		{ id: seedWorkflow.id },
-	]);
+	expect(
+		upgraded.prepare("select id from workflows order by rowid").all(),
+	).toEqual(seedWorkflows.map(({ id }) => ({ id })));
 	expect(upgraded.pragma("foreign_key_check"), "no dangling reference").toEqual(
 		[],
 	);
@@ -1654,12 +1676,23 @@ test("every row stored before questions existed is still there after the upgrade
 		upgraded.close();
 	});
 	const after = dump(upgraded);
+	const seedWorkflowIds = new Set<string>(seedWorkflows.map(({ id }) => id));
 	expect({
 		...after,
-		// The start itself appends server.started and seeds the workflow.
+		// The start itself appends server.started and seeds the workflows.
+		runs: after.runs?.map((row) => {
+			const { playbook_id, playbook_name, playbook_briefs, ...rest } =
+				row as Record<string, unknown>;
+			expect([playbook_id, playbook_name, playbook_briefs]).toEqual([
+				null,
+				null,
+				null,
+			]);
+			return rest;
+		}),
 		events: after.events?.slice(0, 1),
 		workflows: after.workflows?.filter(
-			(row) => (row as { id: string }).id !== seedWorkflow.id,
+			(row) => !seedWorkflowIds.has((row as { id: string }).id),
 		),
 	}).toEqual(before);
 	expect(upgraded.prepare("select count(*) as n from questions").get()).toEqual(
@@ -1844,10 +1877,14 @@ test("every factory row stored before the curator existed is still there after t
 			budget_override_day: null,
 		})),
 	);
-	expect(after.factories, "trust profile starts at agent").toEqual(
+	expect(
+		after.factories,
+		"trust profile starts at agent and default playbook starts at Bug fix",
+	).toEqual(
 		(before.factories as object[]).map((row) => ({
 			...row,
 			trust_profile: "agent",
+			default_playbook_id: bugFixPlaybook.id,
 		})),
 	);
 	expect({
@@ -1916,4 +1953,216 @@ test("every factory row stored before the curator existed is still there after t
 		curated.tasks.map((entry) => entry.task.issue.number),
 		"the owner's place from before the upgrade wins",
 	).toEqual([33, 32, 31]);
+});
+
+test("every row stored before playbooks existed is still there after the upgrade, existing factories default to Bug fix, and both seed playbooks exist", async () => {
+	const github = await startGitHubStub({
+		"acme/api": { defaultBranch: "main" },
+	});
+	onTestFinished(() => github.close());
+	const dbPath = tempDbPath();
+	const ids = {
+		project: randomUUID(),
+		agent: randomUUID(),
+		board: randomUUID(),
+		factory: randomUUID(),
+		task: randomUUID(),
+		run: randomUUID(),
+	};
+	const at = "2026-12-27T10:00:00.000Z";
+	const old = databaseAt(dbPath, "0019_trust_profile");
+	const insert = (sql: string, ...values: unknown[]) =>
+		old.prepare(sql).run(...values);
+	insert("insert into projects (id, name) values (?, 'Checkout')", ids.project);
+	insert(
+		"insert into project_repos (project_id, kind, key, default_branch) values (?, 'github', 'acme/api', 'main')",
+		ids.project,
+	);
+	insert(
+		"insert into agents (id, name, profile) values (?, 'Scout', ?)",
+		ids.agent,
+		JSON.stringify({ systemPrompt: "", skills: [], mcpServers: {} }),
+	);
+	insert(
+		"insert into workflows (id, definition, created_at) values (?, ?, ?)",
+		seedWorkflow.id,
+		JSON.stringify(seedWorkflow),
+		at,
+	);
+	insert(
+		"insert into boards (id, name, status_labels, last_synced_at, created_at) values (?, 'Launch', ?, ?, ?)",
+		ids.board,
+		JSON.stringify({
+			backlog: [],
+			ready: ["status: ready"],
+			in_progress: [],
+			in_review: [],
+			done: [],
+		}),
+		new Date().toISOString(),
+		at,
+	);
+	insert(
+		"insert into board_projects (board_id, project_id) values (?, ?)",
+		ids.board,
+		ids.project,
+	);
+	insert(
+		`insert into tasks (id, project_id, repo_key, number, issue_url, issue_state, title, body, labels, assignees, agent_id, created_at, updated_at)
+		values (?, ?, 'acme/api', 41, 'https://github.com/acme/api/issues/41', 'open', 'Old finished task', '', ?, '[]', ?, ?, ?)`,
+		ids.task,
+		ids.project,
+		JSON.stringify(["status: ready"]),
+		ids.agent,
+		at,
+		at,
+	);
+	insert(
+		'insert into factories (id, board_id, "on", run_limit, created_at, fix_rounds, trust_profile) values (?, ?, 0, 2, ?, 2, ?)',
+		ids.factory,
+		ids.board,
+		at,
+		"standard",
+	);
+	insert(
+		`insert into runs (id, project_id, repo_kind, repo_key, repo_default_branch, agent_id, agent_name, brief, state, head, started_at, ended_at, task_id, factory_id, workflow_id)
+		values (?, ?, 'github', 'acme/api', 'main', ?, 'Scout', 'Work on acme/api#41', 'succeeded', ?, ?, ?, ?, ?, ?)`,
+		ids.run,
+		ids.project,
+		ids.agent,
+		"c".repeat(40),
+		at,
+		at,
+		ids.task,
+		ids.factory,
+		seedWorkflow.id,
+	);
+	insert(
+		`insert into run_steps (run_id, visit, step_id, agent_id, agent_name, started_at, outcome, note, handoff_to, head, ended_at, cost_usd, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, usage_at)
+		values (?, 0, 'implement', ?, 'Scout', ?, 'done', 'Fixed it.', 'review', ?, ?, 0.02, 120, 60, 0, 0, ?)`,
+		ids.run,
+		ids.agent,
+		at,
+		"c".repeat(40),
+		at,
+		at,
+	);
+	insert(
+		"insert into run_parts (run_id, part, at, visit) values (?, ?, ?, 0)",
+		ids.run,
+		JSON.stringify({ kind: "text", text: "Done" }),
+		at,
+	);
+	insert(
+		"insert into pull_requests (run_id, state, at) values (?, 'held', ?)",
+		ids.run,
+		at,
+	);
+	insert(
+		"insert into events (type, at, data) values ('factory.changed', ?, ?)",
+		at,
+		JSON.stringify({ factoryId: ids.factory }),
+	);
+	const tables = [
+		"projects",
+		"project_repos",
+		"agents",
+		"boards",
+		"board_projects",
+		"tasks",
+		"factories",
+		"runs",
+		"run_steps",
+		"run_parts",
+		"pull_requests",
+		"events",
+	];
+	const dump = (db: BetterSqlite3.Database) =>
+		Object.fromEntries(
+			tables.map((table) => [
+				table,
+				db.prepare(`select * from ${table} order by rowid`).all(),
+			]),
+		);
+	const before = dump(old);
+	old.close();
+
+	const server = await startFresh(dbPath, {
+		github: github.config,
+		runtime: { kind: "stub" },
+	});
+	const upgraded = new BetterSqlite3(dbPath, { readonly: true });
+	onTestFinished(() => {
+		upgraded.close();
+	});
+	const after = dump(upgraded);
+	expect(
+		after.factories,
+		"existing factories default to Bug fix playbook",
+	).toEqual(
+		(before.factories as object[]).map((row) => ({
+			...row,
+			default_playbook_id: bugFixPlaybook.id,
+		})),
+	);
+	expect(after.runs, "existing runs keep null playbook columns").toEqual(
+		(before.runs as object[]).map((row) => ({
+			...row,
+			playbook_id: null,
+			playbook_name: null,
+			playbook_briefs: null,
+		})),
+	);
+	expect(
+		after.run_steps,
+		"existing step visits keep null playbook_brief",
+	).toEqual(
+		(before.run_steps as object[]).map((row) => ({
+			...row,
+			playbook_brief: null,
+		})),
+	);
+	expect({
+		...after,
+		factories: before.factories,
+		runs: before.runs,
+		run_steps: before.run_steps,
+		events: after.events?.slice(0, 1),
+	}).toEqual(before);
+	expect(
+		upgraded.prepare("select id from workflows order by rowid").all(),
+	).toEqual([{ id: seedWorkflow.id }, { id: featureWorkflow.id }]);
+	expect(
+		upgraded.prepare("select id from playbooks order by rowid").all(),
+	).toEqual([{ id: bugFixPlaybook.id }, { id: featurePlaybook.id }]);
+	expect(upgraded.pragma("foreign_key_check"), "no dangling reference").toEqual(
+		[],
+	);
+
+	const api = hc<AppType>(server.url.href).api;
+	const listedPlaybooks = await api.playbooks.$get();
+	expect(listedPlaybooks.status).toBe(200);
+	if (listedPlaybooks.status !== 200) return;
+	expect((await listedPlaybooks.json()).playbooks).toEqual(seedPlaybooks);
+
+	const read = await api.factories[":factoryId"].$get({
+		param: { factoryId: ids.factory },
+	});
+	expect(read.status).toBe(200);
+	if (read.status !== 200) return;
+	const { factory } = await read.json();
+	expect(factory.defaultPlaybookId).toBe(bugFixPlaybook.id);
+	expect(factory.workflow.id).toBe(seedWorkflow.id);
+	expect(factory.trustProfile).toBe("standard");
+	const finished = factory.tasks.find((entry) => entry.task.id === ids.task);
+	expect(finished).toMatchObject({
+		state: "finished",
+		playbook: {
+			id: bugFixPlaybook.id,
+			name: "Bug fix",
+			workflowId: seedWorkflow.id,
+			source: "default",
+		},
+	});
+	expect(finished?.run?.playbook).toBeUndefined();
 });

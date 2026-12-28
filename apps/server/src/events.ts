@@ -7,6 +7,7 @@ import {
 	PermissionRequestId,
 	PermissionSubject,
 } from "./modules/permissions/model.ts";
+import { PlaybookId } from "./modules/playbooks/model.ts";
 import { ProjectId } from "./modules/projects/model.ts";
 import { QuestionId } from "./modules/questions/model.ts";
 import { RunId, TranscriptPart } from "./modules/runs/model.ts";
@@ -39,6 +40,18 @@ export const ServerEvent = z.discriminatedUnion("type", [
 		outcome: Outcome,
 		to: z.union([End, StepId]),
 	}),
+	/** A step visit of a factory run started, with the playbook brief delivered to its agent. */
+	z.object({
+		type: z.literal("run.step.started"),
+		runId: RunId,
+		visit: z.number().int().nonnegative(),
+		step: StepId,
+		agentId: AgentId,
+		playbookId: PlaybookId.optional(),
+		brief: z.string(),
+	}),
+	/** A playbook was created, updated, or deleted. */
+	z.object({ type: z.literal("playbook.changed"), playbookId: PlaybookId }),
 	z.object({ type: z.literal("chat.changed"), chatId: ChatId }),
 	z.object({
 		type: z.literal("chat.part"),

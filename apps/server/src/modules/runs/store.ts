@@ -18,6 +18,7 @@ import {
 	type HandoffIn,
 	type Outcome,
 	outcomesOf,
+	type StepId,
 	stepBrief,
 	stepOf,
 	transitionOf,
@@ -155,35 +156,69 @@ export function createRuns(deps: {
 			.limit(1)
 			.get();
 
+	/** Chronological chain of completed prior visits leading up to `(runId, beforeVisit)`, following `resumedFrom`. */
+	const priorHandoffs = (
+		read: Reader,
+		runId: RunId,
+		beforeVisit: number,
+		visited: Set<RunId>,
+	): HandoffIn[] => {
+		if (visited.has(runId)) return [];
+		visited.add(runId);
+		const row = read.select().from(runs).where(eq(runs.id, runId)).get();
+		if (row?.workflowId == null) return [];
+		const workflow = workflowOf(read, row.workflowId);
+		const chain: HandoffIn[] = [];
+		if (row.resumedFrom !== null) {
+			const last = currentVisit(read, row.resumedFrom);
+			if (last !== undefined) {
+				chain.push(
+					...priorHandoffs(read, row.resumedFrom, last.visit, visited),
+				);
+			}
+		}
+		for (const previous of stepRows(read, runId)) {
+			if (previous.visit >= beforeVisit) break;
+			if (previous.outcome === null || previous.note === null) continue;
+			chain.push({
+				from: stepOf(workflow, previous.stepId),
+				outcome: previous.outcome,
+				note: previous.note,
+			});
+		}
+		return chain;
+	};
+
 	/**
-	 * The handoff a visit starts from: the visit before it, or for a run's first visit, the handoff the blocked run it
-	 * carries on had started that step from.
+	 * The handoffs a visit starts from: the immediate prior visit as `handoff`, plus the newest earlier visit from each
+	 * distinct earlier step (excluding the current step and `handoff.from`) in chronological order.
 	 */
-	const handoffInto = (
+	const handoffsInto = (
 		read: Reader,
 		runId: RunId,
 		visit: number,
-	): HandoffIn | undefined => {
-		const row = requireRun(read, runId);
-		if (row.workflowId === null) return undefined;
-		if (visit === 0) {
-			if (row.resumedFrom === null) return undefined;
-			const last = currentVisit(read, row.resumedFrom);
-			return last === undefined
-				? undefined
-				: handoffInto(read, row.resumedFrom, last.visit);
-		}
-		const previous = read
-			.select()
-			.from(runSteps)
-			.where(and(eq(runSteps.runId, runId), eq(runSteps.visit, visit - 1)))
-			.get();
-		if (previous?.outcome == null || previous.note === null) return undefined;
-		return {
-			from: stepOf(workflowOf(read, row.workflowId), previous.stepId),
-			outcome: previous.outcome,
-			note: previous.note,
-		};
+		currentStepId: StepId,
+	): {
+		readonly handoff?: HandoffIn;
+		readonly earlierHandoffs: readonly HandoffIn[];
+	} => {
+		const chain = priorHandoffs(read, runId, visit, new Set());
+		const handoff = chain.at(-1);
+		if (handoff === undefined) return { earlierHandoffs: [] };
+		const candidates = chain
+			.slice(0, -1)
+			.filter(
+				(entry) =>
+					entry.from.id !== currentStepId && entry.from.id !== handoff.from.id,
+			);
+		const newestIndex = new Map<StepId, number>();
+		candidates.forEach((entry, index) => {
+			newestIndex.set(entry.from.id, index);
+		});
+		const earlierHandoffs = candidates.filter(
+			(entry, index) => newestIndex.get(entry.from.id) === index,
+		);
+		return { handoff, earlierHandoffs };
 	};
 
 	/** The report_outcome tool of one visit. It writes only that visit's report, and only before the visit hands off. */
@@ -331,6 +366,7 @@ export function createRuns(deps: {
 				factoryId === null
 					? run.agent
 					: stepAgent(tx, factoryId, next, run.agent);
+			const nextBrief = row.playbookBriefs?.[next.id] ?? null;
 			tx.insert(runSteps)
 				.values({
 					runId: run.id,
@@ -339,6 +375,7 @@ export function createRuns(deps: {
 					agentId: agent.id,
 					agentName: agent.name,
 					base: head,
+					playbookBrief: nextBrief,
 					startedAt: at,
 				})
 				.run();
@@ -359,10 +396,19 @@ export function createRuns(deps: {
 				});
 				return { value: false, events };
 			}
+			events.push({
+				type: "run.step.started",
+				runId: run.id,
+				visit: visit + 1,
+				step: next.id,
+				agentId: agent.id,
+				...(row.playbookId === null ? {} : { playbookId: row.playbookId }),
+				brief: nextBrief ?? "",
+			});
 			return { value: true, events };
 		});
 
-	/** The brief of a visit that starts a new session: the task, the step, the handoff it starts from, and the change so far. */
+	/** The brief of a visit that starts a new session: the task, playbook brief, step, handoffs, and the change so far. */
 	const visitBrief = async (
 		run: Run,
 		workflow: Workflow,
@@ -374,7 +420,17 @@ export function createRuns(deps: {
 			(candidate) =>
 				candidate.stepId === visit.stepId && candidate.visit <= visit.visit,
 		).length;
-		const handoff = handoffInto(db.read, run.id, visit.visit);
+		const { handoff, earlierHandoffs } = handoffsInto(
+			db.read,
+			run.id,
+			visit.visit,
+			visit.stepId,
+		);
+		const row = requireRun(db.read, run.id);
+		const playbook =
+			visit.playbookBrief !== null && row.playbookName !== null
+				? { name: row.playbookName, brief: visit.playbookBrief }
+				: undefined;
 		return stepBrief({
 			taskBrief: run.brief,
 			workflow,
@@ -382,7 +438,9 @@ export function createRuns(deps: {
 			round,
 			fixRounds:
 				run.task === undefined ? 0 : fixRoundsOf(db.read, run.task.factoryId),
+			...(playbook === undefined ? {} : { playbook }),
 			...(handoff === undefined ? {} : { handoff }),
+			...(earlierHandoffs.length === 0 ? {} : { earlierHandoffs }),
 			...(handoff === undefined ? {} : { diff: await diff() }),
 		});
 	};
@@ -746,8 +804,10 @@ export function createRuns(deps: {
 			if (closing !== undefined) return [];
 			const ids = db.commit((tx) => {
 				const startedAt = new Date().toISOString();
+				const events: ServerEvent[] = [];
 				const ids = pick(tx).map((input) => {
 					const id = RunId.parse(randomUUID());
+					const firstBrief = input.playbook?.briefs[input.first.step] ?? null;
 					tx.insert(runs)
 						.values({
 							id,
@@ -764,6 +824,11 @@ export function createRuns(deps: {
 							factoryId: input.factoryId,
 							workflowId: input.workflowId,
 							resumedFrom: input.resumedFrom ?? null,
+							playbookId: input.playbook?.id ?? null,
+							playbookName: input.playbook?.name ?? null,
+							playbookBriefs: input.playbook
+								? { ...input.playbook.briefs }
+								: null,
 						})
 						.run();
 					tx.insert(runSteps)
@@ -774,12 +839,24 @@ export function createRuns(deps: {
 							agentId: input.first.agent.id,
 							agentName: input.first.agent.name,
 							base: input.first.base ?? null,
+							playbookBrief: firstBrief,
 							startedAt,
 						})
 						.run();
+					events.push(...changed(id), {
+						type: "run.step.started",
+						runId: id,
+						visit: 0,
+						step: input.first.step,
+						agentId: input.first.agent.id,
+						...(input.playbook === undefined
+							? {}
+							: { playbookId: input.playbook.id }),
+						brief: firstBrief ?? "",
+					});
 					return id;
 				});
-				return { value: ids, events: ids.flatMap(changed) };
+				return { value: ids, events };
 			});
 			return ids.map((id) => {
 				const run = get(id);
@@ -952,6 +1029,7 @@ function toRunStep(row: StepRow): RunStep {
 		agent: { id: row.agentId, name: row.agentName },
 		startedAt: row.startedAt,
 		...(row.base === null ? {} : { base: row.base }),
+		...(row.playbookBrief === null ? {} : { brief: row.playbookBrief }),
 		...(row.outcome === null || row.note === null
 			? {}
 			: { report: { outcome: row.outcome, note: row.note } }),
@@ -983,6 +1061,9 @@ function toRun(
 		...(row.workflowId === null
 			? {}
 			: { workflow: { id: row.workflowId, steps: steps.map(toRunStep) } }),
+		...(row.playbookId !== null && row.playbookName !== null
+			? { playbook: { id: row.playbookId, name: row.playbookName } }
+			: {}),
 		...(row.resumedFrom === null ? {} : { resumedFrom: row.resumedFrom }),
 	};
 }

@@ -11,6 +11,7 @@ import {
 import type { AgentId } from "../agents/model.ts";
 import type { TaskId } from "../boards/model.ts";
 import type { FactoryId } from "../factories/model.ts";
+import type { PlaybookId } from "../playbooks/model.ts";
 import type { ProjectId, RepoKey, RepoRef } from "../projects/model.ts";
 import { projects } from "../projects/schema.ts";
 import type { End, Outcome, StepId, WorkflowId } from "../workflows/model.ts";
@@ -54,6 +55,12 @@ export const runs = sqliteTable(
 		workflowId: text("workflow_id").$type<WorkflowId>(),
 		/** The blocked run whose work this run carries on, for a run that a person's retry started. No foreign key, because adding one rebuilds the table. */
 		resumedFrom: text("resumed_from").$type<RunId>(),
+		/** The playbook snapshot the factory started the run with. Kept here so the run reads the same after the playbook is edited or deleted. */
+		playbookId: text("playbook_id").$type<PlaybookId>(),
+		playbookName: text("playbook_name"),
+		playbookBriefs: text("playbook_briefs", { mode: "json" }).$type<
+			Record<StepId, string>
+		>(),
 	},
 	(t) => [
 		check(
@@ -105,6 +112,8 @@ export const runSteps = sqliteTable(
 		agentName: text("agent_name").notNull(),
 		/** The commit the visit starts from. Unset on a run's first visit when the run starts from the default branch. */
 		base: text("base"),
+		/** The owner-written playbook brief delivered to this step visit. */
+		playbookBrief: text("playbook_brief"),
 		startedAt: text("started_at").notNull(),
 		outcome: text("outcome").$type<Outcome>(),
 		note: text("note"),

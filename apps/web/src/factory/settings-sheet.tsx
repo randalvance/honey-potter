@@ -1,6 +1,7 @@
 import type {
 	AgentId,
 	FactoryDetail,
+	PlaybookId,
 	ProjectSummary,
 	StepId,
 	TrustProfile,
@@ -29,9 +30,18 @@ import {
 	formatUsd,
 	useKeepGoingToday,
 } from "@/factory/parts";
-import { outcomeWord, stepName } from "@/factory/step-track";
+import {
+	mergeWorkflowSteps,
+	outcomeWord,
+	stepName,
+} from "@/factory/step-track";
 import { client, unwrap } from "@/lib/api";
-import { agentQueries, factoryQueries } from "@/lib/queries";
+import {
+	agentQueries,
+	factoryQueries,
+	playbookQueries,
+	workflowQueries,
+} from "@/lib/queries";
 import { trustProfileWords } from "@/permissions/words";
 import { FormError } from "@/projects/form-error";
 
@@ -87,10 +97,16 @@ export function FactorySettingsSheet({
 	const id = useId();
 	const list = useQuery(factoryQueries.list());
 	const agents = useQuery(agentQueries.agents.list());
+	const playbooks = useQuery(playbookQueries.list());
+	const workflows = useQuery(workflowQueries.list());
 	const keepGoing = useKeepGoingToday();
 	const allLimit = list.data?.limit;
 	const budget = list.data?.budget;
-	const { workflow } = factory;
+	const allWorkflowList =
+		workflows.data && workflows.data.length > 0
+			? workflows.data
+			: [factory.workflow];
+	const allSteps = mergeWorkflowSteps(allWorkflowList);
 	const saved = {
 		on: factory.on,
 		runLimit: factory.runLimit,
@@ -98,8 +114,9 @@ export function FactorySettingsSheet({
 		dailyBudget: budget?.limitUsd === undefined ? "" : String(budget.limitUsd),
 		fixRounds: factory.fixRounds,
 		trustProfile: factory.trustProfile,
+		defaultPlaybookId: factory.defaultPlaybookId,
 		stepAgents: Object.fromEntries(
-			workflow.steps
+			allSteps
 				.filter((step) => step.staff === "factory")
 				.map((step): [StepId, AgentId | null] => [
 					step.id,
@@ -114,7 +131,21 @@ export function FactorySettingsSheet({
 	// Start from what is saved each time the sheet opens.
 	useEffect(() => {
 		if (open) setDraft(saved);
-	}, [open, allLimit?.runLimit, budget?.limitUsd, factory.trustProfile]);
+	}, [
+		open,
+		allLimit?.runLimit,
+		budget?.limitUsd,
+		factory.trustProfile,
+		factory.defaultPlaybookId,
+	]);
+
+	const selectedPlaybook = playbooks.data?.find(
+		(playbook) => playbook.id === draft.defaultPlaybookId,
+	);
+	const activeWorkflow =
+		allWorkflowList.find(
+			(workflow) => workflow.id === selectedPlaybook?.workflow,
+		) ?? factory.workflow;
 
 	const curatorEvery = clamp(
 		Number(draft.curatorEvery),
@@ -133,6 +164,18 @@ export function FactorySettingsSheet({
 
 	const save = useMutation({
 		mutationFn: async () => {
+			const changedStepAgents = Object.fromEntries(
+				allSteps
+					.filter((step) => step.staff === "factory")
+					.flatMap((step): [StepId, AgentId | null][] => {
+						const before = factory.stepAgents[step.id]?.id ?? null;
+						const after =
+							step.id in draft.stepAgents
+								? (draft.stepAgents[step.id] ?? null)
+								: before;
+						return before === after ? [] : [[step.id, after]];
+					}),
+			);
 			await unwrap(
 				client.api.factories[":factoryId"].$put({
 					param: { factoryId: factory.id },
@@ -141,11 +184,10 @@ export function FactorySettingsSheet({
 						runLimit: draft.runLimit,
 						fixRounds: draft.fixRounds,
 						trustProfile: draft.trustProfile,
-						stepAgents: Object.fromEntries(
-							Object.entries(draft.stepAgents).filter(
-								([step, agent]) => saved.stepAgents[step as StepId] !== agent,
-							),
-						),
+						...(draft.defaultPlaybookId === factory.defaultPlaybookId
+							? {}
+							: { defaultPlaybookId: draft.defaultPlaybookId }),
+						stepAgents: changedStepAgents,
 						...(curatorChange === undefined ? {} : { curator: curatorChange }),
 					},
 				}),
@@ -456,10 +498,39 @@ export function FactorySettingsSheet({
 								Steps
 							</h3>
 							<p className="text-xs text-muted-foreground">
-								Each task goes through these steps of {workflow.name}, in order.
-								The agent you assign a task to implements it. Pick who reviews.
+								Pick the default playbook and which agent staffs each factory
+								step. The agent you assign a task to implements it.
 							</p>
 						</div>
+						{playbooks.data && playbooks.data.length > 0 && (
+							<div className="space-y-1.5">
+								<Label htmlFor={`${id}-default-playbook`}>
+									Default playbook
+								</Label>
+								<NativeSelect
+									id={`${id}-default-playbook`}
+									className="w-full"
+									value={draft.defaultPlaybookId}
+									onChange={(event) =>
+										setDraft((d) => ({
+											...d,
+											defaultPlaybookId: event.target.value as PlaybookId,
+										}))
+									}
+								>
+									{playbooks.data.map((playbook) => (
+										<NativeSelectOption key={playbook.id} value={playbook.id}>
+											{playbook.name}
+										</NativeSelectOption>
+									))}
+								</NativeSelect>
+								{selectedPlaybook && (
+									<p className="text-xs text-muted-foreground">
+										{activeWorkflow.name} · {selectedPlaybook.fits}
+									</p>
+								)}
+							</div>
+						)}
 						<table className="w-full text-sm">
 							<thead className="text-left text-xs text-muted-foreground">
 								<tr className="border-b">
@@ -475,65 +546,81 @@ export function FactorySettingsSheet({
 								</tr>
 							</thead>
 							<tbody>
-								{workflow.steps.map((step) => (
-									<tr
-										key={step.id}
-										className="border-b align-top last:border-0"
-									>
-										<th scope="row" className="py-2 pr-2 font-medium">
-											{step.name}
-										</th>
-										<td className="py-2 pr-2">
-											{step.staff === "assignee" ? (
-												<span className="text-xs text-muted-foreground">
-													The task's assigned agent
-												</span>
-											) : (
-												<NativeSelect
-													size="sm"
-													aria-label={`Agent for ${step.name}`}
-													value={draft.stepAgents[step.id] ?? ""}
-													onChange={(event) => {
-														const agentId = (event.target.value ||
-															null) as AgentId | null;
-														setDraft((d) => ({
-															...d,
-															stepAgents: {
-																...d.stepAgents,
-																[step.id]: agentId,
-															},
-														}));
-													}}
-												>
-													<NativeSelectOption value="">
+								{allSteps.map((step) => {
+									const sourceWorkflow = activeWorkflow.steps.some(
+										(s) => s.id === step.id,
+									)
+										? activeWorkflow
+										: (allWorkflowList.find((w) =>
+												w.steps.some((s) => s.id === step.id),
+											) ?? activeWorkflow);
+									const stepAgentValue =
+										step.id in draft.stepAgents
+											? (draft.stepAgents[step.id] ?? "")
+											: (factory.stepAgents[step.id]?.id ?? "");
+									return (
+										<tr
+											key={step.id}
+											className="border-b align-top last:border-0"
+										>
+											<th scope="row" className="py-2 pr-2 font-medium">
+												{step.name}
+											</th>
+											<td className="py-2 pr-2">
+												{step.staff === "assignee" ? (
+													<span className="text-xs text-muted-foreground">
 														The task's assigned agent
-													</NativeSelectOption>
-													{agents.data?.map((agent) => (
-														<NativeSelectOption key={agent.id} value={agent.id}>
-															{agent.name}
+													</span>
+												) : (
+													<NativeSelect
+														size="sm"
+														aria-label={`Agent for ${step.name}`}
+														value={stepAgentValue}
+														onChange={(event) => {
+															const agentId = (event.target.value ||
+																null) as AgentId | null;
+															setDraft((d) => ({
+																...d,
+																stepAgents: {
+																	...d.stepAgents,
+																	[step.id]: agentId,
+																},
+															}));
+														}}
+													>
+														<NativeSelectOption value="">
+															The task's assigned agent
 														</NativeSelectOption>
-													))}
-												</NativeSelect>
-											)}
-										</td>
-										<td className="py-2 text-xs text-muted-foreground">
-											<ul className="space-y-0.5">
-												{workflow.transitions
-													.filter((transition) => transition.from === step.id)
-													.map((transition) => (
-														<li key={transition.outcome}>
-															{outcomeWord(transition.outcome)} →{" "}
-															{transition.to === "done"
-																? "finished"
-																: transition.to === "failed"
-																	? "blocked"
-																	: stepName(workflow, transition.to)}
-														</li>
-													))}
-											</ul>
-										</td>
-									</tr>
-								))}
+														{agents.data?.map((agent) => (
+															<NativeSelectOption
+																key={agent.id}
+																value={agent.id}
+															>
+																{agent.name}
+															</NativeSelectOption>
+														))}
+													</NativeSelect>
+												)}
+											</td>
+											<td className="py-2 text-xs text-muted-foreground">
+												<ul className="space-y-0.5">
+													{sourceWorkflow.transitions
+														.filter((transition) => transition.from === step.id)
+														.map((transition) => (
+															<li key={transition.outcome}>
+																{outcomeWord(transition.outcome)} →{" "}
+																{transition.to === "done"
+																	? "finished"
+																	: transition.to === "failed"
+																		? "blocked"
+																		: stepName(sourceWorkflow, transition.to)}
+															</li>
+														))}
+												</ul>
+											</td>
+										</tr>
+									);
+								})}
 							</tbody>
 						</table>
 						<div className="space-y-1.5">

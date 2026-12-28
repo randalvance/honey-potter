@@ -2,6 +2,7 @@ import type {
 	AllFactoriesLimit,
 	FactoryDetail,
 	LedgerEntry,
+	Workflow,
 } from "@honeypot/server/api";
 import { Skeleton } from "@primepaw/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -12,8 +13,9 @@ import { failureWords, ordinal, slots, TaskStateBadge } from "@/factory/parts";
 import {
 	outcomeWord,
 	StepTrack,
-	stepName,
+	stepNameAcross,
 	taskTrack,
+	taskWorkflow,
 } from "@/factory/step-track";
 import { factoryQueries } from "@/lib/queries";
 import { FormError } from "@/projects/form-error";
@@ -22,9 +24,11 @@ import { FormError } from "@/projects/form-error";
 export function FactoryOverview({
 	factory,
 	allLimit,
+	workflows,
 }: {
 	factory: FactoryDetail;
 	allLimit?: AllFactoriesLimit;
+	workflows?: readonly Workflow[];
 }) {
 	const ledger = useQuery(factoryQueries.ledger(factory.id));
 	const base = `/factory/${factory.id}`;
@@ -132,7 +136,7 @@ export function FactoryOverview({
 							<tbody>
 								{factory.tasks.map((entry) => {
 									const track = taskTrack(
-										factory.workflow,
+										taskWorkflow(factory, entry, workflows),
 										entry,
 										factory.fixRounds,
 									);
@@ -208,7 +212,12 @@ export function FactoryOverview({
 											<time dateTime={entry.at}>{when(entry.at)}</time>
 										</td>
 										<td className="py-2">
-											<LedgerLine entry={entry} base={base} factory={factory} />
+											<LedgerLine
+												entry={entry}
+												base={base}
+												factory={factory}
+												workflows={workflows}
+											/>
 										</td>
 									</tr>
 								))}
@@ -225,10 +234,12 @@ function LedgerLine({
 	entry,
 	base,
 	factory,
+	workflows,
 }: {
 	entry: LedgerEntry;
 	base: string;
 	factory: FactoryDetail;
+	workflows?: readonly Workflow[];
 }) {
 	switch (entry.kind) {
 		case "switched":
@@ -317,7 +328,7 @@ function LedgerLine({
 		case "handed_back":
 			return <>You let the curator decide on {task} again.</>;
 		case "handoff": {
-			const from = stepName(factory.workflow, entry.from);
+			const from = stepNameAcross(workflows, factory.workflow, entry.from);
 			return (
 				<>
 					{entry.agent.name} reported {task} {outcomeWord(entry.outcome)} in{" "}
@@ -326,7 +337,7 @@ function LedgerLine({
 						? ", and it finished."
 						: entry.to === "failed"
 							? ", and it stopped."
-							: `, and handed it to ${stepName(factory.workflow, entry.to)}.`}
+							: `, and handed it to ${stepNameAcross(workflows, factory.workflow, entry.to)}.`}
 				</>
 			);
 		}

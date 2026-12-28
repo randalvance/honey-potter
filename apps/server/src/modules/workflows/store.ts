@@ -1,7 +1,7 @@
 import { asc, eq, sql } from "drizzle-orm";
 import type { Database, Reader } from "../../db.ts";
 import { ApiError, notFound } from "../../http.ts";
-import { seedWorkflow, Workflow, type WorkflowId } from "./model.ts";
+import { seedWorkflows, Workflow, type WorkflowId } from "./model.ts";
 import { workflows } from "./schema.ts";
 
 export interface Workflows {
@@ -11,33 +11,40 @@ export interface Workflows {
 	get(id: WorkflowId): Workflow;
 }
 
-/** Stores the seed workflow once, so a person can read the steps every factory runs. */
+/** Stores the seed workflows once, so a person can read the steps each playbook's workflow runs. */
 export function createWorkflows(deps: { readonly db: Database }): Workflows {
 	const { db } = deps;
 	db.commit((tx) => {
-		tx.insert(workflows)
-			.values({
-				id: seedWorkflow.id,
-				definition: seedWorkflow,
-				createdAt: new Date().toISOString(),
-			})
-			.onConflictDoNothing()
-			.run();
+		const createdAt = new Date().toISOString();
+		for (const workflow of seedWorkflows) {
+			tx.insert(workflows)
+				.values({
+					id: workflow.id,
+					definition: workflow,
+					createdAt,
+				})
+				.onConflictDoNothing()
+				.run();
+		}
 		return { value: undefined, events: [] };
 	});
 	return {
 		list() {
-			return db.read
-				.select()
-				.from(workflows)
-				.orderBy(asc(sql`rowid`))
-				.all()
-				.map((row) => Workflow.parse(row.definition));
+			return allWorkflows(db.read);
 		},
 		get(id) {
 			return workflowOf(db.read, id);
 		},
 	};
+}
+
+export function allWorkflows(read: Reader): Workflow[] {
+	return read
+		.select()
+		.from(workflows)
+		.orderBy(asc(sql`rowid`))
+		.all()
+		.map((row) => Workflow.parse(row.definition));
 }
 
 export function workflowOf(read: Reader, id: WorkflowId): Workflow {

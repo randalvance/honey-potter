@@ -7,6 +7,7 @@ import type {
 	EventOf,
 	FactoryId,
 	PermissionSubject,
+	PlaybookId,
 	ProjectId,
 	RunId,
 	ServerEventType,
@@ -78,6 +79,33 @@ export const workflowQueries = {
 						}),
 					)
 				).workflow,
+			retry: retryUnlessNotFound,
+		}),
+};
+
+export const playbookKeys = {
+	list: ["playbooks", "list"] as const,
+	detail: (id: PlaybookId) => ["playbooks", "detail", id] as const,
+};
+
+export const playbookQueries = {
+	list: () =>
+		queryOptions({
+			queryKey: playbookKeys.list,
+			queryFn: async () =>
+				(await unwrap(client.api.playbooks.$get())).playbooks,
+		}),
+	detail: (id: PlaybookId) =>
+		queryOptions({
+			queryKey: playbookKeys.detail(id),
+			queryFn: async () =>
+				(
+					await unwrap(
+						client.api.playbooks[":playbookId"].$get({
+							param: { playbookId: id },
+						}),
+					)
+				).playbook,
 			retry: retryUnlessNotFound,
 		}),
 };
@@ -497,6 +525,12 @@ export const staleAfter: {
 	"run.part": () => [],
 	// The handoff's commit also changed the run, which `run.changed` covers. A factory's ledger lists each handoff.
 	"run.handoff": () => [factoryKeys.all],
+	"run.step.started": (event) => [runKeys.detail(event.runId), factoryKeys.all],
+	"playbook.changed": (event) => [
+		playbookKeys.list,
+		playbookKeys.detail(event.playbookId),
+		factoryKeys.all,
+	],
 	"chat.changed": (event) => [
 		chatKeys.list,
 		chatKeys.detail(event.chatId),

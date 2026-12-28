@@ -33,6 +33,12 @@ import {
 	type TrustProfile,
 } from "../permissions/model.ts";
 import type { PermissionsStore } from "../permissions/store.ts";
+import {
+	bugFixPlaybook,
+	type Playbook,
+	type PlaybookId,
+} from "../playbooks/model.ts";
+import { playbookOf } from "../playbooks/store.ts";
 import type { ProjectId, RepoRef } from "../projects/model.ts";
 import { repoKey, sameRepoKey } from "../projects/model.ts";
 import type { Projects } from "../projects/store.ts";
@@ -42,8 +48,8 @@ import type { Run, RunId, TaskRun, Usage } from "../runs/model.ts";
 import type { RuntimeAdapter } from "../runs/runtime.ts";
 import { runs as runRows, runSteps as runStepRows } from "../runs/schema.ts";
 import type { Runs } from "../runs/store.ts";
-import { type StepId, seedWorkflow, stepOf } from "../workflows/model.ts";
-import { workflowOf } from "../workflows/store.ts";
+import { type StepId, stepOf } from "../workflows/model.ts";
+import { allWorkflows, workflowOf } from "../workflows/store.ts";
 import {
 	type CuratedTask,
 	curatorBrief,
@@ -84,6 +90,7 @@ import {
 	type PauseChange,
 	type QueueMove,
 	type SizeNote,
+	type TaskPlaybook,
 	taskBrief,
 } from "./model.ts";
 import { type FinishReport, finishReport } from "./report.ts";
@@ -420,37 +427,52 @@ export function createFactories(deps: {
 						.map((row) => [row.taskId, row.at]),
 		);
 
+	const defaultPlaybookOf = (read: Reader, id: PlaybookId): Playbook => {
+		try {
+			return playbookOf(read, id);
+		} catch (error) {
+			if (error instanceof ApiError && error.status === 404) {
+				return bugFixPlaybook;
+			}
+			throw error;
+		}
+	};
+
 	const toFactory = (
 		read: Reader,
 		row: FactoryRow,
 		boardName: string,
-	): Factory => ({
-		id: row.id,
-		board: { id: row.boardId, name: boardName },
-		on: row.on,
-		runLimit: row.runLimit,
-		createdAt: row.createdAt,
-		workflow: workflowOf(read, seedWorkflow.id),
-		fixRounds: row.fixRounds,
-		trustProfile: row.trustProfile,
-		stepAgents: Object.fromEntries(
-			read
-				.select({
-					stepId: factoryStepAgents.stepId,
-					id: agentRows.id,
-					name: agentRows.name,
-				})
-				.from(factoryStepAgents)
-				.innerJoin(agentRows, eq(agentRows.id, factoryStepAgents.agentId))
-				.where(eq(factoryStepAgents.factoryId, row.id))
-				.all()
-				.map(({ stepId, id, name }): [StepId, AgentSummary] => [
-					stepId,
-					{ id, name },
-				]),
-		),
-		...curatorOf(read, row.id),
-	});
+	): Factory => {
+		const defaultPlaybook = defaultPlaybookOf(read, row.defaultPlaybookId);
+		return {
+			id: row.id,
+			board: { id: row.boardId, name: boardName },
+			on: row.on,
+			runLimit: row.runLimit,
+			createdAt: row.createdAt,
+			workflow: workflowOf(read, defaultPlaybook.workflow),
+			defaultPlaybookId: defaultPlaybook.id,
+			fixRounds: row.fixRounds,
+			trustProfile: row.trustProfile,
+			stepAgents: Object.fromEntries(
+				read
+					.select({
+						stepId: factoryStepAgents.stepId,
+						id: agentRows.id,
+						name: agentRows.name,
+					})
+					.from(factoryStepAgents)
+					.innerJoin(agentRows, eq(agentRows.id, factoryStepAgents.agentId))
+					.where(eq(factoryStepAgents.factoryId, row.id))
+					.all()
+					.map(({ stepId, id, name }): [StepId, AgentSummary] => [
+						stepId,
+						{ id, name },
+					]),
+			),
+			...curatorOf(read, row.id),
+		};
+	};
 
 	const curatorOf = (
 		read: Reader,
@@ -536,6 +558,14 @@ export function createFactories(deps: {
 			}
 			return retried !== undefined;
 		};
+		const factory = toFactory(read, row, board.name);
+		const defaultPlaybook = defaultPlaybookOf(read, factory.defaultPlaybookId);
+		const taskPlaybook: TaskPlaybook = {
+			id: defaultPlaybook.id,
+			name: defaultPlaybook.name,
+			workflowId: defaultPlaybook.workflow,
+			source: "default",
+		};
 		const held: FactoryTask[] = [];
 		/** A task pickup could take: queued, or held when the curator held it and the owner has not released it. */
 		const wouldQueue = (task: BoardTask, run?: Run, retried?: number) => {
@@ -543,6 +573,7 @@ export function createFactories(deps: {
 			const size = sizes.get(task.id);
 			const base = {
 				task,
+				playbook: taskPlaybook,
 				...(run === undefined ? {} : { run }),
 				...(size === undefined ? {} : { size }),
 			};
@@ -587,13 +618,16 @@ export function createFactories(deps: {
 			}
 			const { run, retried } = found;
 			const size = sizes.get(task.id);
-			const sized = size === undefined ? {} : { size };
+			const common = {
+				playbook: taskPlaybook,
+				...(size === undefined ? {} : { size }),
+			};
 			switch (run.state.kind) {
 				case "running":
-					rest.push({ state: "in_flight", task, run, ...sized });
+					rest.push({ state: "in_flight", task, run, ...common });
 					break;
 				case "waiting":
-					rest.push({ state: "waiting", task, run, ...sized });
+					rest.push({ state: "waiting", task, run, ...common });
 					break;
 				case "succeeded":
 					rest.push({
@@ -601,14 +635,14 @@ export function createFactories(deps: {
 						task,
 						run,
 						pullRequest: pulls.get(run.id) ?? { state: "opening" },
-						...sized,
+						...common,
 					});
 					break;
 				case "failed":
 					if (retried !== undefined && eligible(task)) {
 						wouldQueue(task, run, retried);
 					} else {
-						rest.push({ state: "blocked", task, run, ...sized });
+						rest.push({ state: "blocked", task, run, ...common });
 					}
 					break;
 			}
@@ -644,10 +678,12 @@ export function createFactories(deps: {
 						: live > 0
 							? "running"
 							: "idle";
-		const factory = toFactory(read, row, board.name);
 		const attention =
 			ordered.find((entry) => entry.state === "waiting") ??
 			ordered.find((entry) => entry.state === "blocked");
+		const workflowsById = new Map(
+			allWorkflows(read).map((workflow) => [workflow.id, workflow]),
+		);
 		return {
 			detail: {
 				...factory,
@@ -666,12 +702,18 @@ export function createFactories(deps: {
 									? entry.run.agent
 									: undefined;
 						if (assignee === undefined) return [];
-						// Every agent that will staff a step of the task: the assignee, and the agent the factory names for each step it staffs.
+						const taskWorkflow =
+							workflowsById.get(
+								entry.run?.workflow?.id ?? entry.playbook.workflowId,
+							) ?? factory.workflow;
+						// Every agent that will staff a step of the task: the assignee, and the agent the factory names for each factory-staffed step of its workflow.
 						return [
 							assignee,
-							...Object.values(factory.stepAgents).flatMap((agent) =>
-								agent === undefined ? [] : [agent],
-							),
+							...taskWorkflow.steps.flatMap((step) => {
+								if (step.staff !== "factory") return [];
+								const agent = factory.stepAgents[step.id];
+								return agent === undefined ? [] : [agent];
+							}),
 						].map((agent) => ({ agent, projectId: entry.task.projectId }));
 					}),
 					permissions,
@@ -732,7 +774,6 @@ export function createFactories(deps: {
 			.where(eq(factories.on, true))
 			.orderBy(asc(rowid))
 			.all();
-		const workflow = workflowOf(read, seedWorkflow.id);
 		for (const row of on) {
 			let mine = live.get(row.id) ?? 0;
 			for (const entry of detail(read, row).tasks) {
@@ -743,9 +784,14 @@ export function createFactories(deps: {
 				if (task.agent === undefined || repo === undefined) continue;
 				if (claimed.has(task.id)) continue;
 				claimed.add(task.id);
-				// A retried run carries on at the step the blocked run was at, from the commit that visit started from.
+				const playbook = playbookOf(read, entry.playbook.id);
+				const workflow = workflowOf(read, playbook.workflow);
+				// A retried run carries on at the step the blocked run was at only when the workflow and playbook still match.
+				// Runs from before playbooks existed implicitly ran Bug fix.
+				const samePlaybook =
+					(entry.run?.playbook?.id ?? bugFixPlaybook.id) === playbook.id;
 				const last =
-					entry.run?.workflow?.id === workflow.id
+					entry.run?.workflow?.id === workflow.id && samePlaybook
 						? entry.run.workflow.steps.at(-1)
 						: undefined;
 				const carried =
@@ -762,6 +808,11 @@ export function createFactories(deps: {
 					agent: task.agent,
 					brief: taskBrief(task),
 					workflowId: workflow.id,
+					playbook: {
+						id: playbook.id,
+						name: playbook.name,
+						briefs: playbook.briefs,
+					},
 					first: {
 						step: step.id,
 						agent: stepAgent(read, row.id, step, task.agent),
@@ -858,22 +909,29 @@ export function createFactories(deps: {
 			let curatorChanged = false;
 			db.commit((tx) => {
 				const row = requireFactory(tx, id);
+				if (change.defaultPlaybookId !== undefined) {
+					playbookOf(tx, change.defaultPlaybookId);
+				}
 				const next = {
 					on: change.on ?? row.on,
 					runLimit: change.runLimit ?? row.runLimit,
 					fixRounds: change.fixRounds ?? row.fixRounds,
 					trustProfile: change.trustProfile ?? row.trustProfile,
+					defaultPlaybookId: change.defaultPlaybookId ?? row.defaultPlaybookId,
 				};
-				const workflow = workflowOf(tx, seedWorkflow.id);
+				const workflows = allWorkflows(tx);
 				let staffed = false;
 				for (const [stepId, agentId] of Object.entries(
 					change.stepAgents ?? {},
 				) as [StepId, AgentId | null][]) {
-					const step = workflow.steps.find(
-						(candidate) => candidate.id === stepId,
+					const matchingSteps = workflows.flatMap((workflow) =>
+						workflow.steps.filter((candidate) => candidate.id === stepId),
 					);
-					if (step?.staff !== "factory") {
-						const message = `the factory names no agent for the step ${stepId}: ${step === undefined ? "the workflow has no such step" : "the task's assignee staffs it"}`;
+					if (
+						matchingSteps.length === 0 ||
+						!matchingSteps.some((step) => step.staff === "factory")
+					) {
+						const message = `the factory names no agent for the step ${stepId}: ${matchingSteps.length === 0 ? "the workflow has no such step" : "the task's assignee staffs it"}`;
 						throw new ApiError({
 							code: "invalid_request",
 							message,
@@ -957,7 +1015,8 @@ export function createFactories(deps: {
 					next.on === row.on &&
 					next.runLimit === row.runLimit &&
 					next.fixRounds === row.fixRounds &&
-					next.trustProfile === row.trustProfile
+					next.trustProfile === row.trustProfile &&
+					next.defaultPlaybookId === row.defaultPlaybookId
 				) {
 					return { value: undefined, events: [] };
 				}
