@@ -148,6 +148,14 @@ function StepSection({
 				<span className="text-foreground">{label}</span>
 				<span>· {visit.agent.name}</span>
 			</h3>
+			{visit.brief && (
+				<details className="text-xs text-muted-foreground">
+					<summary className="cursor-pointer hover:text-foreground">
+						Playbook brief
+					</summary>
+					<p className="mt-1 whitespace-pre-wrap">{visit.brief}</p>
+				</details>
+			)}
 			{parts.length > 0 ? (
 				<TranscriptParts
 					parts={parts.map((entry) => entry.part)}

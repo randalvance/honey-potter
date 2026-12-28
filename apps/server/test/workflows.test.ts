@@ -1,7 +1,12 @@
 import { hc } from "hono/client";
 import { expect, test } from "vitest";
 import type { AppType } from "../src/app.ts";
-import { seedWorkflow, Workflow } from "../src/modules/workflows/model.ts";
+import {
+	featureWorkflow,
+	seedWorkflow,
+	seedWorkflows,
+	Workflow,
+} from "../src/modules/workflows/model.ts";
 import { startFresh, tempDbPath } from "./support.ts";
 
 const step = (id: string) => ({
@@ -31,8 +36,9 @@ function broken(workflow: unknown): string[] {
 		: parsed.error.issues.map((issue) => issue.message);
 }
 
-test("the seed workflow and a small valid workflow pass every workflow rule", () => {
+test("the seed workflows and a small valid workflow pass every workflow rule", () => {
 	expect(broken(seedWorkflow)).toEqual([]);
+	expect(broken(featureWorkflow)).toEqual([]);
 	expect(broken(valid)).toEqual([]);
 });
 
@@ -123,19 +129,21 @@ test.each([
 	},
 );
 
-test("the server stores the seed workflow and reads it back by its id", async () => {
+test("the server stores the seed workflows and reads each back by its id", async () => {
 	const server = await startFresh(tempDbPath());
 	const api = hc<AppType>(server.url.href).api;
 	const listed = await api.workflows.$get();
 	expect(listed.status).toBe(200);
 	if (listed.status !== 200) return;
-	expect((await listed.json()).workflows).toEqual([seedWorkflow]);
-	const read = await api.workflows[":workflowId"].$get({
-		param: { workflowId: seedWorkflow.id },
-	});
-	expect(read.status).toBe(200);
-	if (read.status !== 200) return;
-	expect((await read.json()).workflow).toEqual(seedWorkflow);
+	expect((await listed.json()).workflows).toEqual(seedWorkflows);
+	for (const workflow of seedWorkflows) {
+		const read = await api.workflows[":workflowId"].$get({
+			param: { workflowId: workflow.id },
+		});
+		expect(read.status).toBe(200);
+		if (read.status !== 200) return;
+		expect((await read.json()).workflow).toEqual(workflow);
+	}
 	const missing = await api.workflows[":workflowId"].$get({
 		param: { workflowId: "0b6f2a52-6a1e-4c55-9a2f-3d1c8e7b4a91" },
 	});

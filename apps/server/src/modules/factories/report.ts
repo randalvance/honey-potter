@@ -1,5 +1,6 @@
 import type { AgentSummary } from "../agents/model.ts";
 import type { PermissionRequest } from "../permissions/model.ts";
+import type { PlaybookId } from "../playbooks/model.ts";
 import type { PullRequest } from "../pull-requests/model.ts";
 import type { Question } from "../questions/model.ts";
 import {
@@ -66,6 +67,8 @@ export interface FinishReport {
 	readonly attempt: number;
 	readonly task: LedgerTask & { readonly url: string };
 	readonly factory: { readonly id: FactoryId; readonly name: string };
+	/** The playbook the run started with, as it was named at start. */
+	readonly playbook?: { readonly id: PlaybookId; readonly name: string };
 	/** The run's first agent: the task's assignee, who staffs the entry step. */
 	readonly agent: AgentSummary;
 	readonly branch: string;
@@ -155,9 +158,10 @@ export function finishReport(input: {
 				]
 			: [],
 	);
-	const entry = workflow?.entry ?? visits[0]?.step;
-	const isEntry = (note: AgentNote) => note.stepId === entry;
-	const summary = notes.findLast(isEntry);
+	const implement = workflow?.steps.find((step) => step.id === "implement")?.id;
+	const summaryStep = implement ?? workflow?.entry ?? visits[0]?.step;
+	const isSummary = (note: AgentNote) => note.stepId === summaryStep;
+	const summary = notes.findLast(isSummary);
 	const agentFailed =
 		state.kind === "failed" &&
 		state.reason === "agent_failed" &&
@@ -180,6 +184,7 @@ export function finishReport(input: {
 		attempt: input.attempt,
 		task: input.task,
 		factory: input.factory,
+		...(run.playbook && { playbook: run.playbook }),
 		agent: run.agent,
 		branch: run.branch,
 		startedAt: run.startedAt,
@@ -193,7 +198,7 @@ export function finishReport(input: {
 		...(run.resumedFrom && { resumedFrom: run.resumedFrom }),
 		lookBack: {
 			...(summary && { summary }),
-			verdicts: notes.filter((note) => !isEntry(note)),
+			verdicts: notes.filter((note) => !isSummary(note)),
 		},
 	};
 }

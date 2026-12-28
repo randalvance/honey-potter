@@ -140,7 +140,10 @@ test("a task's step track follows implement and review, a review sends it back o
 	);
 
 	await page.getByRole("link", { name: "Workflows" }).click();
-	const workflow = page.getByRole("region", { name: "Implement, then review" });
+	const workflow = page.getByRole("region", {
+		name: "Implement, then review",
+		exact: true,
+	});
 	await expect(
 		workflow.getByRole("list", { name: "Review outcomes" }),
 	).toContainText("changes requested → Implement");

@@ -2,6 +2,7 @@ import type {
 	AllFactoriesLimit,
 	FactoryDetail,
 	FactoryTask,
+	Workflow,
 } from "@honeypot/server/api";
 import { AgentAvatar, Badge, cn } from "@primepaw/ui";
 import {
@@ -10,6 +11,7 @@ import {
 	ArrowRightToLineIcon,
 	CircleAlertIcon,
 	CircleCheckIcon,
+	ClipboardListIcon,
 	Code2Icon,
 	CogIcon,
 	HandIcon,
@@ -27,7 +29,11 @@ import {
 	TaskStateBadge,
 } from "@/factory/parts";
 import { PullRequestBadge } from "@/factory/pull-request";
-import { stepName } from "@/factory/step-track";
+import {
+	mergeWorkflowSteps,
+	stepName,
+	taskWorkflow,
+} from "@/factory/step-track";
 
 const beltOutMax = 6;
 
@@ -35,9 +41,11 @@ const beltOutMax = 6;
 export function FactoryFloor({
 	factory,
 	allLimit,
+	workflows,
 }: {
 	factory: FactoryDetail;
 	allLimit?: AllFactoriesLimit;
+	workflows?: readonly Workflow[];
 }) {
 	const base = `/factory/${factory.id}`;
 	const waiting = factory.tasks.filter((entry) => entry.state === "waiting");
@@ -60,12 +68,17 @@ export function FactoryFloor({
 		waiting.length,
 	);
 
+	const floorSteps = mergeWorkflowSteps(
+		workflows && workflows.length > 0 ? workflows : [factory.workflow],
+	);
+
 	const liveAtStep = (stepId: string) =>
 		factory.tasks.filter((entry) => {
 			if (entry.state !== "in_flight" && entry.state !== "waiting")
 				return false;
 			const current =
-				entry.run.workflow?.steps.at(-1)?.step ?? factory.workflow.entry;
+				entry.run.workflow?.steps.at(-1)?.step ??
+				taskWorkflow(factory, entry, workflows).entry;
 			return current === stepId;
 		});
 
@@ -211,8 +224,13 @@ export function FactoryFloor({
 						</div>
 					</section>
 
-					<div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-						{factory.workflow.steps.map((step) => {
+					<div
+						className={cn(
+							"grid grid-cols-1 gap-4 md:grid-cols-2",
+							floorSteps.length >= 3 && "xl:grid-cols-3",
+						)}
+					>
+						{floorSteps.map((step) => {
 							const occupants = liveAtStep(step.id);
 							const StepIcon = stepIcon(step.id);
 							const staffLabel =
@@ -317,7 +335,7 @@ export function FactoryFloor({
 													<span className="text-muted-foreground">
 														{reason}
 														{visit
-															? ` in ${stepName(factory.workflow, visit.step)}`
+															? ` in ${stepName(taskWorkflow(factory, entry, workflows), visit.step)}`
 															: ""}
 													</span>
 												</span>
@@ -511,6 +529,7 @@ function buildSlotPills(
 }
 
 function stepIcon(stepId: string) {
+	if (stepId === "plan") return ClipboardListIcon;
 	if (stepId === "implement") return Code2Icon;
 	if (stepId === "review") return SearchCheckIcon;
 	return CogIcon;

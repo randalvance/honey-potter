@@ -70,6 +70,37 @@ const storedRows: { [Type in ServerEventType]: [unknown, ...unknown[]] } = {
 			at: "2026-12-25T10:00:03.000Z",
 		},
 	],
+	"run.step.started": [
+		{
+			type: "run.step.started",
+			runId: "8e3f1a2b-7c4d-4e5f-9a6b-1c2d3e4f5a6b",
+			visit: 0,
+			step: "plan",
+			agentId: "5d2c9e71-0f4a-4b8e-9c63-7a1e2b4f8d05",
+			playbookId: "3e8f5b1c-4a2d-4e9f-8b6a-7c1d9e3f5a20",
+			brief: "Outline the design before writing code.",
+			seq: 42,
+			at: "2026-12-28T10:00:00.000Z",
+		},
+		{
+			type: "run.step.started",
+			runId: "8e3f1a2b-7c4d-4e5f-9a6b-1c2d3e4f5a6b",
+			visit: 1,
+			step: "implement",
+			agentId: "5d2c9e71-0f4a-4b8e-9c63-7a1e2b4f8d05",
+			brief: "",
+			seq: 43,
+			at: "2026-12-28T10:00:01.000Z",
+		},
+	],
+	"playbook.changed": [
+		{
+			type: "playbook.changed",
+			playbookId: "1c7e4a2b-9d3f-4b8e-a1c5-6f2d8e4b9a10",
+			seq: 44,
+			at: "2026-12-28T10:00:02.000Z",
+		},
+	],
 	"chat.changed": [
 		{
 			type: "chat.changed",

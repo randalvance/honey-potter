@@ -4,6 +4,7 @@ import type {
 	FactoryTask,
 	FactoryTaskState,
 	TaskId,
+	Workflow,
 } from "@honeypot/server/api";
 import {
 	AgentAvatar,
@@ -73,9 +74,19 @@ import {
 } from "@/factory/parts";
 import { PullRequestBadge, PullRequestStatus } from "@/factory/pull-request";
 import { FactorySettingsSheet } from "@/factory/settings-sheet";
-import { StepTrack, stepName, taskTrack } from "@/factory/step-track";
+import {
+	StepTrack,
+	stepName,
+	taskTrack,
+	taskWorkflow,
+} from "@/factory/step-track";
 import { ApiRequestError } from "@/lib/api";
-import { agentQueries, factoryQueries, projectQueries } from "@/lib/queries";
+import {
+	agentQueries,
+	factoryQueries,
+	projectQueries,
+	workflowQueries,
+} from "@/lib/queries";
 import { trustProfileWords } from "@/permissions/words";
 import { FormError } from "@/projects/form-error";
 import { RunTranscript } from "@/runs/run-transcript";
@@ -182,6 +193,7 @@ function FactoryView({
 	const narrow = useIsMobile();
 	const list = useQuery(factoryQueries.list());
 	const projects = useQuery(projectQueries.list());
+	const workflows = useQuery(workflowQueries.list());
 	const setFactory = useSetFactory(factory.id);
 	const keepGoing = useKeepGoingToday();
 	const name = factory.board.name;
@@ -329,9 +341,17 @@ function FactoryView({
 			<AskingNotes asking={factory.asking} projects={projects.data ?? []} />
 
 			{overview ? (
-				<FactoryOverview factory={factory} allLimit={allLimit} />
+				<FactoryOverview
+					factory={factory}
+					allLimit={allLimit}
+					workflows={workflows.data}
+				/>
 			) : floor ? (
-				<FactoryFloor factory={factory} allLimit={allLimit} />
+				<FactoryFloor
+					factory={factory}
+					allLimit={allLimit}
+					workflows={workflows.data}
+				/>
 			) : (
 				<div className="flex min-h-0 flex-1">
 					<nav
@@ -380,6 +400,7 @@ function FactoryView({
 												<TaskRow
 													key={entry.task.id}
 													factory={factory}
+													workflows={workflows.data}
 													entry={entry}
 													position={
 														section.state === "queued" ? index : undefined
@@ -416,6 +437,7 @@ function FactoryView({
 								{selected && (
 									<TaskPane
 										factory={factory}
+										workflows={workflows.data}
 										entry={selected}
 										onGone={() => open()}
 									/>
@@ -430,6 +452,7 @@ function FactoryView({
 							{selected ? (
 								<TaskPane
 									factory={factory}
+									workflows={workflows.data}
 									entry={selected}
 									onGone={() => open()}
 								/>
@@ -455,6 +478,7 @@ function FactoryView({
 
 function TaskRow({
 	factory,
+	workflows,
 	entry,
 	position,
 	queueLength,
@@ -462,6 +486,7 @@ function TaskRow({
 	onOpen,
 }: {
 	factory: FactoryDetail;
+	workflows?: readonly Workflow[];
 	entry: FactoryTask;
 	position?: number;
 	queueLength: number;
@@ -470,7 +495,8 @@ function TaskRow({
 }) {
 	const move = useMove(factory.id);
 	const { task, run } = entry;
-	const track = taskTrack(factory.workflow, entry, factory.fixRounds);
+	const workflow = taskWorkflow(factory, entry, workflows);
+	const track = taskTrack(workflow, entry, factory.fixRounds);
 	const agent = track?.agent ?? run?.agent ?? task.agent;
 	const badge =
 		entry.state === "in_flight" && run ? (
@@ -689,15 +715,18 @@ function ReadyWithoutAgent({ factory }: { factory: FactoryDetail }) {
 /** One task: the brief its run got, its run's transcript, and what it needs from the owner. */
 function TaskPane({
 	factory,
+	workflows,
 	entry,
 	onGone,
 }: {
 	factory: FactoryDetail;
+	workflows?: readonly Workflow[];
 	entry: FactoryTask;
 	onGone: () => void;
 }) {
 	const { task, run } = entry;
-	const track = taskTrack(factory.workflow, entry, factory.fixRounds);
+	const workflow = taskWorkflow(factory, entry, workflows);
+	const track = taskTrack(workflow, entry, factory.fixRounds);
 	const agent = track?.agent ?? run?.agent ?? task.agent;
 	const takeOut = useTakeOut(factory.id, onGone);
 	return (
@@ -755,12 +784,17 @@ function TaskPane({
 						<section aria-label="Transcript" className="flex flex-col gap-4">
 							<RunTranscript
 								run={run}
-								workflow={factory.workflow}
+								workflow={workflow}
 								onStop={() => takeOut.mutate(entry)}
 							/>
 						</section>
 					)}
-					<TaskEnd factory={factory} entry={entry} takeOut={takeOut} />
+					<TaskEnd
+						factory={factory}
+						workflow={workflow}
+						entry={entry}
+						takeOut={takeOut}
+					/>
 				</ConversationContent>
 				<ConversationScrollButton />
 			</Conversation>
@@ -770,10 +804,12 @@ function TaskPane({
 
 function TaskEnd({
 	factory,
+	workflow,
 	entry,
 	takeOut,
 }: {
 	factory: FactoryDetail;
+	workflow: Workflow;
 	entry: FactoryTask;
 	takeOut: ReturnType<typeof useTakeOut>;
 }) {
@@ -781,7 +817,7 @@ function TaskEnd({
 	const release = useRelease(factory.id);
 	const visit = entry.run?.workflow?.steps.at(-1);
 	const working = visit?.agent ?? entry.run?.agent;
-	const at = visit ? ` on ${stepName(factory.workflow, visit.step)}` : "";
+	const at = visit ? ` on ${stepName(workflow, visit.step)}` : "";
 	const runLink = entry.run && (
 		<Button variant="outline" size="sm" asChild>
 			<Link to={`/runs/${entry.run.id}`}>
@@ -926,7 +962,7 @@ function TaskEnd({
 					</div>
 					<p className="mt-2 text-xs text-muted-foreground">
 						{visit
-							? `Retry puts the task first in the queue. When a slot frees, pickup starts a new run at ${stepName(factory.workflow, visit.step)}, from the commit that step started from, with fresh fix rounds. Nothing retries by itself.`
+							? `Retry puts the task first in the queue. When a slot frees, pickup starts a new run at ${stepName(workflow, visit.step)}, from the commit that step started from, with fresh fix rounds. Nothing retries by itself.`
 							: "Retry puts the task first in the queue. Pickup starts a new run on a new branch when a slot frees. Nothing retries by itself."}
 					</p>
 					<div className="mt-2 flex flex-wrap gap-2">

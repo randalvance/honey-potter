@@ -17,6 +17,7 @@ import {
 	defaultSyncEveryMs,
 } from "./modules/factories/store.ts";
 import { createPermissions } from "./modules/permissions/store.ts";
+import { createPlaybooks } from "./modules/playbooks/store.ts";
 import { createGitHub, type GitHubConfig } from "./modules/projects/github.ts";
 import { createLocalRepos } from "./modules/projects/local.ts";
 import { createProjects } from "./modules/projects/store.ts";
@@ -58,6 +59,7 @@ export async function start(config: Config): Promise<RunningServer> {
 	const broadcast = createBroadcast();
 	const db = openDatabase(config.dbPath, broadcast);
 	const workflows = createWorkflows({ db });
+	const playbooks = createPlaybooks({ db });
 	const github = createGitHub(config.github);
 	const projects = createProjects({
 		db,
@@ -156,6 +158,7 @@ export async function start(config: Config): Promise<RunningServer> {
 			factories,
 			pullRequests,
 			workflows,
+			playbooks,
 		).fetch,
 	);
 	const responses = new Set<ServerResponse>();

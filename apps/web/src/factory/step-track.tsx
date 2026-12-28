@@ -1,5 +1,6 @@
 import type {
 	AgentSummary,
+	Factory,
 	FactoryTask,
 	Outcome,
 	Run,
@@ -10,6 +11,7 @@ import type {
 import { cn } from "@primepaw/ui";
 import {
 	CircleIcon,
+	ClipboardListIcon,
 	CodeIcon,
 	type LucideIcon,
 	SearchCheckIcon,
@@ -25,6 +27,7 @@ type DotState =
 	| "upcoming";
 
 const stepIcons: Partial<Record<string, LucideIcon>> = {
+	plan: ClipboardListIcon,
 	implement: CodeIcon,
 	review: SearchCheckIcon,
 };
@@ -70,6 +73,48 @@ export function stepName(workflow: Workflow, id: StepId): string {
 	return workflow.steps.find((step) => step.id === id)?.name ?? id;
 }
 
+/** The workflow a factory task runs or will run with. */
+export function taskWorkflow(
+	factory: Pick<Factory, "workflow">,
+	entry: FactoryTask,
+	workflows?: readonly Workflow[],
+): Workflow {
+	const id =
+		entry.state === "queued" || entry.state === "held"
+			? entry.playbook.workflowId
+			: (entry.run?.workflow?.id ?? entry.playbook.workflowId);
+	return workflows?.find((workflow) => workflow.id === id) ?? factory.workflow;
+}
+
+/** Looks up a step's display name across all known workflows, falling back to `fallback`. */
+export function stepNameAcross(
+	workflows: readonly Workflow[] | undefined,
+	fallback: Workflow,
+	id: StepId,
+): string {
+	for (const workflow of workflows ?? [fallback]) {
+		const found = workflow.steps.find((step) => step.id === id);
+		if (found) return found.name;
+	}
+	return stepName(fallback, id);
+}
+
+/** Deduplicated steps across workflows, keeping longer workflows' order first (e.g. Plan -> Implement -> Review). */
+export function mergeWorkflowSteps(workflows: readonly Workflow[]): Step[] {
+	const ordered: Step[] = [];
+	const seen = new Set<StepId>();
+	for (const workflow of [...workflows].sort(
+		(a, b) => b.steps.length - a.steps.length,
+	)) {
+		for (const step of workflow.steps) {
+			if (seen.has(step.id)) continue;
+			seen.add(step.id);
+			ordered.push(step);
+		}
+	}
+	return ordered;
+}
+
 /** The visits of the run's current step, counting this one. */
 export function roundOf(run: Run): number {
 	const steps = run.workflow?.steps ?? [];
@@ -79,16 +124,21 @@ export function roundOf(run: Run): number {
 		: steps.filter((visit) => visit.step === last.step).length;
 }
 
+const bugFixPlaybookId = "1c7e4a2b-9d3f-4b8e-a1c5-6f2d8e4b9a10";
+
 export function taskTrack(
 	workflow: Workflow,
 	entry: FactoryTask,
 	fixRounds: number,
 ): TaskTrack | undefined {
 	const { run } = entry;
-	if (
-		run === undefined ||
-		((entry.state === "queued" || entry.state === "held") && !run.workflow)
-	) {
+	const queuedFresh =
+		(entry.state === "queued" || entry.state === "held") &&
+		(run === undefined ||
+			run.workflow === undefined ||
+			run.workflow.id !== workflow.id ||
+			(run.playbook?.id ?? bugFixPlaybookId) !== entry.playbook.id);
+	if (run === undefined || queuedFresh) {
 		return {
 			steps: workflow.steps.map((step) => ({ step, state: "upcoming" })),
 			label: "Not started",

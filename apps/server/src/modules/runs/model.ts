@@ -2,6 +2,7 @@ import { z } from "zod";
 import { AgentId, type AgentSummary } from "../agents/model.ts";
 import type { TaskId } from "../boards/model.ts";
 import type { FactoryId } from "../factories/model.ts";
+import type { PlaybookId } from "../playbooks/model.ts";
 import { ProjectId, RepoKey, type RepoRef } from "../projects/model.ts";
 import type { End, Outcome, StepId, WorkflowId } from "../workflows/model.ts";
 
@@ -102,6 +103,8 @@ export interface RunStep {
 	readonly startedAt: string;
 	/** The commit the visit started from. Unset on a run's first visit when the run started from the default branch. */
 	readonly base?: string;
+	/** The playbook brief delivered to this step visit, when the run started with a playbook. */
+	readonly brief?: string;
 	/** What the step's agent reported with the report_outcome tool, once it has. */
 	readonly report?: { readonly outcome: Outcome; readonly note: string };
 	/** Set once the run left the step. */
@@ -151,6 +154,8 @@ export interface Run {
 		readonly id: WorkflowId;
 		readonly steps: readonly RunStep[];
 	};
+	/** The playbook the factory started this run with, as it was named at start. */
+	readonly playbook?: { readonly id: PlaybookId; readonly name: string };
 	/** The blocked run whose work this run carries on, for a run that a person's retry started. */
 	readonly resumedFrom?: RunId;
 }
@@ -165,6 +170,11 @@ export interface TaskRun {
 	readonly agent: AgentSummary;
 	readonly brief: string;
 	readonly workflowId: WorkflowId;
+	readonly playbook?: {
+		readonly id: PlaybookId;
+		readonly name: string;
+		readonly briefs: Readonly<Record<StepId, string>>;
+	};
 	/** The run's first visit: its step, the agent that staffs it, and the commit it starts from when it carries on a blocked run's work. */
 	readonly first: {
 		readonly step: StepId;

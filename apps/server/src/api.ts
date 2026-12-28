@@ -63,6 +63,8 @@ export type {
 	InboxFactoryTask,
 	LedgerEntry,
 	LedgerTask,
+	PlaybookSource,
+	TaskPlaybook,
 } from "./modules/factories/model.ts";
 export type {
 	AgentNote,
@@ -92,6 +94,11 @@ export type {
 	RuleScope,
 	TrustProfile,
 } from "./modules/permissions/model.ts";
+export type {
+	Playbook,
+	PlaybookId,
+	PlaybookInput,
+} from "./modules/playbooks/model.ts";
 export type {
 	ContextEntry,
 	ContextId,

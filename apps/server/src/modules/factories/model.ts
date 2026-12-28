@@ -8,6 +8,7 @@ import {
 	taskRef,
 } from "../boards/model.ts";
 import { TrustProfile } from "../permissions/model.ts";
+import { PlaybookId } from "../playbooks/model.ts";
 import type { ProjectId } from "../projects/model.ts";
 import type { PullRequest } from "../pull-requests/model.ts";
 import type { Run, RunFailure, RunId } from "../runs/model.ts";
@@ -17,6 +18,7 @@ import {
 	type Outcome,
 	StepId,
 	type Workflow,
+	type WorkflowId,
 } from "../workflows/model.ts";
 
 export const FactoryId = z.uuid().brand<"FactoryId">();
@@ -43,6 +45,18 @@ export type CuratorPassState = "running" | "finished" | "failed";
 export const defaultRunLimit = 1;
 export const defaultAllFactoriesRunLimit = 2;
 
+export type PlaybookSource = "default" | "rule" | "curator" | "owner";
+
+/** The playbook chosen for a task in a factory, and what chose it. */
+export interface TaskPlaybook {
+	readonly id: PlaybookId;
+	readonly name: string;
+	readonly workflowId: WorkflowId;
+	readonly source: PlaybookSource;
+	readonly reason?: string;
+	readonly at?: string;
+}
+
 /** One board's automation. While it is on, pickup starts a run for each of the board's tasks that is eligible, up to its run limit. */
 export interface Factory {
 	readonly id: FactoryId;
@@ -50,8 +64,10 @@ export interface Factory {
 	readonly on: boolean;
 	readonly runLimit: number;
 	readonly createdAt: string;
-	/** The workflow every run of the factory follows. */
+	/** The default playbook's workflow, kept for callers reading the factory's default steps. */
 	readonly workflow: Workflow;
+	/** The playbook tasks run with by default in this factory. */
+	readonly defaultPlaybookId: PlaybookId;
 	/** How many times a review may send a run's work back before the task is blocked. */
 	readonly fixRounds: number;
 	/** Which permission levels apply to agents while working for this factory. */
@@ -116,7 +132,10 @@ export type FactoryTaskState =
 	| "blocked"
 	| "finished";
 
-export type FactoryTask = { readonly size?: SizeNote } /**
+export type FactoryTask = {
+	readonly size?: SizeNote;
+	readonly playbook: TaskPlaybook;
+} /**
  * Eligible, with no factory run yet, or retried after its newest one failed. `run` is that failed run.
  * `ownerPlaced`: a person moved or retried it, and `ownerReleased`: a person released it from a hold. The curator
  * never moves or holds such a task until the owner hands it back.
@@ -231,6 +250,7 @@ export const FactoryChange = z
 		runLimit: FactoryRunLimit,
 		fixRounds: FixRounds,
 		trustProfile: TrustProfile,
+		defaultPlaybookId: PlaybookId,
 		/** The agent for each named step the factory staffs. `null` goes back to the task's assignee. */
 		stepAgents: z.record(StepId, AgentId.nullable()),
 		/** The curator's agent and how often it wakes. `null` turns the curator off. */
