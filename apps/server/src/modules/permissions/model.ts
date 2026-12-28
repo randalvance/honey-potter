@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AgentId } from "../agents/model.ts";
 import { ChatId } from "../chat/model.ts";
+import { isCompanionActionTool } from "../companion/actions.ts";
 import { ProjectId } from "../projects/model.ts";
 import { RunId } from "../runs/model.ts";
 
@@ -91,6 +92,22 @@ export function startingLevel(kind: ActionKind): Level {
 		return "allow";
 	if (kind === "network") return "deny";
 	return "ask";
+}
+
+/** Per-tool starting level when one tool differs from its server's default (for example, companion action tools start at Ask while read tools start at Allow). */
+export function startingToolLevel(
+	kind: ActionKind,
+	tool: string,
+	subject?: PermissionSubject,
+): Level | undefined {
+	if (
+		kind === boardKind &&
+		(subject === undefined || subject === "companion") &&
+		isCompanionActionTool(tool)
+	) {
+		return "ask";
+	}
+	return undefined;
 }
 
 /** Where a rule applies. Narrower than its agent, never wider. */
@@ -274,6 +291,8 @@ export interface LevelRow {
 	readonly fixed: boolean;
 	/** MCP tools of this server that have their own level. */
 	readonly tools: Readonly<Record<string, Level>>;
+	/** Starting levels for tools whose default differs from the server's level. */
+	readonly toolStarts?: Readonly<Record<string, Level>>;
 }
 
 export interface Permissions {
@@ -498,9 +517,21 @@ function evaluateOne(
 		action.tool === undefined
 			? undefined
 			: table[`${action.kind}/${action.tool}`];
-	const baseLevel = own ?? levelOf(table, action.kind);
+	const toolStart =
+		action.tool === undefined
+			? undefined
+			: startingToolLevel(action.kind, action.tool, at.subject);
+	const serverLevel = levelOf(table, action.kind);
+	if (serverLevel === "deny") {
+		return {
+			outcome: "deny",
+			by: { type: "level", kind: action.kind, level: "deny" },
+		};
+	}
+	const baseLevel = own ?? toolStart ?? serverLevel;
 	const override =
 		own === undefined &&
+		toolStart === undefined &&
 		baseLevel !== "deny" &&
 		profile !== undefined &&
 		profile !== "agent"
@@ -511,7 +542,8 @@ function evaluateOne(
 		type: "level",
 		kind: action.kind,
 		level,
-		...(own === undefined || action.tool === undefined
+		...((own === undefined && toolStart === undefined) ||
+		action.tool === undefined
 			? {}
 			: { tool: action.tool }),
 		...(override !== undefined && profile !== undefined ? { profile } : {}),
@@ -520,7 +552,10 @@ function evaluateOne(
 
 	const allow = mine.find(
 		(rule) =>
-			rule.effect === "allow" && (wildcards || !rule.pattern.includes("*")),
+			rule.effect === "allow" &&
+			(wildcards || !rule.pattern.includes("*")) &&
+			// A broad wildcard on the server never bypasses a tool whose own default is Ask.
+			(toolStart === undefined || !rule.pattern.includes("*")),
 	);
 	if (allow) return { outcome: "allow", by: byRule(allow) };
 	return { outcome: level, by: byLevel };
@@ -599,12 +634,14 @@ export function ruleChoices(call: ReadCall, action: AgentAction): RuleChoice[] {
 			label: `Only the tool ${exact}`,
 			broad: false,
 		});
-		add({
-			id: "broad",
-			pattern: "*",
-			label: "Every tool of this server",
-			broad: true,
-		});
+		if (startingToolLevel(action.kind, exact) === undefined) {
+			add({
+				id: "broad",
+				pattern: "*",
+				label: "Every tool of this server",
+				broad: true,
+			});
+		}
 		return choices;
 	}
 	if (
@@ -675,7 +712,7 @@ const riskyPrograms =
 const riskyGit =
 	/^git (reset --hard|clean|branch -D|stash (drop|clear)|restore|rebase|filter-branch)/;
 const riskyTool =
-	/(^|[_-])(delete|remove|destroy|drop|purge|wipe|terminate|kill|reset|truncate|erase|force)/i;
+	/(^|[_-])(delete|remove|destroy|drop|purge|wipe|terminate|kill|cancel|reset|truncate|erase|force)/i;
 
 /**
  * Whether an action is hard to undo, as far as its text shows. It is a guess from the command's

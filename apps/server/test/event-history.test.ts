@@ -247,6 +247,41 @@ const storedRows: { [Type in ServerEventType]: [unknown, ...unknown[]] } = {
 			at: "2026-12-27T09:30:01.000Z",
 		},
 	],
+	"companion.action": [
+		{
+			type: "companion.action",
+			chatId: "8e2b4d6f-1a3c-4b79-8d05-6f9a1c3e5b72",
+			requestId: "3c9e7f1a-5b2d-4e80-9a16-7d4f2c8b0e51",
+			callId: "call-1",
+			tool: "set_factory_enabled",
+			summary: "Turn factory Launch on",
+			status: "confirmed",
+			seq: 46,
+			at: "2026-12-28T11:00:00.000Z",
+		},
+		{
+			type: "companion.action",
+			chatId: "8e2b4d6f-1a3c-4b79-8d05-6f9a1c3e5b72",
+			tool: "set_factory_enabled",
+			summary: "Turn factory Launch on",
+			status: "executed",
+			detail: "Factory Launch is now on.",
+			seq: 47,
+			at: "2026-12-28T11:00:01.000Z",
+		},
+		{
+			type: "companion.action",
+			chatId: "8e2b4d6f-1a3c-4b79-8d05-6f9a1c3e5b72",
+			requestId: "3c9e7f1a-5b2d-4e80-9a16-7d4f2c8b0e52",
+			callId: "call-2",
+			tool: "set_pause_all",
+			summary: "Pause all factories",
+			status: "declined",
+			note: "Keep them running.",
+			seq: 48,
+			at: "2026-12-28T11:00:02.000Z",
+		},
+	],
 };
 
 test("every event row ever stored still parses with today's schema", () => {

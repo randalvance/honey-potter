@@ -1,5 +1,6 @@
 import type {
 	ActionKind,
+	CompanionActionTool,
 	Level,
 	LevelRow,
 	PermissionRule,
@@ -21,6 +22,7 @@ import { permissionKeys, permissionQueries } from "@/lib/queries";
 import { DecisionList } from "@/permissions/decision-list";
 import {
 	ago,
+	companionActionWords,
 	isMcp,
 	kindWords,
 	levelWords,
@@ -99,7 +101,12 @@ export function AgentPermissions({
 	const rows = permissions.data.levels as LevelRow[];
 	const rules = permissions.data.rules as PermissionRule[];
 	const changed = rows.some(
-		(row) => row.level !== row.start || Object.keys(row.tools).length > 0,
+		(row) =>
+			row.level !== row.start ||
+			Object.entries(row.tools).some(
+				([toolName, level]) =>
+					level !== (row.toolStarts?.[toolName] ?? row.level),
+			),
 	);
 
 	return (
@@ -358,31 +365,82 @@ function LevelItem({
 			</div>
 			{isMcp(row.kind) && (
 				<div className="flex flex-col gap-1.5 pl-4">
-					{tools.map(([name, level]) => (
-						<div key={name} className="flex flex-wrap items-center gap-3">
-							<p className="min-w-40 flex-1 font-mono text-xs">{name}</p>
-							<NativeSelect
-								size="sm"
-								aria-label={`Level for ${name}`}
-								value={level}
-								onChange={(event) =>
-									onChange(
-										`${row.kind}/${name}`,
-										event.target.value === "same"
-											? null
-											: (event.target.value as Level),
-									)
-								}
-							>
-								<NativeSelectOption value="same">
-									Same as server ({levelWords[row.level]})
-								</NativeSelectOption>
-								<NativeSelectOption value="allow">Allow</NativeSelectOption>
-								<NativeSelectOption value="ask">Ask</NativeSelectOption>
-								<NativeSelectOption value="deny">Deny</NativeSelectOption>
-							</NativeSelect>
-						</div>
-					))}
+					{tools.map(([name, level]) => {
+						const start = row.toolStarts?.[name];
+						const meta =
+							start !== undefined && name in companionActionWords
+								? companionActionWords[name as CompanionActionTool]
+								: undefined;
+						if (meta !== undefined && start !== undefined) {
+							const toolId = `${id}-${name}`;
+							return (
+								<div
+									key={name}
+									className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-1"
+								>
+									<div className="min-w-40 flex-1">
+										<p id={toolId} className="text-sm font-medium">
+											{meta.label}
+										</p>
+										<p className="text-xs text-muted-foreground">
+											{meta.description}
+											{level !== start && ` Starts at ${levelWords[start]}.`}
+										</p>
+									</div>
+									<fieldset
+										aria-labelledby={toolId}
+										className="inline-flex rounded-lg border bg-background p-0.5"
+									>
+										{levels.map((option) => (
+											<label
+												key={option}
+												className="cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground has-checked:bg-accent has-checked:text-accent-foreground has-focus-visible:ring-3 has-focus-visible:ring-ring/50"
+											>
+												<input
+													type="radio"
+													name={toolId}
+													className="sr-only"
+													checked={level === option}
+													onChange={() =>
+														onChange(
+															`${row.kind}/${name}`,
+															option === start ? null : option,
+														)
+													}
+												/>
+												{levelWords[option]}
+											</label>
+										))}
+									</fieldset>
+								</div>
+							);
+						}
+						return (
+							<div key={name} className="flex flex-wrap items-center gap-3">
+								<p className="min-w-40 flex-1 font-mono text-xs">{name}</p>
+								<NativeSelect
+									size="sm"
+									aria-label={`Level for ${name}`}
+									value={level}
+									onChange={(event) =>
+										onChange(
+											`${row.kind}/${name}`,
+											event.target.value === "same"
+												? null
+												: (event.target.value as Level),
+										)
+									}
+								>
+									<NativeSelectOption value="same">
+										Same as server ({levelWords[row.level]})
+									</NativeSelectOption>
+									<NativeSelectOption value="allow">Allow</NativeSelectOption>
+									<NativeSelectOption value="ask">Ask</NativeSelectOption>
+									<NativeSelectOption value="deny">Deny</NativeSelectOption>
+								</NativeSelect>
+							</div>
+						);
+					})}
 					<form
 						className="flex flex-wrap items-center gap-2"
 						onSubmit={(event) => {

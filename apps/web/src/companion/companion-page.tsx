@@ -1,7 +1,9 @@
 import type { Chat, ChatId, ChatStatus } from "@honeypot/server/api";
 import { Badge, Button } from "@primepaw/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { Link, NavLink, useNavigate, useParams } from "react-router";
+import { CompanionActionHistory } from "@/companion/action-history";
 import { CompanionThread } from "@/companion/companion-thread";
 import { client, unwrap } from "@/lib/api";
 import { agentQueries, chatKeys, chatQueries } from "@/lib/queries";
@@ -47,12 +49,15 @@ export function CompanionPage() {
 	});
 
 	const companionName = companion.data?.agent?.name;
+	const [sidebarTab, setSidebarTab] = useState<"threads" | "actions">(
+		"threads",
+	);
 
 	return (
 		<div className="flex h-[calc(100svh-6rem)] gap-6">
 			<aside
 				aria-label="Companion threads"
-				className="flex w-72 shrink-0 flex-col gap-4 border-r pr-4"
+				className="flex w-80 shrink-0 flex-col gap-4 border-r pr-4"
 			>
 				<div className="flex items-center justify-between gap-2">
 					<h1 className="font-heading text-2xl font-semibold">Companion</h1>
@@ -71,25 +76,56 @@ export function CompanionPage() {
 						<Link to="/agents/companion">Settings</Link>
 					</Button>
 				</div>
+				<div className="flex gap-1 rounded-lg border bg-background p-0.5">
+					<Button
+						type="button"
+						variant={sidebarTab === "threads" ? "secondary" : "ghost"}
+						size="sm"
+						className="flex-1"
+						onClick={() => setSidebarTab("threads")}
+					>
+						Threads
+					</Button>
+					<Button
+						type="button"
+						variant={sidebarTab === "actions" ? "secondary" : "ghost"}
+						size="sm"
+						className="flex-1"
+						onClick={() => setSidebarTab("actions")}
+					>
+						Action history
+					</Button>
+				</div>
 				<FormError error={chats.error ?? removeChat.error} />
 				<div className="min-h-0 flex-1 overflow-y-auto">
-					{companionChats.length === 0 && (
-						<p className="text-sm text-muted-foreground">
-							No companion history yet.
-						</p>
+					{sidebarTab === "actions" ? (
+						<CompanionActionHistory
+							onSelectChat={(id) => void navigate(`/companion/${id}`)}
+						/>
+					) : (
+						<>
+							{companionChats.length === 0 && (
+								<p className="text-sm text-muted-foreground">
+									No companion history yet.
+								</p>
+							)}
+							<ul
+								aria-label="Companion history"
+								className="flex flex-col gap-1"
+							>
+								{companionChats.map((chat) => (
+									<CompanionHistoryItem
+										key={chat.id}
+										chat={chat}
+										deleting={
+											removeChat.isPending && removeChat.variables === chat.id
+										}
+										onDelete={() => removeChat.mutate(chat.id)}
+									/>
+								))}
+							</ul>
+						</>
 					)}
-					<ul aria-label="Companion history" className="flex flex-col gap-1">
-						{companionChats.map((chat) => (
-							<CompanionHistoryItem
-								key={chat.id}
-								chat={chat}
-								deleting={
-									removeChat.isPending && removeChat.variables === chat.id
-								}
-								onDelete={() => removeChat.mutate(chat.id)}
-							/>
-						))}
-					</ul>
 				</div>
 			</aside>
 			<div className="flex min-w-0 flex-1 flex-col">

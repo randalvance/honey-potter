@@ -1,5 +1,6 @@
 import type {
 	Answer,
+	CompanionActionTool,
 	Level,
 	PermissionRequest,
 	RuleScope,
@@ -30,6 +31,8 @@ import {
 import { RulePicker } from "@/permissions/rule-picker";
 import {
 	ago,
+	companionActionOf,
+	companionActionWords,
 	decidedBy,
 	isMcp,
 	kindWords,
@@ -46,9 +49,94 @@ function text(value: unknown): string | undefined {
 	return typeof value === "string" ? value : undefined;
 }
 
+function CompanionActionView({
+	tool,
+	input,
+}: {
+	tool: CompanionActionTool;
+	input: Record<string, unknown>;
+}) {
+	const heading =
+		"text-xs font-medium tracking-wide text-muted-foreground uppercase";
+	const row = (label: string, value: string) => (
+		<div key={label} className="flex flex-col gap-0.5">
+			<dt className="text-xs text-muted-foreground">{label}</dt>
+			<dd className="text-sm whitespace-pre-wrap break-words">{value}</dd>
+		</div>
+	);
+	const rows: ReturnType<typeof row>[] = [];
+	const add = (label: string, value: string | undefined) => {
+		if (value !== undefined) rows.push(row(label, value));
+	};
+	let effect = "";
+	switch (tool) {
+		case "assign_task": {
+			const agent = text(input.agent);
+			effect = agent
+				? `Assigns this task to ${agent} in Honeypot.`
+				: "Clears the assigned agent for this task in Honeypot.";
+			add("Task", text(input.task));
+			add("Agent", agent ?? "Unassign");
+			break;
+		}
+		case "set_task_playbook": {
+			const playbook = text(input.playbook);
+			effect = playbook
+				? `Sets the task's playbook on this factory to ${playbook}.`
+				: "Clears the owner playbook override so label rules or the curator decide.";
+			add("Factory", text(input.factory));
+			add("Task", text(input.task));
+			add("Playbook", playbook ?? "Reset to factory rules");
+			add("Reason", text(input.reason));
+			break;
+		}
+		case "cancel_run": {
+			effect =
+				"Cancels this run and withdraws any waiting request or question.";
+			add("Run", text(input.run_id));
+			break;
+		}
+		case "retry_task": {
+			effect =
+				"Puts this blocked task back at the front of its factory's queue.";
+			add("Factory", text(input.factory));
+			add("Task", text(input.task));
+			break;
+		}
+		case "set_factory_enabled": {
+			const on = input.on === true;
+			effect = on
+				? "Turns this factory on so pickup starts eligible queued tasks."
+				: "Turns this factory off; live runs finish and nothing new starts.";
+			add("Factory", text(input.factory));
+			add("Switch", on ? "On" : "Off");
+			break;
+		}
+		case "set_pause_all": {
+			const paused = input.paused === true;
+			effect = paused
+				? "Pauses all factories; live runs finish and nothing new starts."
+				: "Resumes all factories so pickup can start queued tasks again.";
+			add("Pause all", paused ? "Pause" : "Resume");
+			break;
+		}
+	}
+	return (
+		<div className="flex flex-col gap-2.5 p-3">
+			<p className={heading}>What will happen</p>
+			<p className="text-sm">{effect}</p>
+			{rows.length > 0 && <dl className="flex flex-col gap-2">{rows}</dl>}
+		</div>
+	);
+}
+
 /** Exactly what the action will do: the whole command, the file and its change, or the tool and its input. */
 function ActionView({ request }: { request: PermissionRequest }) {
 	const { action, input, owner } = request;
+	const companionAction = companionActionOf(action);
+	if (companionAction !== undefined) {
+		return <CompanionActionView tool={companionAction} input={input} />;
+	}
 	const heading =
 		"text-xs font-medium tracking-wide text-muted-foreground uppercase";
 	switch (action.kind) {
@@ -120,7 +208,10 @@ function ActionView({ request }: { request: PermissionRequest }) {
 	}
 }
 
-function outcomeOf(request: PermissionRequest): {
+function outcomeOf(
+	request: PermissionRequest,
+	isCompanionAction: boolean,
+): {
 	summary: string;
 	detail?: string;
 } {
@@ -136,7 +227,7 @@ function outcomeOf(request: PermissionRequest): {
 				: "The agent has not been told yet.";
 			if (state.by.type === "person") {
 				return {
-					summary: "You denied this",
+					summary: isCompanionAction ? "You declined this" : "You denied this",
 					detail:
 						state.by.note === undefined
 							? told
@@ -158,7 +249,9 @@ function outcomeOf(request: PermissionRequest): {
 				return {
 					summary:
 						request.ruleId === undefined
-							? "You allowed this once"
+							? isCompanionAction
+								? "You confirmed this"
+								: "You allowed this once"
 							: "You allowed this and saved a rule",
 					detail: run,
 				};
@@ -196,6 +289,11 @@ export function RequestCard({
 	const [held, setHeld] = useState<Answer | undefined>();
 	const noteId = useId();
 	const agentName = subjectName(request.subject, request.agentName);
+	const companionAction = companionActionOf(request.action);
+	const actionMeta =
+		companionAction === undefined
+			? undefined
+			: companionActionWords[companionAction];
 	const words = kindWords(request.action.kind);
 	const open = request.state.kind === "waiting";
 	const levels = useQuery({
@@ -265,21 +363,26 @@ export function RequestCard({
 			: levels.data?.levels.find((row) => row.kind === request.action.kind)
 					?.tools[request.action.tool];
 	const now = toolLevel ?? level;
-	const outcome = outcomeOf(request);
+	const outcome = outcomeOf(request, companionAction !== undefined);
 	const waited = Date.now() - Date.parse(request.createdAt);
 
 	return (
 		<section
-			aria-label={`Request: ${words.label}, ${request.action.target}`}
+			aria-label={
+				actionMeta
+					? `Confirm: ${actionMeta.label}`
+					: `Request: ${words.label}, ${request.action.target}`
+			}
 			data-state={request.state.kind}
 			className="flex flex-col gap-3 rounded-xl border bg-card p-3"
 		>
 			<p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
 				<span>
-					<span className="font-medium">{agentName}</span> wants to {words.verb}
+					<span className="font-medium">{agentName}</span> wants to{" "}
+					{actionMeta ? actionMeta.verb : words.verb}
 				</span>
 				<Badge variant="outline" className="font-normal">
-					{words.label}
+					{actionMeta ? actionMeta.label : words.label}
 				</Badge>
 				{request.risky && <Badge variant="destructive">Hard to undo</Badge>}
 				{showOwner && (
@@ -342,9 +445,11 @@ export function RequestCard({
 								<>
 									Asking because{" "}
 									<span className="font-medium text-foreground">
-										{toolLevel === undefined
-											? words.label
-											: `the tool ${request.action.tool}`}
+										{actionMeta
+											? actionMeta.label
+											: toolLevel === undefined
+												? words.label
+												: `the tool ${request.action.tool}`}
 									</span>{" "}
 									is set to {levelWords.ask} for {agentName}, and no saved rule
 									covers this.
@@ -487,7 +592,7 @@ export function RequestCard({
 									disabled={send.isPending}
 									onClick={() => answer({ decision: "deny" })}
 								>
-									Deny
+									{actionMeta ? "Decline" : "Deny"}
 								</Button>
 								<Button
 									type="button"
@@ -496,7 +601,7 @@ export function RequestCard({
 									disabled={send.isPending}
 									onClick={() => setMode("note")}
 								>
-									Deny with a note…
+									{actionMeta ? "Decline with a note…" : "Deny with a note…"}
 								</Button>
 								{!request.risky && request.ruleChoices.length > 0 && (
 									<Button
@@ -515,7 +620,7 @@ export function RequestCard({
 									disabled={send.isPending}
 									onClick={() => answer({ decision: "allow" })}
 								>
-									Allow once
+									{actionMeta ? "Confirm" : "Allow once"}
 								</Button>
 							</div>
 						</div>
