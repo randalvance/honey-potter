@@ -3,6 +3,7 @@ import { expect, test } from "./fixtures.ts";
 
 const epicSections = [
 	"Projects",
+	"Companion",
 	"Agents",
 	"Workflows",
 	"Playbooks",

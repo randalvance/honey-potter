@@ -912,6 +912,11 @@ test("every row in every table stored before factories existed is still there af
 	const after = dump(upgraded);
 	expect({
 		...after,
+		companion: after.companion?.map((row) => {
+			const { agent_id, ...rest } = row as Record<string, unknown>;
+			expect(agent_id, "an old companion row had no picked agent").toBeNull();
+			return rest;
+		}),
 		runs: after.runs?.map((row) => {
 			const { task_id, factory_id, ...rest } = row as Record<string, unknown>;
 			expect([task_id, factory_id], "an old run was started by hand").toEqual([

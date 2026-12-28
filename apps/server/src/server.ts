@@ -12,6 +12,7 @@ import { createSkillsLibrary } from "./modules/agents/skills.ts";
 import { createAgents } from "./modules/agents/store.ts";
 import { createBoards } from "./modules/boards/store.ts";
 import { createChats } from "./modules/chat/store.ts";
+import { companionTools } from "./modules/companion/tools.ts";
 import {
 	createFactories,
 	defaultSyncEveryMs,
@@ -144,6 +145,12 @@ export async function start(config: Config): Promise<RunningServer> {
 			: { curatorPassMs: config.curatorPassMs }),
 		...(config.now === undefined ? {} : { now: config.now }),
 	});
+	chats.attachCompanionTools((context) =>
+		companionTools(
+			{ projects, boards, factories, runs, playbooks, workflows, agents },
+			context,
+		),
+	);
 	const handle = getRequestListener(
 		createApp(
 			db,

@@ -155,6 +155,13 @@
       "when": 1798420190567,
       "tag": "0021_playbook_selection",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1798465607302,
+      "tag": "0022_companion_agent",
+      "breakpoints": true
     }
   ]
 }

@@ -7,11 +7,11 @@ This page defines the words Honeypot uses and the data shape behind each one. Co
 | Term | Meaning |
 | --- | --- |
 | Dark factory | The whole Honeypot system. It turns tasks into software work that agents do. |
-| Companion | The one every command enters through. It picks a playbook for a task and delegates the work to agents through a workflow. The companion is not an agent. |
-| Agent | A worker that the companion delegates to. Each agent has its own system prompt, skills, MCP servers, and memory. |
-| Agent profile | The configuration the companion or an agent runs with. It holds a system prompt, skills, and MCP servers. The companion and every agent have one. |
+| Companion | One agent the owner picks in settings to serve as the command entry point (using that agent's profile and memory, or a fallback profile when none is picked). It reads Honeypot state without asking and helps the owner inspect their dark factory. |
+| Agent | A worker that the companion or a factory delegates to. Each agent has its own system prompt, skills, MCP servers, and memory. |
+| Agent profile | The configuration an agent (or the fallback companion) runs with. It holds a system prompt, skills, and MCP servers. |
 | Skills library | The folder on the server's disk that holds the skills a profile can list. Each skill is an Agent Skills folder with a `SKILL.md`, and a profile names it by its folder name. |
-| Memory note | One markdown note in an agent's memory. An agent reads its notes at the start of a run and can append to them. The companion has no memory. |
+| Memory note | One markdown note in an agent's memory. An agent reads its notes at the start of a run or companion conversation and can append to them. |
 | Project | The owner of a body of work. A project has one or more repos and context. |
 | Repo | A Git repo that a project works in. It is a GitHub repo or a local repo. |
 | Local repo | A Git repo in a folder on the server's disk. Honeypot reads it and never writes to it. |
@@ -157,6 +157,8 @@ type McpServerConfig =
 	| { type: "http"; url: string; headers?: Record<string, string> };
 
 interface Companion {
+	/** The agent picked in settings, when one is chosen. Its profile and memory are used. */
+	agent?: AgentSummary;
 	profile: AgentProfile;
 }
 
@@ -804,3 +806,5 @@ A `SkillRef` is the name of a folder directly under the skills library. `mcpServ
 - When a project has one GitHub repo twice, as a GitHub repo and as the origin of a local repo, a factory run works in the GitHub repo.
 - A factory run has the same folder access, sandbox, and network deny as a run started by hand. Its factory's trust profile chooses whether non-deny `edit` and `command` levels ask or allow while working for that factory; fixed limits, explicit Deny levels, and saved rules still apply, and chats and plain runs are unaffected.
 - While a factory is on, the server syncs its board on the timed sync. Pause all does not stop it. The sync still only reads GitHub.
+- The companion is an agent picked in settings (using its profile and memory), or a fallback profile when none is picked. Deleting that agent clears the companion agent setting.
+- Companion read tools run without asking and mark GitHub issue text and run transcript text as written outside Honeypot.

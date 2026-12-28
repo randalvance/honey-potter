@@ -1,0 +1,1 @@
+ALTER TABLE `companion` ADD `agent_id` text REFERENCES agents(id);
