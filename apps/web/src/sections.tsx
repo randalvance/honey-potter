@@ -8,6 +8,7 @@ import { ChatNew, ChatPage, ChatThread } from "@/chat/chat-page";
 import { FactoryListPage } from "@/factory/factory-list-page";
 import { FactoryPage } from "@/factory/factory-page";
 import { InboxPage, PermissionHistoryPage } from "@/permissions/inbox-page";
+import { PlaybooksPage } from "@/playbooks/playbooks-page";
 import { ProjectPage } from "@/projects/project-page";
 import { ProjectsPage } from "@/projects/projects-page";
 import { RunDetail, RunsIndex, RunsPage } from "@/runs/runs-page";
@@ -44,6 +45,7 @@ const sectionPages: Partial<Record<SectionPath, RouteObject[]>> = {
 		},
 	],
 	workflows: [{ index: true, element: <WorkflowsPage /> }],
+	playbooks: [{ index: true, element: <PlaybooksPage /> }],
 	boards: [
 		{ index: true, element: <BoardsPage /> },
 		{ path: ":boardId", element: <BoardPage /> },

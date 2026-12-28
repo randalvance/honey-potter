@@ -101,6 +101,14 @@ const storedRows: { [Type in ServerEventType]: [unknown, ...unknown[]] } = {
 			at: "2026-12-28T10:00:02.000Z",
 		},
 	],
+	"workflow.changed": [
+		{
+			type: "workflow.changed",
+			workflowId: "6f0c3b8e-2d1a-4c5e-9b7f-1a2b3c4d5e6f",
+			seq: 45,
+			at: "2026-12-28T10:00:03.000Z",
+		},
+	],
 	"chat.changed": [
 		{
 			type: "chat.changed",

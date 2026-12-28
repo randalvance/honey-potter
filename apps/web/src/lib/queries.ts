@@ -531,6 +531,11 @@ export const staleAfter: {
 		playbookKeys.detail(event.playbookId),
 		factoryKeys.all,
 	],
+	"workflow.changed": (event) => [
+		workflowKeys.list,
+		workflowKeys.detail(event.workflowId),
+		factoryKeys.all,
+	],
 	"chat.changed": (event) => [
 		chatKeys.list,
 		chatKeys.detail(event.chatId),
