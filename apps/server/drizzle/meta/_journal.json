@@ -148,6 +148,13 @@
       "when": 1798418799743,
       "tag": "0020_playbooks",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1798420190567,
+      "tag": "0021_playbook_selection",
+      "breakpoints": true
     }
   ]
 }

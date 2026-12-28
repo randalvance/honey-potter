@@ -14,6 +14,7 @@ import type { BoardId, TaskId } from "../boards/model.ts";
 import { boards, tasks } from "../boards/schema.ts";
 import type { TrustProfile } from "../permissions/model.ts";
 import { bugFixPlaybook, type PlaybookId } from "../playbooks/model.ts";
+import { playbooks } from "../playbooks/schema.ts";
 import type { RunId } from "../runs/model.ts";
 import { runs } from "../runs/schema.ts";
 import type { StepId } from "../workflows/model.ts";
@@ -22,6 +23,7 @@ import type {
 	CuratorPassState,
 	FactoryId,
 	LedgerChange,
+	PlaybookRule,
 	TaskSize,
 } from "./model.ts";
 
@@ -49,6 +51,10 @@ export const factories = sqliteTable(
 			.$type<PlaybookId>()
 			.notNull()
 			.default(bugFixPlaybook.id),
+		/** Label-to-playbook rules. Null means the default rule (`bug -> Bug fix`). */
+		playbookRules: text("playbook_rules", { mode: "json" }).$type<
+			PlaybookRule[]
+		>(),
 	},
 	(t) => [uniqueIndex("factories_board").on(t.boardId)],
 );
@@ -201,6 +207,29 @@ export const factoryHolds = sqliteTable(
 		reason: text("reason").notNull(),
 		heldAt: text("held_at").notNull(),
 		releasedAt: text("released_at"),
+	},
+	(t) => [primaryKey({ columns: [t.factoryId, t.taskId] })],
+);
+
+/** The playbook chosen for a task in one factory, by the owner (`byOwner: true`) or the curator (`byOwner: false`). */
+export const factoryTaskPlaybooks = sqliteTable(
+	"factory_task_playbooks",
+	{
+		factoryId: text("factory_id")
+			.$type<FactoryId>()
+			.notNull()
+			.references(() => factories.id, { onDelete: "cascade" }),
+		taskId: text("task_id")
+			.$type<TaskId>()
+			.notNull()
+			.references(() => tasks.id),
+		playbookId: text("playbook_id")
+			.$type<PlaybookId>()
+			.notNull()
+			.references(() => playbooks.id, { onDelete: "cascade" }),
+		byOwner: integer("by_owner", { mode: "boolean" }).notNull(),
+		reason: text("reason"),
+		at: text("at").notNull(),
 	},
 	(t) => [primaryKey({ columns: [t.factoryId, t.taskId] })],
 );

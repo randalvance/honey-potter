@@ -8,7 +8,11 @@ import {
 	taskRef,
 } from "../boards/model.ts";
 import { TrustProfile } from "../permissions/model.ts";
-import { PlaybookId } from "../playbooks/model.ts";
+import {
+	bugFixPlaybook,
+	type Playbook,
+	PlaybookId,
+} from "../playbooks/model.ts";
 import type { ProjectId } from "../projects/model.ts";
 import type { PullRequest } from "../pull-requests/model.ts";
 import type { Run, RunFailure, RunId } from "../runs/model.ts";
@@ -47,6 +51,22 @@ export const defaultAllFactoriesRunLimit = 2;
 
 export type PlaybookSource = "default" | "rule" | "curator" | "owner";
 
+/** A rule mapping a GitHub label (case-insensitive) to a playbook. */
+export const PlaybookRule = z.strictObject({
+	label: z.string().trim().min(1).max(80),
+	playbookId: PlaybookId,
+});
+export type PlaybookRule = z.infer<typeof PlaybookRule>;
+
+export const defaultPlaybookRules: readonly PlaybookRule[] = [
+	{ label: "bug", playbookId: bugFixPlaybook.id },
+];
+
+export const TaskPlaybookOverride = z.strictObject({
+	playbookId: PlaybookId.nullable(),
+});
+export type TaskPlaybookOverride = z.infer<typeof TaskPlaybookOverride>;
+
 /** The playbook chosen for a task in a factory, and what chose it. */
 export interface TaskPlaybook {
 	readonly id: PlaybookId;
@@ -55,6 +75,35 @@ export interface TaskPlaybook {
 	readonly source: PlaybookSource;
 	readonly reason?: string;
 	readonly at?: string;
+}
+
+/** Resolves a task's playbook from its GitHub labels and the factory's rules, falling back to the factory's default playbook. */
+export function choosePlaybookByRule(
+	labels: readonly string[],
+	rules: readonly PlaybookRule[],
+	defaultPlaybookId: PlaybookId,
+	playbooks: ReadonlyMap<PlaybookId, Playbook>,
+): TaskPlaybook {
+	const labelSet = new Set(labels.map((label) => label.trim().toLowerCase()));
+	for (const rule of rules) {
+		if (!labelSet.has(rule.label.trim().toLowerCase())) continue;
+		const matched = playbooks.get(rule.playbookId);
+		if (matched === undefined) continue;
+		return {
+			id: matched.id,
+			name: matched.name,
+			workflowId: matched.workflow,
+			source: "rule",
+			reason: rule.label,
+		};
+	}
+	const fallback = playbooks.get(defaultPlaybookId) ?? bugFixPlaybook;
+	return {
+		id: fallback.id,
+		name: fallback.name,
+		workflowId: fallback.workflow,
+		source: "default",
+	};
 }
 
 /** One board's automation. While it is on, pickup starts a run for each of the board's tasks that is eligible, up to its run limit. */
@@ -68,6 +117,8 @@ export interface Factory {
 	readonly workflow: Workflow;
 	/** The playbook tasks run with by default in this factory. */
 	readonly defaultPlaybookId: PlaybookId;
+	/** Label-to-playbook rules applied when neither the owner nor the curator chose a playbook for a task. */
+	readonly playbookRules: readonly PlaybookRule[];
 	/** How many times a review may send a run's work back before the task is blocked. */
 	readonly fixRounds: number;
 	/** Which permission levels apply to agents while working for this factory. */
@@ -251,6 +302,8 @@ export const FactoryChange = z
 		fixRounds: FixRounds,
 		trustProfile: TrustProfile,
 		defaultPlaybookId: PlaybookId,
+		/** Label-to-playbook rules, checked in order when neither the owner nor the curator chose a playbook. */
+		playbookRules: z.array(PlaybookRule).max(50),
 		/** The agent for each named step the factory staffs. `null` goes back to the task's assignee. */
 		stepAgents: z.record(StepId, AgentId.nullable()),
 		/** The curator's agent and how often it wakes. `null` turns the curator off. */
@@ -286,7 +339,8 @@ export interface LedgerTask {
 
 /**
  * A curator decision or an owner override, as the ledger stores it. Places are 1-based queue positions. `sized`,
- * `placed`, `held`, and `curator_failed` are the curator's; `moved`, `released`, and `handed_back` are the owner's.
+ * `placed`, `held`, `playbook_picked`, and `curator_failed` are the curator's; `moved`, `released`, `handed_back`,
+ * `playbook_overridden`, and `playbook_cleared` are the owner's.
  */
 export type LedgerChange =
 	| {
@@ -302,17 +356,36 @@ export type LedgerChange =
 			readonly reason: string;
 	  }
 	| { readonly kind: "held"; readonly reason: string }
+	| {
+			readonly kind: "playbook_picked";
+			readonly playbook: { readonly id: PlaybookId; readonly name: string };
+			readonly from?: { readonly id: PlaybookId; readonly name: string };
+			readonly reason: string;
+	  }
 	| { readonly kind: "curator_failed"; readonly message: string }
 	| { readonly kind: "moved"; readonly from: number; readonly to: number }
-	| { readonly kind: "released" | "handed_back" };
+	| { readonly kind: "released" | "handed_back" }
+	| {
+			readonly kind: "playbook_overridden";
+			readonly playbook: { readonly id: PlaybookId; readonly name: string };
+			readonly from?: { readonly id: PlaybookId; readonly name: string };
+	  }
+	| { readonly kind: "playbook_cleared" };
 
 type CuratorChange = Extract<
 	LedgerChange,
-	{ kind: "sized" | "placed" | "held" }
+	{ kind: "sized" | "placed" | "held" | "playbook_picked" }
 >;
 type OwnerChange = Extract<
 	LedgerChange,
-	{ kind: "moved" | "released" | "handed_back" }
+	{
+		kind:
+			| "moved"
+			| "released"
+			| "handed_back"
+			| "playbook_overridden"
+			| "playbook_cleared";
+	}
 >;
 
 /** One thing that happened in a factory, worked out from its runs, its retries, its take-outs, its stored ledger rows, and the event log. */

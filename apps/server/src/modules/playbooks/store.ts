@@ -3,6 +3,7 @@ import { asc, eq, ne, sql } from "drizzle-orm";
 import type { Database, Reader } from "../../db.ts";
 import type { ServerEvent } from "../../events.ts";
 import { ApiError, notFound } from "../../http.ts";
+import { defaultPlaybookRules } from "../factories/model.ts";
 import { factories } from "../factories/schema.ts";
 import { workflowOf } from "../workflows/store.ts";
 import {
@@ -160,6 +161,21 @@ export function createPlaybooks(deps: { readonly db: Database }): Playbooks {
 					throw new ApiError({
 						code: "conflict",
 						message: "a factory uses this playbook as its default",
+					});
+				}
+				const ruleUsed = tx
+					.select({ id: factories.id, playbookRules: factories.playbookRules })
+					.from(factories)
+					.all()
+					.find((row) =>
+						(row.playbookRules ?? defaultPlaybookRules).some(
+							(rule) => rule.playbookId === id,
+						),
+					);
+				if (ruleUsed) {
+					throw new ApiError({
+						code: "conflict",
+						message: "a factory's playbook rules reference this playbook",
 					});
 				}
 				const { changes } = tx

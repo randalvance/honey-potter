@@ -2,6 +2,7 @@ import type {
 	AgentId,
 	FactoryDetail,
 	PlaybookId,
+	PlaybookRule,
 	ProjectSummary,
 	StepId,
 	TrustProfile,
@@ -115,6 +116,9 @@ export function FactorySettingsSheet({
 		fixRounds: factory.fixRounds,
 		trustProfile: factory.trustProfile,
 		defaultPlaybookId: factory.defaultPlaybookId,
+		playbookRules: factory.playbookRules.map(
+			(rule): PlaybookRule => ({ ...rule }),
+		),
 		stepAgents: Object.fromEntries(
 			allSteps
 				.filter((step) => step.staff === "factory")
@@ -137,6 +141,7 @@ export function FactorySettingsSheet({
 		budget?.limitUsd,
 		factory.trustProfile,
 		factory.defaultPlaybookId,
+		factory.playbookRules,
 	]);
 
 	const selectedPlaybook = playbooks.data?.find(
@@ -176,6 +181,12 @@ export function FactorySettingsSheet({
 						return before === after ? [] : [[step.id, after]];
 					}),
 			);
+			const nextRules = draft.playbookRules.map((rule) => ({
+				label: rule.label.trim(),
+				playbookId: rule.playbookId,
+			}));
+			const rulesChanged =
+				JSON.stringify(nextRules) !== JSON.stringify(factory.playbookRules);
 			await unwrap(
 				client.api.factories[":factoryId"].$put({
 					param: { factoryId: factory.id },
@@ -187,6 +198,7 @@ export function FactorySettingsSheet({
 						...(draft.defaultPlaybookId === factory.defaultPlaybookId
 							? {}
 							: { defaultPlaybookId: draft.defaultPlaybookId }),
+						...(rulesChanged ? { playbookRules: nextRules } : {}),
 						stepAgents: changedStepAgents,
 						...(curatorChange === undefined ? {} : { curator: curatorChange }),
 					},
@@ -528,6 +540,101 @@ export function FactorySettingsSheet({
 									<p className="text-xs text-muted-foreground">
 										{activeWorkflow.name} · {selectedPlaybook.fits}
 									</p>
+								)}
+							</div>
+						)}
+						{playbooks.data && playbooks.data.length > 0 && (
+							<div className="space-y-2">
+								<div className="flex items-center justify-between gap-2">
+									<p className="text-xs font-medium">Label rules</p>
+									<Button
+										type="button"
+										variant="outline"
+										size="sm"
+										className="h-7 text-xs"
+										onClick={() =>
+											setDraft((d) => ({
+												...d,
+												playbookRules: [
+													...d.playbookRules,
+													{
+														label: "",
+														playbookId: d.defaultPlaybookId,
+													},
+												],
+											}))
+										}
+									>
+										Add rule
+									</Button>
+								</div>
+								<p className="text-xs text-muted-foreground">
+									When the curator is off or has not picked yet, the first
+									matching GitHub label chooses the playbook; everything else
+									uses the default playbook.
+								</p>
+								{draft.playbookRules.length > 0 && (
+									<ul className="space-y-2">
+										{draft.playbookRules.map((rule, index) => (
+											<li key={index} className="flex items-center gap-2">
+												<Input
+													aria-label="Rule label"
+													placeholder="GitHub label"
+													className="min-w-0 flex-1"
+													value={rule.label}
+													onChange={(event) => {
+														const label = event.target.value;
+														setDraft((d) => ({
+															...d,
+															playbookRules: d.playbookRules.map((r, i) =>
+																i === index ? { ...r, label } : r,
+															),
+														}));
+													}}
+												/>
+												<NativeSelect
+													aria-label="Rule playbook"
+													className="w-36 shrink-0"
+													value={rule.playbookId}
+													onChange={(event) => {
+														const playbookId = event.target.value as PlaybookId;
+														setDraft((d) => ({
+															...d,
+															playbookRules: d.playbookRules.map((r, i) =>
+																i === index ? { ...r, playbookId } : r,
+															),
+														}));
+													}}
+												>
+													{playbooks.data.map((playbook) => (
+														<NativeSelectOption
+															key={playbook.id}
+															value={playbook.id}
+														>
+															{playbook.name}
+														</NativeSelectOption>
+													))}
+												</NativeSelect>
+												<Button
+													type="button"
+													variant="ghost"
+													size="sm"
+													className="h-8 shrink-0 px-2 text-xs"
+													aria-label="Remove rule"
+													onClick={() =>
+														setDraft((d) => ({
+															...d,
+															playbookRules: d.playbookRules.filter(
+																(_, i) => i !== index,
+															),
+														}))
+													}
+												>
+													Remove
+												</Button>
+											</li>
+										))}
+									</ul>
 								)}
 							</div>
 						)}

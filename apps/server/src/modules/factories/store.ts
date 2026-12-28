@@ -38,7 +38,7 @@ import {
 	type Playbook,
 	type PlaybookId,
 } from "../playbooks/model.ts";
-import { playbookOf } from "../playbooks/store.ts";
+import { allPlaybooks, playbookOf } from "../playbooks/store.ts";
 import type { ProjectId, RepoRef } from "../projects/model.ts";
 import { repoKey, sameRepoKey } from "../projects/model.ts";
 import type { Projects } from "../projects/store.ts";
@@ -48,7 +48,12 @@ import type { Run, RunId, TaskRun, Usage } from "../runs/model.ts";
 import type { RuntimeAdapter } from "../runs/runtime.ts";
 import { runs as runRows, runSteps as runStepRows } from "../runs/schema.ts";
 import type { Runs } from "../runs/store.ts";
-import { type StepId, stepOf } from "../workflows/model.ts";
+import {
+	type StepId,
+	stepOf,
+	type Workflow,
+	type WorkflowId,
+} from "../workflows/model.ts";
 import { allWorkflows, workflowOf } from "../workflows/store.ts";
 import {
 	type CuratedTask,
@@ -68,9 +73,11 @@ import {
 	type AskingAgent,
 	type Curator,
 	CuratorPassId,
+	choosePlaybookByRule,
 	type DailyBudget,
 	type DailyBudgetChange,
 	defaultAllFactoriesRunLimit,
+	defaultPlaybookRules,
 	defaultRunLimit,
 	type Factory,
 	type FactoryChange,
@@ -91,6 +98,7 @@ import {
 	type QueueMove,
 	type SizeNote,
 	type TaskPlaybook,
+	type TaskPlaybookOverride,
 	taskBrief,
 } from "./model.ts";
 import { type FinishReport, finishReport } from "./report.ts";
@@ -105,6 +113,7 @@ import {
 	factorySettings,
 	factoryStepAgents,
 	factoryTakeOuts,
+	factoryTaskPlaybooks,
 	factoryTaskSizes,
 } from "./schema.ts";
 import { stepAgent } from "./staff.ts";
@@ -149,6 +158,15 @@ export interface Factories {
 	 * the curator's next pass. A task the owner kept neither way is a `conflict`.
 	 */
 	handBack(id: FactoryId, taskId: TaskId): FactoryDetail;
+	/**
+	 * Sets an owner playbook override for one task in this factory, or clears an owner override when `playbookId` is
+	 * null so label rules or the curator decide again.
+	 */
+	setTaskPlaybook(
+		id: FactoryId,
+		taskId: TaskId,
+		input: TaskPlaybookOverride,
+	): FactoryDetail;
 	/** What the Inbox lists from every factory. */
 	inbox(): FactoryInbox;
 	/**
@@ -242,8 +260,8 @@ export function createFactories(deps: {
 	>();
 	/** When this process last woke each factory's curator, so a wake that found nothing new waits for the next period. */
 	const woken = new Map<FactoryId, number>();
-	/** Factories woken while their pass ran here. Each looks again when the pass ends, so a sync during a pass is not lost. */
-	const wakeAgain = new Set<FactoryId>();
+	/** Factories woken while their pass ran here, mapped to whether the wake bypasses the fingerprint check. */
+	const wakeAgain = new Map<FactoryId, boolean>();
 	let curatorTimer: NodeJS.Timeout | undefined;
 	let midnightTimer: NodeJS.Timeout | undefined;
 	let wakeScheduled = false;
@@ -402,6 +420,16 @@ export function createFactories(deps: {
 				]),
 		);
 
+	const taskPlaybooksOf = (read: Reader, factoryId: FactoryId) =>
+		new Map(
+			read
+				.select()
+				.from(factoryTaskPlaybooks)
+				.where(eq(factoryTaskPlaybooks.factoryId, factoryId))
+				.all()
+				.map((row) => [row.taskId, row]),
+		);
+
 	/** When a person last assigned each task, as the seq of its activity entry. */
 	const assignedOrder = (
 		read: Reader,
@@ -452,6 +480,7 @@ export function createFactories(deps: {
 			createdAt: row.createdAt,
 			workflow: workflowOf(read, defaultPlaybook.workflow),
 			defaultPlaybookId: defaultPlaybook.id,
+			playbookRules: row.playbookRules ?? [...defaultPlaybookRules],
 			fixRounds: row.fixRounds,
 			trustProfile: row.trustProfile,
 			stepAgents: Object.fromEntries(
@@ -559,12 +588,33 @@ export function createFactories(deps: {
 			return retried !== undefined;
 		};
 		const factory = toFactory(read, row, board.name);
-		const defaultPlaybook = defaultPlaybookOf(read, factory.defaultPlaybookId);
-		const taskPlaybook: TaskPlaybook = {
-			id: defaultPlaybook.id,
-			name: defaultPlaybook.name,
-			workflowId: defaultPlaybook.workflow,
-			source: "default",
+		const playbooksById = new Map(
+			allPlaybooks(read).map((playbook) => [playbook.id, playbook]),
+		);
+		const storedPlaybooks = taskPlaybooksOf(read, row.id);
+		const resolvePlaybook = (task: BoardTask): TaskPlaybook => {
+			const stored = storedPlaybooks.get(task.id);
+			if (stored !== undefined) {
+				const matched = playbooksById.get(stored.playbookId);
+				if (matched !== undefined) {
+					return {
+						id: matched.id,
+						name: matched.name,
+						workflowId: matched.workflow,
+						source: stored.byOwner ? "owner" : "curator",
+						...(stored.byOwner || stored.reason === null
+							? {}
+							: { reason: stored.reason }),
+						at: stored.at,
+					};
+				}
+			}
+			return choosePlaybookByRule(
+				task.labels,
+				factory.playbookRules,
+				factory.defaultPlaybookId,
+				playbooksById,
+			);
 		};
 		const held: FactoryTask[] = [];
 		/** A task pickup could take: queued, or held when the curator held it and the owner has not released it. */
@@ -573,7 +623,7 @@ export function createFactories(deps: {
 			const size = sizes.get(task.id);
 			const base = {
 				task,
-				playbook: taskPlaybook,
+				playbook: resolvePlaybook(task),
 				...(run === undefined ? {} : { run }),
 				...(size === undefined ? {} : { size }),
 			};
@@ -619,7 +669,7 @@ export function createFactories(deps: {
 			const { run, retried } = found;
 			const size = sizes.get(task.id);
 			const common = {
-				playbook: taskPlaybook,
+				playbook: resolvePlaybook(task),
 				...(size === undefined ? {} : { size }),
 			};
 			switch (run.state.kind) {
@@ -912,12 +962,46 @@ export function createFactories(deps: {
 				if (change.defaultPlaybookId !== undefined) {
 					playbookOf(tx, change.defaultPlaybookId);
 				}
+				let nextPlaybookRules = row.playbookRules;
+				let rulesChanged = false;
+				if (change.playbookRules !== undefined) {
+					const seen = new Set<string>();
+					const issues: { path: string; message: string }[] = [];
+					change.playbookRules.forEach((rule, index) => {
+						const folded = rule.label.trim().toLowerCase();
+						if (seen.has(folded)) {
+							issues.push({
+								path: `playbookRules.${index}.label`,
+								message: `duplicate label rule for ${rule.label}`,
+							});
+						}
+						seen.add(folded);
+					});
+					if (issues.length > 0) {
+						throw new ApiError({
+							code: "invalid_request",
+							message: "duplicate label rules",
+							issues,
+						});
+					}
+					for (const rule of change.playbookRules) {
+						playbookOf(tx, rule.playbookId);
+					}
+					const beforeRules = row.playbookRules ?? [...defaultPlaybookRules];
+					if (
+						JSON.stringify(beforeRules) !== JSON.stringify(change.playbookRules)
+					) {
+						rulesChanged = true;
+						nextPlaybookRules = [...change.playbookRules];
+					}
+				}
 				const next = {
 					on: change.on ?? row.on,
 					runLimit: change.runLimit ?? row.runLimit,
 					fixRounds: change.fixRounds ?? row.fixRounds,
 					trustProfile: change.trustProfile ?? row.trustProfile,
 					defaultPlaybookId: change.defaultPlaybookId ?? row.defaultPlaybookId,
+					playbookRules: nextPlaybookRules,
 				};
 				const workflows = allWorkflows(tx);
 				let staffed = false;
@@ -1012,6 +1096,7 @@ export function createFactories(deps: {
 				}
 				if (
 					!staffed &&
+					!rulesChanged &&
 					next.on === row.on &&
 					next.runLimit === row.runLimit &&
 					next.fixRounds === row.fixRounds &&
@@ -1346,6 +1431,109 @@ export function createFactories(deps: {
 			return getDetail(id);
 		},
 
+		setTaskPlaybook(id, taskId, { playbookId }) {
+			const cleared = db.commit((tx) => {
+				const row = requireFactory(tx, id);
+				const built = build(tx, row).detail;
+				const entry = built.tasks.find(
+					(candidate) => candidate.task.id === taskId,
+				);
+				const boardTask =
+					entry?.task ??
+					boards
+						.get(row.boardId)
+						.tasks.find((candidate) => candidate.id === taskId);
+				if (entry === undefined && boardTask === undefined) {
+					throw new ApiError(notFound("task").error);
+				}
+				const existing = tx
+					.select()
+					.from(factoryTaskPlaybooks)
+					.where(
+						and(
+							eq(factoryTaskPlaybooks.factoryId, id),
+							eq(factoryTaskPlaybooks.taskId, taskId),
+						),
+					)
+					.get();
+				if (playbookId === null) {
+					if (existing?.byOwner !== true) {
+						return { value: false, events: [] };
+					}
+					tx.delete(factoryTaskPlaybooks)
+						.where(
+							and(
+								eq(factoryTaskPlaybooks.factoryId, id),
+								eq(factoryTaskPlaybooks.taskId, taskId),
+							),
+						)
+						.run();
+					record(tx, id, taskId, { kind: "playbook_cleared" });
+					return {
+						value: true,
+						events: [{ type: "factory.changed", factoryId: id }],
+					};
+				}
+				const chosen = playbookOf(tx, playbookId);
+				if (existing?.byOwner === true && existing.playbookId === playbookId) {
+					return { value: false, events: [] };
+				}
+				const prev =
+					entry?.playbook ??
+					choosePlaybookByRule(
+						boardTask?.labels ?? [],
+						row.playbookRules ?? [...defaultPlaybookRules],
+						row.defaultPlaybookId,
+						new Map(
+							allPlaybooks(tx).map((playbook) => [playbook.id, playbook]),
+						),
+					);
+				const at = new Date().toISOString();
+				tx.insert(factoryTaskPlaybooks)
+					.values({
+						factoryId: id,
+						taskId,
+						playbookId: chosen.id,
+						byOwner: true,
+						reason: null,
+						at,
+					})
+					.onConflictDoUpdate({
+						target: [
+							factoryTaskPlaybooks.factoryId,
+							factoryTaskPlaybooks.taskId,
+						],
+						set: {
+							playbookId: chosen.id,
+							byOwner: true,
+							reason: null,
+							at,
+						},
+					})
+					.run();
+				record(
+					tx,
+					id,
+					taskId,
+					{
+						kind: "playbook_overridden",
+						playbook: { id: chosen.id, name: chosen.name },
+						...(prev.id === chosen.id
+							? {}
+							: { from: { id: prev.id, name: prev.name } }),
+					},
+					undefined,
+					at,
+				);
+				return {
+					value: false,
+					events: [{ type: "factory.changed", factoryId: id }],
+				};
+			});
+			if (cleared) wake(id, true);
+			return getDetail(id);
+		},
+
 		inbox() {
 			const blocked: InboxFactoryTask[] = [];
 			const finished: InboxFactoryTask[] = [];
@@ -1605,6 +1793,7 @@ export function createFactories(deps: {
 					case "sized":
 					case "placed":
 					case "held":
+					case "playbook_picked":
 						if (agent) entries.push({ at: row.at, task, agent, ...change });
 						break;
 					default:
@@ -1621,7 +1810,9 @@ export function createFactories(deps: {
 			started = true;
 			recoverPasses();
 			stopListening = db.onCommit((types) => {
-				if (types.has("tasks.synced")) scheduleWakes();
+				if (types.has("tasks.synced") || types.has("playbook.changed")) {
+					scheduleWakes();
+				}
 				for (const type of types) {
 					if (pickupAfter.has(type)) return schedule();
 				}
@@ -1786,10 +1977,10 @@ export function createFactories(deps: {
 	 * last finished pass. The pass row is the claim: it is inserted in one commit only while no pass of the factory runs,
 	 * so a second server on the same file does not start another.
 	 */
-	function wake(factoryId: FactoryId) {
+	function wake(factoryId: FactoryId, force = false) {
 		if (!started || closing !== undefined) return;
 		if (passing.has(factoryId)) {
-			wakeAgain.add(factoryId);
+			wakeAgain.set(factoryId, (wakeAgain.get(factoryId) ?? false) || force);
 			return;
 		}
 		if (budgetOf(db.read).paused) return;
@@ -1823,7 +2014,11 @@ export function createFactories(deps: {
 					entry.state === "queued" || entry.state === "held",
 			);
 			if (tasks.length === 0) return { value: undefined, events: [] };
-			const print = fingerprint(tasks);
+			const playbooks = allPlaybooks(tx);
+			const workflows = new Map(
+				allWorkflows(tx).map((workflow) => [workflow.id, workflow]),
+			);
+			const print = fingerprint(tasks, playbooks);
 			const lastFinished = tx
 				.select({ fingerprint: curatorPasses.fingerprint })
 				.from(curatorPasses)
@@ -1836,7 +2031,7 @@ export function createFactories(deps: {
 				.orderBy(desc(rowid))
 				.limit(1)
 				.get();
-			if (lastFinished?.fingerprint === print) {
+			if (!force && lastFinished?.fingerprint === print) {
 				return { value: undefined, events: [] };
 			}
 			const pass = {
@@ -1853,7 +2048,13 @@ export function createFactories(deps: {
 				})
 				.run();
 			return {
-				value: { pass, tasks, board: built.board.name },
+				value: {
+					pass,
+					tasks,
+					board: built.board.name,
+					playbooks,
+					workflows,
+				},
 				events: [{ type: "factory.changed", factoryId }],
 			};
 		});
@@ -1861,7 +2062,11 @@ export function createFactories(deps: {
 		const controller = new AbortController();
 		const done = curate(claimed, controller.signal).finally(() => {
 			passing.delete(factoryId);
-			if (wakeAgain.delete(factoryId)) wake(factoryId);
+			const nextForce = wakeAgain.get(factoryId);
+			if (nextForce !== undefined) {
+				wakeAgain.delete(factoryId);
+				wake(factoryId, nextForce);
+			}
 		});
 		passing.set(factoryId, { controller, done });
 	}
@@ -1871,15 +2076,19 @@ export function createFactories(deps: {
 			pass,
 			tasks,
 			board,
+			playbooks,
+			workflows,
 		}: {
 			pass: { id: CuratorPassId; factoryId: FactoryId; agentId: AgentId };
 			tasks: CuratedTask[];
 			board: string;
+			playbooks: Playbook[];
+			workflows: Map<WorkflowId, Workflow>;
 		},
 		stop: AbortSignal,
 	): Promise<void> {
 		const decisions = noDecisions();
-		const tools = curatorTools(tasks, decisions);
+		const tools = curatorTools(tasks, playbooks, decisions);
 		const timeout = AbortSignal.timeout(curatorPassMs);
 		const signal = AbortSignal.any([stop, timeout]);
 		const dir = join(deps.workspaceDir, "curators", pass.id);
@@ -1898,7 +2107,7 @@ export function createFactories(deps: {
 						commands: { read: [], write: [] },
 					},
 					systemPrompt: curatorSystemPrompt(agent),
-					brief: curatorBrief(board, tasks),
+					brief: curatorBrief(board, tasks, playbooks, workflows),
 					tools,
 					permissions: curatorGate(tools),
 				},
@@ -2015,6 +2224,69 @@ export function createFactories(deps: {
 				agent,
 				at,
 			);
+		}
+		if (decisions.playbooks.size > 0) {
+			const playbooksById = new Map(
+				allPlaybooks(tx).map((playbook) => [playbook.id, playbook]),
+			);
+			const storedPlaybooks = taskPlaybooksOf(tx, id);
+			for (const [taskId, { playbookId, reason }] of decisions.playbooks) {
+				const entry = entries.get(taskId);
+				if (entry === undefined) continue;
+				const pb = playbooksById.get(playbookId);
+				if (pb === undefined) continue;
+				const stored = storedPlaybooks.get(taskId);
+				if (stored?.byOwner === true) continue;
+				if (
+					entry.playbook.source === "curator" &&
+					entry.playbook.id === pb.id &&
+					entry.playbook.reason === reason
+				) {
+					continue;
+				}
+				tx.insert(factoryTaskPlaybooks)
+					.values({
+						factoryId: id,
+						taskId,
+						playbookId: pb.id,
+						byOwner: false,
+						reason,
+						at,
+					})
+					.onConflictDoUpdate({
+						target: [
+							factoryTaskPlaybooks.factoryId,
+							factoryTaskPlaybooks.taskId,
+						],
+						set: {
+							playbookId: pb.id,
+							byOwner: false,
+							reason,
+							at,
+						},
+					})
+					.run();
+				record(
+					tx,
+					id,
+					taskId,
+					{
+						kind: "playbook_picked",
+						playbook: { id: pb.id, name: pb.name },
+						...(entry.playbook.id === pb.id
+							? {}
+							: {
+									from: {
+										id: entry.playbook.id,
+										name: entry.playbook.name,
+									},
+								}),
+						reason,
+					},
+					agent,
+					at,
+				);
+			}
 		}
 		if (decisions.order === undefined) return;
 		const queue = built.detail.tasks.filter(

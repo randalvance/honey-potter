@@ -3,11 +3,13 @@ import type {
 	FactoryId,
 	FactoryTask,
 	FactoryTaskState,
+	PlaybookId,
 	TaskId,
 	Workflow,
 } from "@honeypot/server/api";
 import {
 	AgentAvatar,
+	Badge,
 	BranchRef,
 	Button,
 	Conversation,
@@ -18,6 +20,8 @@ import {
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuTrigger,
+	NativeSelect,
+	NativeSelectOption,
 	PageHeader,
 	Sheet,
 	SheetContent,
@@ -70,6 +74,7 @@ import {
 	useRelease,
 	useRetry,
 	useSetFactory,
+	useSetTaskPlaybook,
 	useTakeOut,
 } from "@/factory/parts";
 import { PullRequestBadge, PullRequestStatus } from "@/factory/pull-request";
@@ -84,6 +89,7 @@ import { ApiRequestError } from "@/lib/api";
 import {
 	agentQueries,
 	factoryQueries,
+	playbookQueries,
 	projectQueries,
 	workflowQueries,
 } from "@/lib/queries";
@@ -528,6 +534,9 @@ function TaskRow({
 						<span className="font-mono text-xs text-muted-foreground">
 							{ticketRef(task)}
 						</span>
+						<Badge variant="outline" className="text-muted-foreground">
+							{run?.playbook?.name ?? entry.playbook.name}
+						</Badge>
 						<span className="ml-auto">{badge}</span>
 					</span>
 					<span className="text-sm">{task.title}</span>
@@ -729,6 +738,12 @@ function TaskPane({
 	const track = taskTrack(workflow, entry, factory.fixRounds);
 	const agent = track?.agent ?? run?.agent ?? task.agent;
 	const takeOut = useTakeOut(factory.id, onGone);
+	const playbooks = useQuery(playbookQueries.list());
+	const setTaskPlaybook = useSetTaskPlaybook(factory.id);
+	const playbookOptions = playbooks.data ?? [];
+	const hasCurrentOption = playbookOptions.some(
+		(playbook) => playbook.id === entry.playbook.id,
+	);
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
 			<header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-3">
@@ -767,6 +782,64 @@ function TaskPane({
 						</a>
 						{run && <BranchRef name={run.branch} className="text-xs" />}
 					</div>
+					<section
+						aria-label="Playbook"
+						className="flex flex-col gap-1.5 rounded-lg border px-3 py-2.5 text-xs"
+					>
+						<div className="flex flex-wrap items-center gap-2">
+							<span className="font-medium text-foreground">Playbook</span>
+							{playbookOptions.length > 0 ? (
+								<NativeSelect
+									size="sm"
+									aria-label="Playbook"
+									value={entry.playbook.id}
+									disabled={setTaskPlaybook.isPending}
+									onChange={(event) =>
+										setTaskPlaybook.mutate({
+											entry,
+											playbookId: event.target.value as PlaybookId,
+										})
+									}
+								>
+									{!hasCurrentOption && (
+										<NativeSelectOption value={entry.playbook.id}>
+											{entry.playbook.name}
+										</NativeSelectOption>
+									)}
+									{playbookOptions.map((playbook) => (
+										<NativeSelectOption key={playbook.id} value={playbook.id}>
+											{playbook.name}
+										</NativeSelectOption>
+									))}
+								</NativeSelect>
+							) : (
+								<span>{entry.playbook.name}</span>
+							)}
+							{entry.playbook.source === "owner" && (
+								<Button
+									type="button"
+									variant="ghost"
+									size="sm"
+									className="h-7 text-xs"
+									disabled={setTaskPlaybook.isPending}
+									onClick={() =>
+										setTaskPlaybook.mutate({ entry, playbookId: null })
+									}
+								>
+									Reset playbook
+								</Button>
+							)}
+						</div>
+						<p className="text-muted-foreground">
+							{playbookSourceText(entry.playbook, factory.curator?.agent.name)}
+						</p>
+						{run?.playbook && run.playbook.id !== entry.playbook.id && (
+							<p className="text-foreground">
+								This run uses {run.playbook.name}. Changing the playbook affects
+								only the next attempt.
+							</p>
+						)}
+					</section>
 					{run && (
 						<section
 							aria-label="Brief"
@@ -1015,5 +1088,21 @@ function TaskEnd({
 				</section>
 			);
 		}
+	}
+}
+
+function playbookSourceText(
+	playbook: FactoryTask["playbook"],
+	curatorName?: string,
+): string {
+	switch (playbook.source) {
+		case "default":
+			return "Default playbook";
+		case "rule":
+			return `Label rule: ${playbook.reason ?? ""}`;
+		case "curator":
+			return `Picked by ${curatorName ?? "curator"}${playbook.reason ? `: ${playbook.reason}` : ""}`;
+		case "owner":
+			return "Owner override";
 	}
 }

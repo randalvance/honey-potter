@@ -109,6 +109,7 @@ const workflowColumns: Record<string, Record<string, unknown>> = {
 		fix_rounds: 2,
 		trust_profile: "agent",
 		default_playbook_id: bugFixPlaybook.id,
+		playbook_rules: null,
 	},
 };
 
@@ -1885,6 +1886,7 @@ test("every factory row stored before the curator existed is still there after t
 			...row,
 			trust_profile: "agent",
 			default_playbook_id: bugFixPlaybook.id,
+			playbook_rules: null,
 		})),
 	);
 	expect({
@@ -2103,6 +2105,7 @@ test("every row stored before playbooks existed is still there after the upgrade
 		(before.factories as object[]).map((row) => ({
 			...row,
 			default_playbook_id: bugFixPlaybook.id,
+			playbook_rules: null,
 		})),
 	);
 	expect(after.runs, "existing runs keep null playbook columns").toEqual(
@@ -2165,4 +2168,193 @@ test("every row stored before playbooks existed is still there after the upgrade
 		},
 	});
 	expect(finished?.run?.playbook).toBeUndefined();
+});
+
+test("every row stored before playbook selection existed is still there after 0021_playbook_selection, existing factories get the default bug rule, and owner overrides persist across restart", async () => {
+	const github = await startGitHubStub({
+		"acme/api": { defaultBranch: "main" },
+	});
+	onTestFinished(() => github.close());
+	const dbPath = tempDbPath();
+	const ids = {
+		project: randomUUID(),
+		agent: randomUUID(),
+		board: randomUUID(),
+		factory: randomUUID(),
+		bugTask: randomUUID(),
+		featureTask: randomUUID(),
+	};
+	const at = "2026-12-28T10:00:00.000Z";
+	const old = databaseAt(dbPath, "0020_playbooks");
+	const insert = (sql: string, ...values: unknown[]) =>
+		old.prepare(sql).run(...values);
+	insert("insert into projects (id, name) values (?, 'Checkout')", ids.project);
+	insert(
+		"insert into project_repos (project_id, kind, key, default_branch) values (?, 'github', 'acme/api', 'main')",
+		ids.project,
+	);
+	insert(
+		"insert into agents (id, name, profile) values (?, 'Scout', ?)",
+		ids.agent,
+		JSON.stringify({ systemPrompt: "", skills: [], mcpServers: {} }),
+	);
+	for (const wf of seedWorkflows) {
+		insert(
+			"insert into workflows (id, definition, created_at) values (?, ?, ?)",
+			wf.id,
+			JSON.stringify(wf),
+			at,
+		);
+	}
+	for (const pb of seedPlaybooks) {
+		insert(
+			"insert into playbooks (id, name, fits, workflow_id, briefs, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?)",
+			pb.id,
+			pb.name,
+			pb.fits,
+			pb.workflow,
+			JSON.stringify(pb.briefs),
+			at,
+			at,
+		);
+	}
+	insert(
+		"insert into boards (id, name, status_labels, last_synced_at, created_at) values (?, 'Launch', ?, ?, ?)",
+		ids.board,
+		JSON.stringify({
+			backlog: [],
+			ready: ["status: ready"],
+			in_progress: [],
+			in_review: [],
+			done: [],
+		}),
+		new Date().toISOString(),
+		at,
+	);
+	insert(
+		"insert into board_projects (board_id, project_id) values (?, ?)",
+		ids.board,
+		ids.project,
+	);
+	insert(
+		`insert into tasks (id, project_id, repo_key, number, issue_url, issue_state, title, body, labels, assignees, agent_id, created_at, updated_at)
+		values (?, ?, 'acme/api', 51, 'https://github.com/acme/api/issues/51', 'open', 'Bug task', '', ?, '[]', ?, ?, ?)`,
+		ids.bugTask,
+		ids.project,
+		JSON.stringify(["status: ready", "bug"]),
+		ids.agent,
+		at,
+		at,
+	);
+	insert(
+		`insert into tasks (id, project_id, repo_key, number, issue_url, issue_state, title, body, labels, assignees, agent_id, created_at, updated_at)
+		values (?, ?, 'acme/api', 52, 'https://github.com/acme/api/issues/52', 'open', 'Feature task', '', ?, '[]', ?, ?, ?)`,
+		ids.featureTask,
+		ids.project,
+		JSON.stringify(["status: ready"]),
+		ids.agent,
+		at,
+		at,
+	);
+	insert(
+		'insert into factories (id, board_id, "on", run_limit, created_at, fix_rounds, trust_profile, default_playbook_id) values (?, ?, 0, 1, ?, 2, ?, ?)',
+		ids.factory,
+		ids.board,
+		at,
+		"agent",
+		featurePlaybook.id,
+	);
+	const tables = [
+		"projects",
+		"project_repos",
+		"agents",
+		"workflows",
+		"playbooks",
+		"boards",
+		"board_projects",
+		"tasks",
+		"factories",
+	];
+	const dump = (db: BetterSqlite3.Database) =>
+		Object.fromEntries(
+			tables.map((table) => [
+				table,
+				db.prepare(`select * from ${table} order by rowid`).all(),
+			]),
+		);
+	const before = dump(old);
+	old.close();
+
+	const first = await startFresh(dbPath, {
+		github: github.config,
+		runtime: { kind: "stub" },
+	});
+	const upgraded = new BetterSqlite3(dbPath, { readonly: true });
+	onTestFinished(() => {
+		upgraded.close();
+	});
+	const after = dump(upgraded);
+	expect(after.factories).toEqual(
+		(before.factories as object[]).map((row) => ({
+			...row,
+			playbook_rules: null,
+		})),
+	);
+	expect({ ...after, factories: before.factories }).toEqual(before);
+	expect(upgraded.pragma("foreign_key_check"), "no dangling reference").toEqual(
+		[],
+	);
+
+	const api1 = hc<AppType>(first.url.href).api;
+	const read1 = await api1.factories[":factoryId"].$get({
+		param: { factoryId: ids.factory },
+	});
+	expect(read1.status).toBe(200);
+	if (read1.status !== 200) return;
+	const { factory: f1 } = await read1.json();
+	expect(f1.playbookRules).toEqual([
+		{ label: "bug", playbookId: bugFixPlaybook.id },
+	]);
+	expect(
+		f1.tasks.find((entry) => entry.task.id === ids.bugTask)?.playbook,
+	).toMatchObject({
+		id: bugFixPlaybook.id,
+		source: "rule",
+		reason: "bug",
+	});
+	expect(
+		f1.tasks.find((entry) => entry.task.id === ids.featureTask)?.playbook,
+	).toMatchObject({
+		id: featurePlaybook.id,
+		source: "default",
+	});
+
+	// Set an owner override and verify it persists across restart.
+	const setOverride = await api1.factories[":factoryId"].tasks[
+		":taskId"
+	].playbook.$put({
+		param: { factoryId: ids.factory, taskId: ids.bugTask },
+		json: { playbookId: featurePlaybook.id },
+	});
+	expect(setOverride.status).toBe(200);
+	await first.stop();
+
+	const second = await startFresh(dbPath, {
+		github: github.config,
+		runtime: { kind: "stub" },
+	});
+	const api2 = hc<AppType>(second.url.href).api;
+	const read2 = await api2.factories[":factoryId"].$get({
+		param: { factoryId: ids.factory },
+	});
+	expect(read2.status).toBe(200);
+	if (read2.status !== 200) return;
+	const { factory: f2 } = await read2.json();
+	expect(
+		f2.tasks.find((entry) => entry.task.id === ids.bugTask)?.playbook,
+	).toMatchObject({
+		id: featurePlaybook.id,
+		name: "Feature",
+		source: "owner",
+	});
 });

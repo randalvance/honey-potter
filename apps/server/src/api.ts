@@ -63,8 +63,10 @@ export type {
 	InboxFactoryTask,
 	LedgerEntry,
 	LedgerTask,
+	PlaybookRule,
 	PlaybookSource,
 	TaskPlaybook,
+	TaskPlaybookOverride,
 } from "./modules/factories/model.ts";
 export type {
 	AgentNote,
