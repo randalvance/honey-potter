@@ -44,6 +44,7 @@ export const projectKeys = {
 
 export const agentKeys = {
 	companion: ["companion"] as const,
+	companionActions: ["companion", "actions"] as const,
 	skills: ["skills"] as const,
 	agents: {
 		list: ["agents", "list"] as const,
@@ -205,6 +206,21 @@ export const agentQueries = {
 			queryKey: agentKeys.companion,
 			queryFn: async () =>
 				(await unwrap(client.api.companion.$get())).companion,
+		}),
+	companionActions: (chatId?: ChatId) =>
+		queryOptions({
+			queryKey:
+				chatId === undefined
+					? agentKeys.companionActions
+					: ([...agentKeys.companionActions, chatId] as const),
+			queryFn: async () =>
+				(
+					await unwrap(
+						client.api.companion.actions.$get({
+							query: chatId === undefined ? {} : { chatId },
+						}),
+					)
+				).actions,
 		}),
 	skills: () =>
 		queryOptions({
@@ -567,6 +583,7 @@ export const staleAfter: {
 		permissionKeys.decisions,
 	],
 	"question.changed": () => [questionKeys.all],
+	"companion.action": () => [agentKeys.companionActions],
 };
 
 function staleFor(event: StoredEvent): QueryKey[] {

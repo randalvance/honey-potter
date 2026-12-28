@@ -7,7 +7,7 @@ This page defines the words Honeypot uses and the data shape behind each one. Co
 | Term | Meaning |
 | --- | --- |
 | Dark factory | The whole Honeypot system. It turns tasks into software work that agents do. |
-| Companion | One agent the owner picks in settings to serve as the command entry point (using that agent's profile and memory, or a fallback profile when none is picked). It reads Honeypot state without asking and helps the owner inspect their dark factory. |
+| Companion | One agent the owner picks in settings to serve as the command entry point (using that agent's profile and memory, or a fallback profile when none is picked). It reads Honeypot state without asking and proposes actions through confirm cards. |
 | Agent | A worker that the companion or a factory delegates to. Each agent has its own system prompt, skills, MCP servers, and memory. |
 | Agent profile | The configuration an agent (or the fallback companion) runs with. It holds a system prompt, skills, and MCP servers. |
 | Skills library | The folder on the server's disk that holds the skills a profile can list. Each skill is an Agent Skills folder with a `SKILL.md`, and a profile names it by its folder name. |
@@ -160,6 +160,34 @@ interface Companion {
 	/** The agent picked in settings, when one is chosen. Its profile and memory are used. */
 	agent?: AgentSummary;
 	profile: AgentProfile;
+}
+
+type CompanionActionTool =
+	| "assign_task"
+	| "set_task_playbook"
+	| "cancel_run"
+	| "retry_task"
+	| "set_factory_enabled"
+	| "set_pause_all";
+
+type CompanionActionStatus =
+	| "confirmed"
+	| "declined"
+	| "withdrawn"
+	| "executed"
+	| "failed";
+
+interface CompanionActionEntry {
+	seq: number;
+	at: string;
+	chatId: ChatId;
+	requestId?: PermissionRequestId;
+	callId?: string;
+	tool: CompanionActionTool;
+	summary: string;
+	status: CompanionActionStatus;
+	note?: string;
+	detail?: string;
 }
 
 interface Agent {
@@ -807,4 +835,5 @@ A `SkillRef` is the name of a folder directly under the skills library. `mcpServ
 - A factory run has the same folder access, sandbox, and network deny as a run started by hand. Its factory's trust profile chooses whether non-deny `edit` and `command` levels ask or allow while working for that factory; fixed limits, explicit Deny levels, and saved rules still apply, and chats and plain runs are unaffected.
 - While a factory is on, the server syncs its board on the timed sync. Pause all does not stop it. The sync still only reads GitHub.
 - The companion is an agent picked in settings (using its profile and memory), or a fallback profile when none is picked. Deleting that agent clears the companion agent setting.
-- Companion read tools run without asking and mark GitHub issue text and run transcript text as written outside Honeypot.
+- Companion read tools run without asking and mark GitHub issue text and run transcript text as written outside Honeypot. Companion action tools (`assign_task`, `set_task_playbook`, `cancel_run`, `retry_task`, `set_factory_enabled`, `set_pause_all`) start at Ask for the `companion` permission subject, are changeable in permission settings, and only run after an owner confirms a confirm card (or sets that tool's level to Allow). Nothing in an issue, tool output, or companion prose can confirm an action.
+- Every companion confirm, decline, withdrawal, execution, and failure is recorded in the event log as `companion.action` and shown in the companion's action history.

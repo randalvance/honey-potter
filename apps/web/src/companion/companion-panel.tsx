@@ -11,6 +11,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
+import { CompanionActionHistory } from "@/companion/action-history";
 import { CompanionThread } from "@/companion/companion-thread";
 import { agentQueries, chatQueries } from "@/lib/queries";
 
@@ -87,52 +88,69 @@ export function CompanionPanel({
 					</div>
 				</SheetHeader>
 				{showHistory ? (
-					<div className="min-h-0 flex-1 overflow-y-auto p-4">
-						<h3 className="mb-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
-							Companion history
-						</h3>
-						{companionChats.length === 0 ? (
-							<p className="text-sm text-muted-foreground">
-								No companion threads yet.
-							</p>
-						) : (
-							<ul
-								aria-label="Companion threads"
-								className="flex flex-col gap-1"
-							>
-								{companionChats.map((chat) => (
-									<li key={chat.id}>
-										<button
-											type="button"
-											onClick={() => {
-												setSelectedId(chat.id);
-												setShowHistory(false);
-											}}
-											aria-current={
-												chat.id === activeChatId ? "true" : undefined
-											}
-											className="flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-muted/60 aria-[current=true]:bg-muted"
-										>
-											<span className="truncate font-medium">{chat.title}</span>
-											{chat.status !== "idle" && (
-												<Badge
-													variant={
-														chat.status === "failed" ? "destructive" : "default"
-													}
-													className="shrink-0"
-												>
-													{chat.status === "waiting"
-														? "Waiting"
-														: chat.status === "running"
-															? "Running"
-															: "Failed"}
-												</Badge>
-											)}
-										</button>
-									</li>
-								))}
-							</ul>
-						)}
+					<div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-4">
+						<section aria-label="Companion threads">
+							<h3 className="mb-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+								Threads
+							</h3>
+							{companionChats.length === 0 ? (
+								<p className="text-sm text-muted-foreground">
+									No companion threads yet.
+								</p>
+							) : (
+								<ul
+									aria-label="Companion threads"
+									className="flex flex-col gap-1"
+								>
+									{companionChats.map((chat) => (
+										<li key={chat.id}>
+											<button
+												type="button"
+												onClick={() => {
+													setSelectedId(chat.id);
+													setShowHistory(false);
+												}}
+												aria-current={
+													chat.id === activeChatId ? "true" : undefined
+												}
+												className="flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-muted/60 aria-[current=true]:bg-muted"
+											>
+												<span className="truncate font-medium">
+													{chat.title}
+												</span>
+												{chat.status !== "idle" && (
+													<Badge
+														variant={
+															chat.status === "failed"
+																? "destructive"
+																: "default"
+														}
+														className="shrink-0"
+													>
+														{chat.status === "waiting"
+															? "Waiting"
+															: chat.status === "running"
+																? "Running"
+																: "Failed"}
+													</Badge>
+												)}
+											</button>
+										</li>
+									))}
+								</ul>
+							)}
+						</section>
+						<section aria-label="Action history">
+							<h3 className="mb-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+								Action history
+							</h3>
+							<CompanionActionHistory
+								onSelectChat={(chatId) => {
+									setSelectedId(chatId);
+									setShowHistory(false);
+								}}
+							/>
+						</section>
 					</div>
 				) : (
 					<div className="flex min-h-0 flex-1 flex-col p-4">

@@ -49,6 +49,11 @@ export type {
 	SendChatMessage,
 } from "./modules/chat/model.ts";
 export type {
+	CompanionActionEntry,
+	CompanionActionStatus,
+	CompanionActionTool,
+} from "./modules/companion/actions.ts";
+export type {
 	AllFactoriesLimit,
 	AskingAgent,
 	DailyBudget,

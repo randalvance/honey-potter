@@ -65,7 +65,7 @@ export function createApp(
 		.route("/events", eventsRoute(db))
 		.route("/projects", projectsRoute(projects))
 		.route("/repo-sources", repoSourcesRoute(projects))
-		.route("/companion", companionRoute(agents))
+		.route("/companion", companionRoute(agents, db))
 		.route("/agents", agentsRoute(agents, permissions, runs))
 		.route("/skills", skillsRoute(library))
 		.route("/runs", runsRoute(runs))

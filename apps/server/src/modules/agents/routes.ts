@@ -1,6 +1,9 @@
 import { Hono } from "hono";
 import { z } from "zod";
+import type { Database } from "../../db.ts";
 import { jsonBodyLimit, validate } from "../../http.ts";
+import { ChatId } from "../chat/model.ts";
+import { listCompanionActions } from "../companion/history.ts";
 import type { PermissionsStore } from "../permissions/store.ts";
 import type { Runs } from "../runs/store.ts";
 import {
@@ -16,12 +19,29 @@ import type { Agents } from "./store.ts";
 const AgentParam = z.object({ agentId: AgentId });
 const NoteParam = z.object({ agentId: AgentId, noteId: MemoryNoteId });
 
-export function companionRoute(agents: Agents) {
+const ActionsQuery = z.object({
+	chatId: ChatId.optional(),
+	limit: z.coerce.number().int().min(1).max(200).optional(),
+});
+
+export function companionRoute(agents: Agents, db: Database) {
 	return new Hono()
 		.get("/", (c) => c.json({ companion: agents.companion() }, 200))
 		.put("/", jsonBodyLimit, validate("json", CompanionInput), async (c) => {
 			return c.json(
 				{ companion: await agents.saveCompanion(c.req.valid("json")) },
+				200,
+			);
+		})
+		.get("/actions", validate("query", ActionsQuery), (c) => {
+			const query = c.req.valid("query");
+			return c.json(
+				{
+					actions: listCompanionActions(db, {
+						...(query.chatId === undefined ? {} : { chatId: query.chatId }),
+						...(query.limit === undefined ? {} : { limit: query.limit }),
+					}),
+				},
 				200,
 			);
 		});

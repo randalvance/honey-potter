@@ -2,6 +2,10 @@ import { z } from "zod";
 import { AgentId } from "./modules/agents/model.ts";
 import { BoardId, TaskId } from "./modules/boards/model.ts";
 import { ChatId, ChatMessageId } from "./modules/chat/model.ts";
+import {
+	CompanionActionStatus,
+	CompanionActionTool,
+} from "./modules/companion/actions.ts";
 import { FactoryId } from "./modules/factories/model.ts";
 import {
 	PermissionRequestId,
@@ -103,6 +107,18 @@ export const ServerEvent = z.discriminatedUnion("type", [
 		questionId: QuestionId,
 		chatId: ChatId.optional(),
 		runId: RunId.optional(),
+	}),
+	/** A companion action was confirmed, declined, withdrawn, executed, or failed. */
+	z.object({
+		type: z.literal("companion.action"),
+		chatId: ChatId,
+		requestId: PermissionRequestId.optional(),
+		callId: z.string().optional(),
+		tool: CompanionActionTool,
+		summary: z.string(),
+		status: CompanionActionStatus,
+		note: z.string().optional(),
+		detail: z.string().optional(),
 	}),
 ]);
 export type ServerEvent = z.infer<typeof ServerEvent>;

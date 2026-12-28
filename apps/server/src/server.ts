@@ -147,7 +147,7 @@ export async function start(config: Config): Promise<RunningServer> {
 	});
 	chats.attachCompanionTools((context) =>
 		companionTools(
-			{ projects, boards, factories, runs, playbooks, workflows, agents },
+			{ db, projects, boards, factories, runs, playbooks, workflows, agents },
 			context,
 		),
 	);

@@ -5,6 +5,11 @@ import type { ServerEvent } from "../../events.ts";
 import { ApiError, notFound } from "../../http.ts";
 import type { Agents } from "../agents/store.ts";
 import type { ChatId } from "../chat/model.ts";
+import {
+	companionActionTools,
+	describeCompanionAction,
+	isCompanionActionTool,
+} from "../companion/actions.ts";
 import type { ProjectId } from "../projects/model.ts";
 import { askToolCall, type QuestionsStore } from "../questions/store.ts";
 import { checkFileTool } from "../runs/access.ts";
@@ -41,6 +46,7 @@ import {
 	type RequestState,
 	ruleChoices,
 	startingLevel,
+	startingToolLevel,
 	subagentMessage,
 	type TrustProfile,
 } from "./model.ts";
@@ -181,17 +187,33 @@ export function createPermissions(deps: {
 				(name): ActionKind => `mcp:${name}`,
 			),
 		]);
-		const levels: LevelRow[] = [...kinds].map((kind) => ({
-			kind,
-			level: levelOf(table, kind),
-			start: startingLevel(kind),
-			fixed: fixedLevels[kind] !== undefined,
-			tools: Object.fromEntries(
+		const levels: LevelRow[] = [...kinds].map((kind) => {
+			const storedTools = Object.fromEntries(
 				Object.entries(table)
 					.filter(([key]) => key.startsWith(`${kind}/`))
 					.map(([key, level]) => [key.slice(kind.length + 1), level]),
-			),
-		}));
+			);
+			const isCompanionHoneypot = subject === "companion" && kind === boardKind;
+			const toolStarts = isCompanionHoneypot
+				? Object.fromEntries(
+						companionActionTools.map((tool) => [tool, "ask" as const]),
+					)
+				: undefined;
+			const tools = isCompanionHoneypot
+				? {
+						...toolStarts,
+						...storedTools,
+					}
+				: storedTools;
+			return {
+				kind,
+				level: levelOf(table, kind),
+				start: startingLevel(kind),
+				fixed: fixedLevels[kind] !== undefined,
+				tools,
+				...(toolStarts === undefined ? {} : { toolStarts }),
+			};
+		});
 		return { subject, levels, rules: rulesOf(db.read, subject) };
 	};
 
@@ -206,6 +228,62 @@ export function createPermissions(deps: {
 			? { chatId: row.ownerId as ChatId }
 			: { runId: row.ownerId as RunId }),
 	});
+
+	const companionActionDecisionEvent = (
+		row: RequestRow,
+		state: Exclude<RequestState, { kind: "waiting" }>,
+	): ServerEvent[] => {
+		if (
+			row.ownerKind !== "chat" ||
+			row.action.kind !== boardKind ||
+			!isCompanionActionTool(row.action.tool)
+		) {
+			return [];
+		}
+		const tool = row.action.tool;
+		const summary = describeCompanionAction(tool, row.input);
+		if (state.kind === "allowed") {
+			return [
+				{
+					type: "companion.action",
+					chatId: row.ownerId as ChatId,
+					requestId: row.id,
+					callId: row.callId,
+					tool,
+					summary,
+					status: "confirmed",
+				},
+			];
+		}
+		if (state.kind === "denied") {
+			return [
+				{
+					type: "companion.action",
+					chatId: row.ownerId as ChatId,
+					requestId: row.id,
+					callId: row.callId,
+					tool,
+					summary,
+					status: "declined",
+					...(state.by.type === "person" && state.by.note !== undefined
+						? { note: state.by.note }
+						: {}),
+				},
+			];
+		}
+		return [
+			{
+				type: "companion.action",
+				chatId: row.ownerId as ChatId,
+				requestId: row.id,
+				callId: row.callId,
+				tool,
+				summary,
+				status: "withdrawn",
+				detail: state.reason,
+			},
+		];
+	};
 
 	const scopeOf = (row: RequestRow): ActionScope => ({
 		subject: row.subject,
@@ -298,11 +376,13 @@ export function createPermissions(deps: {
 		subject: PermissionSubject,
 		effect: "allow" | "deny",
 		except?: PermissionRequestId,
-	): RequestRow[] => {
+	): { readonly rows: RequestRow[]; readonly events: ServerEvent[] } => {
 		const table = levelTable(tx, subject);
 		const rules = rulesOf(tx, subject);
 		const at = new Date().toISOString();
-		return tx
+		const rows: RequestRow[] = [];
+		const events: ServerEvent[] = [];
+		for (const row of tx
 			.select()
 			.from(permissionRequests)
 			.where(
@@ -311,30 +391,33 @@ export function createPermissions(deps: {
 					eq(permissionRequests.stateKind, "waiting"),
 				),
 			)
-			.all()
-			.filter((row) => {
-				if (row.id === except) return false;
-				const call = readCall(row.tool, row.input, requestContext);
-				if (call.type !== "actions") return false;
-				// The stored action holds the target as it was read with the session's folders.
-				const verdict = evaluate(
-					withTarget(call, row.action),
-					scopeOf(row),
-					table,
-					rules,
+			.all()) {
+			if (row.id === except) continue;
+			const call = readCall(row.tool, row.input, requestContext);
+			if (call.type !== "actions") continue;
+			// The stored action holds the target as it was read with the session's folders.
+			const verdict = evaluate(
+				withTarget(call, row.action),
+				scopeOf(row),
+				table,
+				rules,
+			);
+			if (verdict.outcome !== effect) continue;
+			if (verdict.by.type !== "rule" && verdict.by.type !== "level") continue;
+			const by = { ...verdict.by, late: true };
+			const nextState: Exclude<RequestState, { kind: "waiting" }> =
+				effect === "allow"
+					? { kind: "allowed", by, at, run: "pending" }
+					: { kind: "denied", by, at, delivered: false };
+			if (settle(tx, row, nextState)) {
+				rows.push(row);
+				events.push(
+					requestChanged(row),
+					...companionActionDecisionEvent(row, nextState),
 				);
-				if (verdict.outcome !== effect) return false;
-				if (verdict.by.type !== "rule" && verdict.by.type !== "level")
-					return false;
-				const by = { ...verdict.by, late: true };
-				return settle(
-					tx,
-					row,
-					effect === "allow"
-						? { kind: "allowed", by, at, run: "pending" }
-						: { kind: "denied", by, at, delivered: false },
-				);
-			});
+			}
+		}
+		return { rows, events };
 	};
 
 	const carryOn = (rows: readonly RequestRow[]) => {
@@ -458,8 +541,24 @@ export function createPermissions(deps: {
 			}
 			if (verdict.outcome === "deny") {
 				record(tx, scope, call, read.action, "denied", verdict.by);
+				const message = denialMessage(verdict.by);
+				if (
+					scope.owner.kind === "chat" &&
+					read.action.kind === boardKind &&
+					isCompanionActionTool(read.action.tool)
+				) {
+					events.push({
+						type: "companion.action",
+						chatId: scope.owner.chatId,
+						callId: call.callId,
+						tool: read.action.tool,
+						summary: describeCompanionAction(read.action.tool, call.input),
+						status: "declined",
+						detail: message,
+					});
+				}
 				return {
-					value: { kind: "deny", message: denialMessage(verdict.by) },
+					value: { kind: "deny", message },
 					events,
 				};
 			}
@@ -492,11 +591,21 @@ export function createPermissions(deps: {
 					],
 				});
 			}
-			const isTool = change.key.includes("/");
+			const [kindPart, toolPart] = change.key.split("/") as [
+				ActionKind,
+				string | undefined,
+			];
+			const isTool = toolPart !== undefined;
 			const settled = db.commit((tx) => {
+				const toolDefault =
+					toolPart === undefined
+						? undefined
+						: startingToolLevel(kindPart, toolPart, subject);
 				const stored =
 					change.level === null ||
-					(!isTool && change.level === startingLevel(kind))
+					(isTool
+						? toolDefault !== undefined && change.level === toolDefault
+						: change.level === startingLevel(kindPart))
 						? null
 						: change.level;
 				tx.delete(permissionLevels)
@@ -513,13 +622,12 @@ export function createPermissions(deps: {
 						.run();
 				}
 				const denied =
-					change.level === "deny" ? settleWaiting(tx, subject, "deny") : [];
+					change.level === "deny"
+						? settleWaiting(tx, subject, "deny")
+						: { rows: [], events: [] };
 				return {
-					value: denied,
-					events: [
-						{ type: "permissions.changed", subject },
-						...denied.map(requestChanged),
-					],
+					value: denied.rows,
+					events: [{ type: "permissions.changed", subject }, ...denied.events],
 				};
 			});
 			carryOn(settled);
@@ -557,10 +665,10 @@ export function createPermissions(deps: {
 					.run();
 				const answered = settleWaiting(tx, subject, input.effect);
 				return {
-					value: answered,
+					value: answered.rows,
 					events: [
 						{ type: "permissions.changed", subject },
-						...answered.map(requestChanged),
+						...answered.events,
 					],
 				};
 			});
@@ -645,13 +753,37 @@ export function createPermissions(deps: {
 						type: "person",
 						...(answer.note === undefined ? {} : { note: answer.note }),
 					};
-					settle(tx, row, { kind: "denied", by, at, delivered: false });
-					return { value: [row], events: [requestChanged(row)] };
+					const deniedState = {
+						kind: "denied" as const,
+						by,
+						at,
+						delivered: false,
+					};
+					settle(tx, row, deniedState);
+					return {
+						value: [row],
+						events: [
+							requestChanged(row),
+							...companionActionDecisionEvent(row, deniedState),
+						],
+					};
 				}
 				const by: DecidedBy = { type: "person" };
+				const allowedState = {
+					kind: "allowed" as const,
+					by,
+					at,
+					run: "pending" as const,
+				};
 				if (answer.rule === undefined) {
-					settle(tx, row, { kind: "allowed", by, at, run: "pending" });
-					return { value: [row], events: [requestChanged(row)] };
+					settle(tx, row, allowedState);
+					return {
+						value: [row],
+						events: [
+							requestChanged(row),
+							...companionActionDecisionEvent(row, allowedState),
+						],
+					};
 				}
 				if (row.risky) {
 					throw new ApiError({
@@ -698,14 +830,15 @@ export function createPermissions(deps: {
 				tx.insert(permissionRules)
 					.values({ ...rule, requestId: row.id })
 					.run();
-				settle(tx, row, { kind: "allowed", by, at, run: "pending" }, ruleId);
+				settle(tx, row, allowedState, ruleId);
 				const others = settleWaiting(tx, row.subject, "allow", row.id);
 				return {
-					value: [row, ...others],
+					value: [row, ...others.rows],
 					events: [
 						{ type: "permissions.changed", subject: row.subject },
 						requestChanged(row),
-						...others.map(requestChanged),
+						...companionActionDecisionEvent(row, allowedState),
+						...others.events,
 					],
 				};
 			});
@@ -826,7 +959,9 @@ export function createPermissions(deps: {
 				for (const row of ownerRows(tx, owner)) {
 					const { state } = row;
 					if (state.kind === "waiting") {
-						settle(tx, row, { kind: "withdrawn", reason, at });
+						const withdrawn = { kind: "withdrawn" as const, reason, at };
+						settle(tx, row, withdrawn);
+						events.push(...companionActionDecisionEvent(row, withdrawn));
 					} else if (state.kind === "allowed" && state.run === "pending") {
 						setState(tx, row, { ...state, run: "unused" });
 					} else if (state.kind === "denied" && !state.delivered) {

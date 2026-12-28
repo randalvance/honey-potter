@@ -1,5 +1,7 @@
 import type {
 	ActionKind,
+	AgentAction,
+	CompanionActionTool,
 	DecidedBy,
 	Level,
 	PermissionDecision,
@@ -16,6 +18,57 @@ export const trustProfileWords: Record<TrustProfile, string> = {
 	standard: "Standard",
 	trusted: "Trusted",
 };
+
+export const companionActionWords: Record<
+	CompanionActionTool,
+	{
+		readonly label: string;
+		readonly verb: string;
+		readonly description: string;
+	}
+> = {
+	assign_task: {
+		label: "Assign a task to an agent",
+		verb: "assign a task to an agent",
+		description: "Assign or unassign a task in Honeypot.",
+	},
+	set_task_playbook: {
+		label: "Set a task's playbook",
+		verb: "set a task's playbook",
+		description: "Set or clear a task's playbook on a factory.",
+	},
+	cancel_run: {
+		label: "Cancel a run",
+		verb: "cancel a run",
+		description: "Stop a running or waiting run.",
+	},
+	retry_task: {
+		label: "Retry a blocked task",
+		verb: "retry a blocked task",
+		description: "Put a blocked task back at the front of its factory queue.",
+	},
+	set_factory_enabled: {
+		label: "Turn a factory on or off",
+		verb: "turn a factory on or off",
+		description: "Switch a factory on or off.",
+	},
+	set_pause_all: {
+		label: "Pause all",
+		verb: "pause or resume all factories",
+		description: "Toggle Pause all across every factory.",
+	},
+};
+
+export function companionActionOf(
+	action: Pick<AgentAction, "kind" | "tool">,
+): CompanionActionTool | undefined {
+	if (action.kind !== "mcp:honeypot" || action.tool === undefined) {
+		return undefined;
+	}
+	return action.tool in companionActionWords
+		? (action.tool as CompanionActionTool)
+		: undefined;
+}
 
 export const levelWords: Record<Level, string> = {
 	allow: "Allow",
