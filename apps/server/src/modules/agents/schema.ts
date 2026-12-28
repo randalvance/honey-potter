@@ -8,12 +8,15 @@ import {
 } from "drizzle-orm/sqlite-core";
 import type { AgentId, AgentProfile, MemoryNoteId } from "./model.ts";
 
-/** One row at most. Before the first save there is none, and the companion reads as `emptyProfile`. */
+/** One row at most. Before the first save there is none, and the companion reads as `emptyProfile` with no picked agent. */
 export const companion = sqliteTable(
 	"companion",
 	{
 		id: integer("id").primaryKey(),
 		profile: text("profile", { mode: "json" }).$type<AgentProfile>().notNull(),
+		agentId: text("agent_id")
+			.$type<AgentId>()
+			.references(() => agents.id, { onDelete: "set null" }),
 	},
 	() => [check("one_companion", sql`id = 1`)],
 );

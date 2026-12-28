@@ -1,8 +1,10 @@
 import type { StreamStatus } from "@honeypot/server/events";
-import { Badge, Button } from "@primepaw/ui";
+import { Badge, Button, Kbd, KbdGroup } from "@primepaw/ui";
 import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router";
-import { permissionQueries, questionQueries } from "@/lib/queries";
+import { CompanionPanel } from "@/companion/companion-panel";
+import { chatQueries, permissionQueries, questionQueries } from "@/lib/queries";
 import { useStreamStatus } from "@/lib/server-events";
 import { sections } from "@/sections";
 
@@ -14,12 +16,37 @@ const statusLabel: Record<StreamStatus, string> = {
 
 export function Shell() {
 	const status = useStreamStatus();
-	const requests = useQuery(permissionQueries.waiting()).data?.length ?? 0;
-	const questions = useQuery(questionQueries.waiting()).data?.length ?? 0;
-	const waiting = requests + questions;
+	const [panelOpen, setPanelOpen] = useState(false);
+	const requests = useQuery(permissionQueries.waiting()).data ?? [];
+	const questions = useQuery(questionQueries.waiting()).data ?? [];
+	const chats = useQuery(chatQueries.list()).data ?? [];
+	const waiting = requests.length + questions.length;
+	const companionWaiting = chats.filter(
+		(chat) => chat.agent.kind === "companion" && chat.status === "waiting",
+	).length;
+
+	useEffect(() => {
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (
+				(event.metaKey || event.ctrlKey) &&
+				!event.altKey &&
+				!event.shiftKey &&
+				event.key.toLowerCase() === "k"
+			) {
+				event.preventDefault();
+				setPanelOpen((open) => !open);
+			}
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, []);
+
 	return (
 		<div className="flex min-h-svh">
-			<aside className="flex w-56 flex-col gap-4 border-r p-3">
+			<aside
+				aria-label="Navigation"
+				className="flex w-56 flex-col gap-4 border-r p-3"
+			>
 				<div className="px-2.5 pt-1 font-heading font-semibold">Honeypot</div>
 				<nav aria-label="Sections" className="flex flex-col gap-1">
 					{sections.map(({ path, label }) => (
@@ -39,13 +66,40 @@ export function Shell() {
 										{waiting}
 									</Badge>
 								)}
+								{path === "companion" && companionWaiting > 0 && (
+									<Badge
+										className="ml-auto"
+										aria-label={`${companionWaiting} companion thread waiting for you`}
+									>
+										{companionWaiting}
+									</Badge>
+								)}
 							</NavLink>
 						</Button>
 					))}
 				</nav>
 			</aside>
 			<div className="flex min-w-0 flex-1 flex-col">
-				<header className="flex h-12 items-center justify-end border-b px-6">
+				<header className="flex h-12 items-center justify-end gap-3 border-b px-6">
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						aria-expanded={panelOpen}
+						onClick={() => setPanelOpen(true)}
+						className="gap-2"
+					>
+						<span>Companion</span>
+						{companionWaiting > 0 && (
+							<Badge variant="default" className="h-4 px-1.5 text-[10px]">
+								{companionWaiting}
+							</Badge>
+						)}
+						<KbdGroup aria-hidden>
+							<Kbd>⌘</Kbd>
+							<Kbd>K</Kbd>
+						</KbdGroup>
+					</Button>
 					<Badge
 						role="status"
 						aria-label="Event stream"
@@ -58,6 +112,7 @@ export function Shell() {
 					<Outlet />
 				</main>
 			</div>
+			<CompanionPanel open={panelOpen} onOpenChange={setPanelOpen} />
 		</div>
 	);
 }

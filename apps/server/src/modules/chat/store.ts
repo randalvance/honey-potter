@@ -6,7 +6,11 @@ import type { Database, Reader } from "../../db.ts";
 import type { ServerEvent } from "../../events.ts";
 import { agentGitEnv } from "../../git.ts";
 import { ApiError, notFound } from "../../http.ts";
-import { emptyProfile, type MemoryNote } from "../agents/model.ts";
+import {
+	type AgentId,
+	emptyProfile,
+	type MemoryNote,
+} from "../agents/model.ts";
 import type { Agents } from "../agents/store.ts";
 import type { Boards } from "../boards/store.ts";
 import { boardTools } from "../boards/tools.ts";
@@ -14,6 +18,7 @@ import type { RequestOwner } from "../permissions/model.ts";
 import type { GateScope, PermissionsStore } from "../permissions/store.ts";
 import {
 	type Project,
+	type ProjectId,
 	type RepoRef,
 	repoKey,
 	repoRef,
@@ -23,6 +28,7 @@ import type { Projects } from "../projects/store.ts";
 import type { QuestionsStore } from "../questions/store.ts";
 import { TranscriptPart } from "../runs/model.ts";
 import {
+	type AgentToolSet,
 	type ChatTurn,
 	createRuntime,
 	joinTools,
@@ -45,6 +51,12 @@ export interface ChatDetail {
 	readonly messages: ChatMessage[];
 }
 
+export interface CompanionToolContext {
+	readonly chatId: ChatId;
+	readonly projectId?: ProjectId;
+	readonly companionAgentId?: AgentId;
+}
+
 export interface Chats {
 	/** Ordered newest `updatedAt` first. */
 	list(): Chat[];
@@ -60,6 +72,10 @@ export interface Chats {
 	remove(id: ChatId): void;
 	/** Carries a waiting chat's turn on once its request has an answer. Does nothing for any other chat. Idempotent. */
 	carryOn(id: ChatId): void;
+	/** Attaches the companion's Honeypot tools provider once the dependent stores exist. */
+	attachCompanionTools(
+		build: (context: CompanionToolContext) => AgentToolSet,
+	): void;
 	/**
 	 * Settles every chat a previous process left unfinished. A chat that waits for an answer keeps waiting.
 	 * A chat whose answer the agent never got carries on and applies it once. A chat that was working fails
@@ -97,6 +113,9 @@ export function createChats(deps: {
 	>();
 	const inFlight = new Set<Promise<void>>();
 	let closing: Promise<void> | undefined;
+	let buildCompanionTools:
+		| ((context: CompanionToolContext) => AgentToolSet)
+		| undefined;
 
 	const changed = (chatId: ChatId): ServerEvent[] => [
 		{ type: "chat.changed", chatId },
@@ -118,7 +137,9 @@ export function createChats(deps: {
 		let profile = emptyProfile;
 		let memory: readonly MemoryNote[] = [];
 		if (chat.agent.kind === "companion") {
-			profile = agents.companion().profile;
+			const comp = agents.companionRuntime();
+			profile = comp.profile;
+			memory = comp.memory;
 		} else {
 			try {
 				const agent = agents.getAgent(chat.agent.agentId);
@@ -178,7 +199,10 @@ export function createChats(deps: {
 	const ownerOf = (id: ChatId): RequestOwner => ({ kind: "chat", chatId: id });
 	const scopeOf = (chat: Chat): GateScope => ({
 		subject: chat.agent.kind === "agent" ? chat.agent.agentId : "companion",
-		agentName: chat.agent.kind === "agent" ? chat.agent.name : "Companion",
+		agentName:
+			chat.agent.kind === "agent"
+				? chat.agent.name
+				: (agents.companion().agent?.name ?? "Companion"),
 		owner: ownerOf(chat.id),
 		ownerLabel: chat.title,
 		...(chat.projectId === undefined ? {} : { projectId: chat.projectId }),
@@ -197,16 +221,27 @@ export function createChats(deps: {
 		const scratch = join(chatDir, "scratch");
 		const context = buildTurnContext(chat);
 		const repoPath = chat.repo && readablePath(chat.repo);
-		const tools = joinTools(
-			chat.projectId === undefined
-				? undefined
-				: boardTools(
-						boards,
-						chat.projectId,
-						chat.agent.kind === "agent" ? chat.agent.agentId : undefined,
-					),
-			questions.tools(scope.owner),
-		);
+		const companionAgentId =
+			chat.agent.kind === "companion"
+				? agents.companion().agent?.id
+				: undefined;
+		const honeypotTools =
+			chat.agent.kind === "companion" && buildCompanionTools !== undefined
+				? buildCompanionTools({
+						chatId: chat.id,
+						...(chat.projectId === undefined
+							? {}
+							: { projectId: chat.projectId }),
+						...(companionAgentId === undefined ? {} : { companionAgentId }),
+					})
+				: chat.projectId === undefined
+					? undefined
+					: boardTools(
+							boards,
+							chat.projectId,
+							chat.agent.kind === "agent" ? chat.agent.agentId : undefined,
+						);
+		const tools = joinTools(honeypotTools, questions.tools(scope.owner));
 
 		const failTurn = (message: string, sessionId?: string) => {
 			if (signal.aborted) return;
@@ -646,6 +681,10 @@ export function createChats(deps: {
 		},
 
 		carryOn,
+
+		attachCompanionTools(build) {
+			buildCompanionTools = build;
+		},
 
 		recover() {
 			const unfinished = db.read

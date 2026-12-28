@@ -10,6 +10,8 @@ import {
 	AgentProfile,
 	type AgentSummary,
 	type Companion,
+	type CompanionInput,
+	type CompanionRuntime,
 	emptyProfile,
 	type MemoryNote,
 	MemoryNoteId,
@@ -21,8 +23,10 @@ import type { SkillsLibrary } from "./skills.ts";
 /** Every agent method that misses its agent throws `not_found`. A write that changes nothing logs no event. */
 export interface Agents {
 	companion(): Companion;
-	/** A skill missing from the library is `invalid_request` at `profile.skills.<i>`. */
-	saveCompanion(profile: AgentProfile): Promise<Companion>;
+	/** The companion's picked agent (if any), effective profile, and memory notes. */
+	companionRuntime(): CompanionRuntime;
+	/** A skill missing from the library is `invalid_request` at `profile.skills.<i>`. A missing agentId is `not_found`. */
+	saveCompanion(input: CompanionInput): Promise<Companion>;
 	/** Ordered by name. */
 	listAgents(): AgentSummary[];
 	getAgent(id: AgentId): Agent;
@@ -137,25 +141,87 @@ export function createAgents(deps: {
 		};
 	};
 
+	const readCompanionRuntime = (read: Reader): CompanionRuntime => {
+		const row = read.select().from(companionTable).get();
+		if (row?.agentId != null) {
+			const agentRow = read
+				.select()
+				.from(agents)
+				.where(eq(agents.id, row.agentId))
+				.get();
+			if (agentRow) {
+				const memory = read
+					.select({
+						id: memoryNotes.id,
+						name: memoryNotes.name,
+						body: memoryNotes.body,
+						updatedAt: memoryNotes.updatedAt,
+					})
+					.from(memoryNotes)
+					.where(eq(memoryNotes.agentId, agentRow.id))
+					.orderBy(asc(sql`lower(${memoryNotes.name})`))
+					.all();
+				return {
+					agent: { id: agentRow.id, name: agentRow.name },
+					profile: AgentProfile.parse(agentRow.profile),
+					memory,
+				};
+			}
+		}
+		return {
+			profile: row ? AgentProfile.parse(row.profile) : emptyProfile,
+			memory: [],
+		};
+	};
+
+	const readCompanion = (read: Reader): Companion => {
+		const runtime = readCompanionRuntime(read);
+		return {
+			...(runtime.agent === undefined ? {} : { agent: runtime.agent }),
+			profile: runtime.profile,
+		};
+	};
+
 	return {
 		companion() {
-			const row = db.read.select().from(companionTable).get();
-			return { profile: row ? AgentProfile.parse(row.profile) : emptyProfile };
+			return readCompanion(db.read);
 		},
 
-		async saveCompanion(profile) {
-			await requireSkills(profile);
+		companionRuntime() {
+			return readCompanionRuntime(db.read);
+		},
+
+		async saveCompanion(input) {
+			const nextProfile = "profile" in input ? input.profile : undefined;
+			const nextAgentId = "agentId" in input ? input.agentId : undefined;
+			if (nextProfile !== undefined) {
+				await requireSkills(nextProfile);
+			}
 			return db.commit((tx) => {
+				if (nextAgentId !== undefined && nextAgentId !== null) {
+					requireAgent(tx, nextAgentId);
+				}
 				const row = tx.select().from(companionTable).get();
-				const value = { profile };
-				if (sameJson(row?.profile ?? emptyProfile, profile)) {
-					return { value, events: [] };
+				const storedProfile = row?.profile ?? emptyProfile;
+				const storedAgentId = row?.agentId ?? null;
+				const profile = nextProfile ?? storedProfile;
+				const agentId = nextAgentId === undefined ? storedAgentId : nextAgentId;
+				const profileChanged = !sameJson(storedProfile, profile);
+				const agentChanged = storedAgentId !== agentId;
+				if (!profileChanged && !agentChanged) {
+					return { value: readCompanion(tx), events: [] };
 				}
 				tx.insert(companionTable)
-					.values({ id: 1, profile })
-					.onConflictDoUpdate({ target: companionTable.id, set: { profile } })
+					.values({ id: 1, profile, agentId })
+					.onConflictDoUpdate({
+						target: companionTable.id,
+						set: { profile, agentId },
+					})
 					.run();
-				return { value, events: [{ type: "companion.changed" }] };
+				return {
+					value: readCompanion(tx),
+					events: [{ type: "companion.changed" }],
+				};
 			});
 		},
 
@@ -199,9 +265,24 @@ export function createAgents(deps: {
 
 		deleteAgent(id) {
 			db.commit((tx) => {
+				const wasCompanion =
+					tx
+						.select({ agentId: companionTable.agentId })
+						.from(companionTable)
+						.get()?.agentId === id;
+				if (wasCompanion) {
+					tx.update(companionTable)
+						.set({ agentId: null })
+						.where(eq(companionTable.id, 1))
+						.run();
+				}
 				tx.delete(memoryNotes).where(eq(memoryNotes.agentId, id)).run();
 				const { changes } = tx.delete(agents).where(eq(agents.id, id)).run();
-				return { value: undefined, events: changes > 0 ? changed(id) : [] };
+				const events: ServerEvent[] = [
+					...(changes > 0 ? changed(id) : []),
+					...(wasCompanion ? [{ type: "companion.changed" as const }] : []),
+				];
+				return { value: undefined, events };
 			});
 		},
 

@@ -26,7 +26,9 @@ export function AgentsPage() {
 							The companion
 						</h2>
 						<p className="text-sm text-muted-foreground">
-							One per install. A profile only, with no memory.
+							{companion.data?.agent
+								? `Using agent ${companion.data.agent.name} (profile and memory).`
+								: "Pick an agent in settings, or configure a custom profile."}
 						</p>
 					</div>
 					<FormError error={companion.error} />

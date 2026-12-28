@@ -20,8 +20,10 @@ export function companionRoute(agents: Agents) {
 	return new Hono()
 		.get("/", (c) => c.json({ companion: agents.companion() }, 200))
 		.put("/", jsonBodyLimit, validate("json", CompanionInput), async (c) => {
-			const { profile } = c.req.valid("json");
-			return c.json({ companion: await agents.saveCompanion(profile) }, 200);
+			return c.json(
+				{ companion: await agents.saveCompanion(c.req.valid("json")) },
+				200,
+			);
 		});
 }
 

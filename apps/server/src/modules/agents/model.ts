@@ -108,7 +108,16 @@ export const AgentInput = z.strictObject({
 });
 export type AgentInput = z.infer<typeof AgentInput>;
 
-export const CompanionInput = z.strictObject({ profile: AgentProfile });
+export const CompanionInput = z
+	.strictObject({
+		profile: AgentProfile.optional(),
+		agentId: AgentId.nullable().optional(),
+	})
+	.refine(
+		(input) => input.profile !== undefined || input.agentId !== undefined,
+		"must set profile or agentId",
+	);
+export type CompanionInput = z.infer<typeof CompanionInput>;
 
 /** File-name safe, so a run can stage a note as `memory/<name>.md` without escaping. */
 export const NoteName = z
@@ -126,7 +135,15 @@ export const NoteInput = z.strictObject({
 export type NoteInput = z.infer<typeof NoteInput>;
 
 export interface Companion {
+	/** The agent the owner picked as the companion, when one is chosen. Its profile and memory are used. */
+	readonly agent?: AgentSummary;
 	readonly profile: AgentProfile;
+}
+
+export interface CompanionRuntime {
+	readonly agent?: AgentSummary;
+	readonly profile: AgentProfile;
+	readonly memory: readonly MemoryNote[];
 }
 
 export interface MemoryNote {
