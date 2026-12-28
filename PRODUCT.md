@@ -16,12 +16,12 @@ Honeypot is an agentic software factory. The developer gives the companion a tas
 
 ## Positioning
 
-Two doors, both a person's decision. A person commands through the companion, or assigns a task to an agent on a board whose factory is on. Nothing else starts work: issue text never does. Playbooks, workflows, agents, runs and handoffs are all visible, and configurable, but never operated by hand mid-run.
+Two doors, both a person's decision. A person commands through the companion and confirms its action card, or assigns a ready task to an agent on a board whose factory is on. Nothing else starts work: issue text never does. Playbooks, workflows, agents, runs and handoffs are all visible, and configurable, but never operated by hand mid-run.
 
 ## Operating Context
 
 - Projects own one or more GitHub repos, plus context entries that every agent reads.
-- A task mirrors a GitHub issue. A sync copies issues one way, from GitHub, and nothing is written back. A board works out a task's status from the issue: closed is done, and the issue's labels name the other columns.
+- A task mirrors a GitHub issue. Issue sync copies issues one way from GitHub; when the owner confirms task creation through the companion, Honeypot opens the issue on GitHub through its server write path (the agent never holds the token) and sync brings it in. A board works out a task's status from the issue: closed is done, and the issue's labels name the other columns.
 - Agents run on the Claude Agent SDK with their own system prompt, skills (Agent Skills folders), MCP servers and markdown memory.
 - Each run works in its own git worktree and branch. Two runs never share a checkout.
 - Every state change is an appended event in a local SQLite file; the UI's views are replayable from the event log, including after a server restart.

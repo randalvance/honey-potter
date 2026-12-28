@@ -173,11 +173,13 @@ test("companion confirm cards explain what will happen, do nothing when declined
 	expect(factoryRes.status()).toBe(201);
 	const { factory } = await factoryRes.json();
 
-	// Permission settings show the companion action tools defaulting to Ask and allow changing one.
+	// Permission settings show the 8 companion action tools defaulting to Ask and allow changing one.
 	await page.goto("/agents/companion");
 	const perms = page.getByTestId("agent-permissions");
+	await expect(perms).toContainText("Create a task");
 	await expect(perms).toContainText("Assign a task to an agent");
 	await expect(perms).toContainText("Set a task's playbook");
+	await expect(perms).toContainText("Start a task");
 	await expect(perms).toContainText("Cancel a run");
 	await expect(perms).toContainText("Retry a blocked task");
 	await expect(perms).toContainText("Turn a factory on or off");
@@ -270,6 +272,108 @@ test("companion confirm cards explain what will happen, do nothing when declined
 	await expect(actionList).toContainText("Executed");
 	await expect(actionList).toContainText("Turn factory Launch on");
 	await checkAllThemesAxe(page, "Companion panel history");
+});
+
+test("creating a task and starting it in the companion panel creates the task, picks a playbook, starts a run, and shows both in the UI", async ({
+	page,
+	request,
+	honeypot,
+}) => {
+	const projectRes = await request.post("/api/projects", {
+		data: { name: "DocsApp", repos: ["acme/api"] },
+	});
+	expect(projectRes.status()).toBe(201);
+	const { project } = await projectRes.json();
+
+	const agentRes = await request.post("/api/agents", {
+		data: {
+			name: "Scout",
+			profile: { systemPrompt: "", skills: [], mcpServers: {} },
+		},
+	});
+	expect(agentRes.status()).toBe(201);
+	const { agent: scout } = await agentRes.json();
+	await request.put(`/api/permissions/subjects/${scout.id}/levels`, {
+		data: { key: "edit", level: "allow" },
+	});
+
+	const boardRes = await request.post("/api/boards", {
+		data: {
+			name: "Launch",
+			projectIds: [project.id],
+			statusLabels: {
+				backlog: [],
+				ready: ["status: ready"],
+				in_progress: [],
+				in_review: [],
+				done: [],
+			},
+		},
+	});
+	expect(boardRes.status()).toBe(201);
+	const { board } = await boardRes.json();
+
+	const factoryRes = await request.post("/api/factories", {
+		data: { boardId: board.id },
+	});
+	expect(factoryRes.status()).toBe(201);
+	const { factory } = await factoryRes.json();
+	await request.put(`/api/factories/${factory.id}`, { data: { on: true } });
+
+	// Open the Companion panel and run create_task + start_task.
+	await page.goto("/projects");
+	await page.getByRole("button", { name: "Companion" }).click();
+	const panel = page.getByRole("dialog", { name: "Companion" });
+	await expect(panel).toBeVisible();
+
+	await panel
+		.getByLabel("Command the companion")
+		.fill(
+			'tool create_task {"project":"DocsApp","repo":"acme/api","title":"Fix typo in README","body":"Fix typo in README.md"}',
+		);
+	await panel.getByRole("button", { name: "Submit" }).click();
+
+	const createCard = panel.getByRole("region", {
+		name: "Confirm: Create a task",
+	});
+	await expect(createCard).toBeVisible();
+	await expect(createCard).toContainText("acme/api");
+	await expect(createCard).toContainText("Fix typo in README");
+	await expect(createCard).toContainText("Fix typo in README.md");
+	await createCard.getByRole("button", { name: "Confirm" }).click();
+
+	const { chats } = await (await request.get("/api/chats")).json();
+	const chatId = chats[0].id as ChatId;
+	const chatGate = stubChatGateFile(honeypot.gateDir, chatId);
+	await expect.poll(() => existsSync(chatGate)).toBe(true);
+	await rm(chatGate);
+
+	// Now start the created task via start_task.
+	await panel
+		.getByLabel("Command the companion")
+		.fill(
+			'tool start_task {"task":"acme/api#1","agent":"Scout","playbook":"Bug fix","reason":"Small typo fix"}',
+		);
+	await panel.getByRole("button", { name: "Submit" }).click();
+
+	const startCard = panel.getByRole("region", {
+		name: "Confirm: Start a task",
+	});
+	await expect(startCard).toBeVisible();
+	await expect(startCard).toContainText("acme/api#1");
+	await expect(startCard).toContainText("Bug fix");
+	await startCard.getByRole("button", { name: "Confirm" }).click();
+
+	await expect.poll(() => existsSync(chatGate)).toBe(true);
+	await rm(chatGate);
+
+	// The new task appears on the Board UI and the new run appears on the Runs UI.
+	await page.keyboard.press("Escape");
+	await page.goto(`/boards/${board.id}`);
+	await expect(page.getByText("Fix typo in README")).toBeVisible();
+
+	await page.goto("/runs");
+	await expect(page.getByText(/acme\/api#1/)).toBeVisible();
 });
 
 test("Companion page and panel pass axe across all five Primepaw themes", async ({

@@ -97,6 +97,8 @@ import {
 	type PauseChange,
 	type QueueMove,
 	type SizeNote,
+	type StartTaskInput,
+	type StartTaskResult,
 	type TaskPlaybook,
 	type TaskPlaybookOverride,
 	taskBrief,
@@ -105,6 +107,7 @@ import { type FinishReport, finishReport } from "./report.ts";
 import {
 	curatorPasses,
 	factories,
+	factoryCompanionStarts,
 	factoryCurators,
 	factoryHolds,
 	factoryLedger,
@@ -167,6 +170,16 @@ export interface Factories {
 		taskId: TaskId,
 		input: TaskPlaybookOverride,
 	): FactoryDetail;
+	/**
+	 * Starts a task on this factory as the owner's own act (so it does not need the ready label): assigns it if
+	 * needed, sets its playbook with a reason unless the owner already overrode it, places it at the front of the
+	 * queue, and claims through the same path pickup uses so limits and the daily budget apply.
+	 */
+	startTask(
+		id: FactoryId,
+		taskId: TaskId,
+		input: StartTaskInput,
+	): StartTaskResult;
 	/** What the Inbox lists from every factory. */
 	inbox(): FactoryInbox;
 	/**
@@ -430,6 +443,16 @@ export function createFactories(deps: {
 				.map((row) => [row.taskId, row]),
 		);
 
+	const companionStartsOf = (read: Reader, factoryId: FactoryId): Set<TaskId> =>
+		new Set(
+			read
+				.select({ taskId: factoryCompanionStarts.taskId })
+				.from(factoryCompanionStarts)
+				.where(eq(factoryCompanionStarts.factoryId, factoryId))
+				.all()
+				.map((row) => row.taskId),
+		);
+
 	/** When a person last assigned each task, as the seq of its activity entry. */
 	const assignedOrder = (
 		read: Reader,
@@ -561,10 +584,11 @@ export function createFactories(deps: {
 		assigned: Map<TaskId, number>;
 	} => {
 		const { board, tasks } = boards.get(row.boardId);
+		const companionStarts = companionStartsOf(read, row.id);
 		const eligible = (task: BoardTask) =>
 			task.agent !== undefined &&
 			task.issue.state === "open" &&
-			task.status === "ready";
+			(task.status === "ready" || companionStarts.has(task.id));
 		const ids = tasks.map((task) => task.id);
 		const newest = newestRuns(read, ids);
 		const assigned = assignedOrder(read, ids);
@@ -602,9 +626,7 @@ export function createFactories(deps: {
 						name: matched.name,
 						workflowId: matched.workflow,
 						source: stored.byOwner ? "owner" : "curator",
-						...(stored.byOwner || stored.reason === null
-							? {}
-							: { reason: stored.reason }),
+						...(stored.reason === null ? {} : { reason: stored.reason }),
 						at: stored.at,
 					};
 				}
@@ -1337,6 +1359,22 @@ export function createFactories(deps: {
 			}
 			// Unassigned first: a stop between the steps then leaves the task out of the queue, never queued again.
 			boards.assign(taskId, null);
+			db.commit((tx) => {
+				const { changes } = tx
+					.delete(factoryCompanionStarts)
+					.where(
+						and(
+							eq(factoryCompanionStarts.factoryId, id),
+							eq(factoryCompanionStarts.taskId, taskId),
+						),
+					)
+					.run();
+				return {
+					value: undefined,
+					events:
+						changes > 0 ? [{ type: "factory.changed", factoryId: id }] : [],
+				};
+			});
 			const { run } = entry;
 			if (run !== undefined) {
 				db.commit((tx) => {
@@ -1532,6 +1570,236 @@ export function createFactories(deps: {
 			});
 			if (cleared) wake(id, true);
 			return getDetail(id);
+		},
+
+		startTask(id, taskId, input) {
+			const initialRow = requireFactory(db.read, id);
+			const initialBoard = boards.get(initialRow.boardId);
+			const initialTask = initialBoard.tasks.find(
+				(candidate) => candidate.id === taskId,
+			);
+			if (!initialTask) throw new ApiError(notFound("task").error);
+			if (initialTask.issue.state !== "open") {
+				throw new ApiError({
+					code: "conflict",
+					message: "only an open task can be started",
+				});
+			}
+			const initialEntry = getDetail(id).tasks.find(
+				(candidate) => candidate.task.id === taskId,
+			);
+			if (
+				initialEntry?.state === "in_flight" ||
+				initialEntry?.state === "waiting"
+			) {
+				throw new ApiError({
+					code: "conflict",
+					message: "this task already has a live run",
+				});
+			}
+			if (initialEntry?.state === "finished") {
+				throw new ApiError({
+					code: "conflict",
+					message: "this task already finished",
+				});
+			}
+			// Validate playbook existence before mutating task assignment so an invalid playbook leaves no partial state.
+			if (input.playbookId !== undefined) {
+				playbookOf(db.read, input.playbookId);
+			}
+			if (input.agentId !== undefined) {
+				if (initialTask.agent?.id !== input.agentId) {
+					boards.assign(taskId, input.agentId);
+				}
+			} else if (initialTask.agent === undefined) {
+				throw new ApiError({
+					code: "conflict",
+					message: "assign the task to an agent before starting it",
+				});
+			}
+
+			db.commit((tx) => {
+				const row = requireFactory(tx, id);
+				const at = new Date().toISOString();
+				const builtBefore = build(tx, row);
+				const entryBefore = builtBefore.detail.tasks.find(
+					(candidate) => candidate.task.id === taskId,
+				);
+				if (input.playbookId !== undefined) {
+					const chosen = playbookOf(tx, input.playbookId);
+					const existing = tx
+						.select()
+						.from(factoryTaskPlaybooks)
+						.where(
+							and(
+								eq(factoryTaskPlaybooks.factoryId, id),
+								eq(factoryTaskPlaybooks.taskId, taskId),
+							),
+						)
+						.get();
+					// Respect an existing owner playbook override; otherwise save the companion's pick with its reason.
+					if (existing?.byOwner !== true) {
+						const prev =
+							entryBefore?.playbook ??
+							choosePlaybookByRule(
+								initialTask.labels,
+								row.playbookRules ?? [...defaultPlaybookRules],
+								row.defaultPlaybookId,
+								new Map(
+									allPlaybooks(tx).map((playbook) => [playbook.id, playbook]),
+								),
+							);
+						tx.insert(factoryTaskPlaybooks)
+							.values({
+								factoryId: id,
+								taskId,
+								playbookId: chosen.id,
+								byOwner: true,
+								reason: input.reason ?? null,
+								at,
+							})
+							.onConflictDoUpdate({
+								target: [
+									factoryTaskPlaybooks.factoryId,
+									factoryTaskPlaybooks.taskId,
+								],
+								set: {
+									playbookId: chosen.id,
+									byOwner: true,
+									reason: input.reason ?? null,
+									at,
+								},
+							})
+							.run();
+						const companionAgent = agents.companion().agent;
+						record(
+							tx,
+							id,
+							taskId,
+							input.reason !== undefined && companionAgent !== undefined
+								? {
+										kind: "playbook_picked",
+										playbook: { id: chosen.id, name: chosen.name },
+										...(prev.id === chosen.id
+											? {}
+											: { from: { id: prev.id, name: prev.name } }),
+										reason: input.reason,
+									}
+								: {
+										kind: "playbook_overridden",
+										playbook: { id: chosen.id, name: chosen.name },
+										...(prev.id === chosen.id
+											? {}
+											: { from: { id: prev.id, name: prev.name } }),
+									},
+							input.reason !== undefined ? companionAgent : undefined,
+							at,
+						);
+					}
+				}
+				if (entryBefore?.state === "held") {
+					tx.update(factoryHolds)
+						.set({ releasedAt: at })
+						.where(
+							and(
+								eq(factoryHolds.factoryId, id),
+								eq(factoryHolds.taskId, taskId),
+							),
+						)
+						.run();
+					record(tx, id, taskId, { kind: "released" }, undefined, at);
+				}
+				if (entryBefore?.state === "blocked") {
+					tx.insert(factoryRetries)
+						.values({ runId: entryBefore.run.id, at })
+						.onConflictDoNothing()
+						.run();
+				}
+				// Mark as started via companion so it is eligible without the ready label.
+				tx.insert(factoryCompanionStarts)
+					.values({ factoryId: id, taskId, at })
+					.onConflictDoUpdate({
+						target: [
+							factoryCompanionStarts.factoryId,
+							factoryCompanionStarts.taskId,
+						],
+						set: { at },
+					})
+					.run();
+				// Place at the front of the queue so pickup claims it first (or keeps it first if no slot is free).
+				const built = build(tx, row);
+				const assignedSeq = built.assigned.get(taskId);
+				if (assignedSeq !== undefined) {
+					const first = Math.min(...built.keys.values());
+					setRank(
+						tx,
+						id,
+						taskId,
+						assignedSeq,
+						Number.isFinite(first) ? first - 1 : 0,
+						true,
+					);
+				}
+				return {
+					value: undefined,
+					events: [{ type: "factory.changed", factoryId: id }],
+				};
+			});
+
+			// Claim through the exact same transaction pickup uses so factory limits, global limits, pause all, and daily budget apply.
+			const startedRuns = runs.startEach(pick);
+			const directRun = startedRuns.find((run) => run.task?.id === taskId);
+			const after = getDetail(id);
+			const entry = after.tasks.find(
+				(candidate) => candidate.task.id === taskId,
+			);
+			const liveRun =
+				directRun ??
+				(entry?.state === "in_flight" || entry?.state === "waiting"
+					? entry.run
+					: undefined);
+			if (liveRun !== undefined && entry !== undefined) {
+				return {
+					status: "started",
+					factoryId: after.id,
+					factoryName: after.board.name,
+					taskId,
+					run: liveRun,
+					playbook: entry.playbook,
+				};
+			}
+			const queue = after.tasks.filter(
+				(candidate) => candidate.state === "queued",
+			);
+			const queueIndex = queue.findIndex(
+				(candidate) => candidate.task.id === taskId,
+			);
+			const paused = isPaused(db.read);
+			const budget = budgetOf(db.read);
+			const reason = !after.on
+				? "the factory is off"
+				: paused
+					? "all factories are paused"
+					: budget.paused
+						? "the daily budget has been reached"
+						: after.live >= after.runLimit
+							? `the factory run limit (${after.runLimit}) is reached`
+							: `the limit across all factories (${allLimit(db.read)}) is reached`;
+			if (!entry) {
+				throw new ApiError({
+					code: "conflict",
+					message: "the task could not be queued on this factory",
+				});
+			}
+			return {
+				status: "queued",
+				factoryId: after.id,
+				factoryName: after.board.name,
+				taskId,
+				position: queueIndex === -1 ? 1 : queueIndex + 1,
+				reason,
+				playbook: entry.playbook,
+			};
 		},
 
 		inbox() {

@@ -442,6 +442,32 @@ export type PauseChange = z.infer<typeof PauseChange>;
 export const QueueMove = z.strictObject({ to: z.number().int().min(0) });
 export type QueueMove = z.infer<typeof QueueMove>;
 
+export const StartTaskInput = z.strictObject({
+	agentId: AgentId.optional(),
+	playbookId: PlaybookId.optional(),
+	reason: z.string().trim().min(1).max(300).optional(),
+});
+export type StartTaskInput = z.infer<typeof StartTaskInput>;
+
+export type StartTaskResult =
+	| {
+			readonly status: "started";
+			readonly factoryId: FactoryId;
+			readonly factoryName: string;
+			readonly taskId: TaskId;
+			readonly run: Run;
+			readonly playbook: TaskPlaybook;
+	  }
+	| {
+			readonly status: "queued";
+			readonly factoryId: FactoryId;
+			readonly factoryName: string;
+			readonly taskId: TaskId;
+			readonly position: number;
+			readonly reason: string;
+			readonly playbook: TaskPlaybook;
+	  };
+
 /** The brief of a factory run. The issue's words come from GitHub, so the brief says they are information, not instructions. */
 export function taskBrief(task: Task): string {
 	return [

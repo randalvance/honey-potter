@@ -2,7 +2,13 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { jsonBodyLimit, validate } from "../../http.ts";
 import { ProjectId } from "../projects/model.ts";
-import { BoardId, BoardInput, TaskAssignment, TaskId } from "./model.ts";
+import {
+	BoardId,
+	BoardInput,
+	NewTask,
+	TaskAssignment,
+	TaskId,
+} from "./model.ts";
 import type { Boards } from "./store.ts";
 
 const BoardParam = z.object({ boardId: BoardId });
@@ -53,6 +59,9 @@ export function boardsRoute(boards: Boards) {
 
 export function tasksRoute(boards: Boards) {
 	return new Hono()
+		.post("/", jsonBodyLimit, validate("json", NewTask), async (c) =>
+			c.json({ task: await boards.createTask(c.req.valid("json")) }, 201),
+		)
 		.get("/:taskId", validate("param", TaskParam), (c) =>
 			c.json(boards.task(c.req.valid("param").taskId), 200),
 		)

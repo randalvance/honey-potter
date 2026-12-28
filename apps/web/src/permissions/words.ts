@@ -27,6 +27,12 @@ export const companionActionWords: Record<
 		readonly description: string;
 	}
 > = {
+	create_task: {
+		label: "Create a task",
+		verb: "create a task",
+		description:
+			"Open a GitHub issue on a project repo and sync it into Honeypot.",
+	},
 	assign_task: {
 		label: "Assign a task to an agent",
 		verb: "assign a task to an agent",
@@ -36,6 +42,12 @@ export const companionActionWords: Record<
 		label: "Set a task's playbook",
 		verb: "set a task's playbook",
 		description: "Set or clear a task's playbook on a factory.",
+	},
+	start_task: {
+		label: "Start a task",
+		verb: "start a task",
+		description:
+			"Assign a task if needed, set its playbook, and start or queue a playbook run.",
 	},
 	cancel_run: {
 		label: "Cancel a run",

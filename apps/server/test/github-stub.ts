@@ -272,6 +272,35 @@ export async function startGitHubStub(
 				}
 				return json(200, issueJson(issue));
 			}
+			if (req.method === "POST") {
+				const input = JSON.parse(sent) as {
+					title?: string;
+					body?: string;
+					labels?: string[];
+				};
+				if (typeof input.title !== "string" || input.title.trim() === "") {
+					return json(422, {
+						message: "Validation Failed",
+						errors: [{ message: "title is required" }],
+					});
+				}
+				const created: StubIssue = {
+					number:
+						Math.max(
+							0,
+							...entry.issues.map((i) => i.number),
+							...entry.pulls.map((p) => p.number),
+						) + 1,
+					title: input.title,
+					body: input.body ?? "",
+					labels: input.labels ?? [],
+					assignees: [],
+					state: "open",
+					updatedAt: new Date().toISOString(),
+				};
+				entry.issues.push(created);
+				return json(201, issueJson(created));
+			}
 			const open = entry.issues.filter(
 				(i) => (i.state ?? "open") === "open" && i.gone === undefined,
 			);

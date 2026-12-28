@@ -7,7 +7,7 @@ This page defines the words Honeypot uses and the data shape behind each one. Co
 | Term | Meaning |
 | --- | --- |
 | Dark factory | The whole Honeypot system. It turns tasks into software work that agents do. |
-| Companion | One agent the owner picks in settings to serve as the command entry point (using that agent's profile and memory, or a fallback profile when none is picked). It reads Honeypot state without asking and proposes actions through confirm cards. |
+| Companion | One agent the owner picks in settings to serve as the command entry point (using that agent's profile and memory, or a fallback profile when none is picked). It reads Honeypot state without asking, proposes actions through confirm cards, picks a playbook with a reason, and starts tasks through the factory claim path. |
 | Agent | A worker that the companion or a factory delegates to. Each agent has its own system prompt, skills, MCP servers, and memory. |
 | Agent profile | The configuration an agent (or the fallback companion) runs with. It holds a system prompt, skills, and MCP servers. |
 | Skills library | The folder on the server's disk that holds the skills a profile can list. Each skill is an Agent Skills folder with a `SKILL.md`, and a profile names it by its folder name. |
@@ -54,7 +54,7 @@ This page defines the words Honeypot uses and the data shape behind each one. Co
 | Factory | One board's automation, with an on/off switch and a trust profile. While it is on, pickup starts a run for each eligible task of the board, up to its run limit. A board has at most one factory. |
 | Floor | A factory's live spatial view of its workflow steps, active seats, waiting tasks, queue (`Belt in` and `Up next`), holds, parked blocked tasks, and finished belt (`Belt out`), worked out from `FactoryDetail` and updated as server events arrive. |
 | Trust profile | A factory's setting that chooses whether agents ask before edits and commands while working for that factory: `agent` (agent's own levels, the default), `careful` (edits and commands ask), `standard` (edits in the run's worktree allowed, commands ask), or `trusted` (edits and commands allowed). It only changes what is asked about: folder limits, the sandbox, network deny, fixed refusals, explicit Deny levels, and saved rules still apply, and chats and plain runs are unaffected. |
-| Eligible task | A task that a person assigned to an agent, whose issue is open, and that sits in the board's `ready` column. Only a person's assignment makes a task eligible. |
+| Eligible task | A task that a person assigned to an agent, whose issue is open, and that sits in the board's `ready` column (or that the owner started through the companion on that factory). Only a person's act makes a task eligible. |
 | Pickup | The part of the server that starts factory runs. It reads the factories, the tasks, and the runs from the database and starts a run for each queued task that has a free slot. |
 | Queue | A factory's eligible tasks that have no factory run yet, or that a person retried, less the held ones. Pickup takes them in queue order. |
 | Queue order | The order pickup takes a queue in: by when each task was assigned, except where a person moved a task, Retry put it first, or the curator ordered it. Only those tasks have a stored place. |
@@ -163,8 +163,10 @@ interface Companion {
 }
 
 type CompanionActionTool =
+	| "create_task"
 	| "assign_task"
 	| "set_task_playbook"
+	| "start_task"
 	| "cancel_run"
 	| "retry_task"
 	| "set_factory_enabled"
@@ -190,6 +192,38 @@ interface CompanionActionEntry {
 	detail?: string;
 }
 
+interface NewTask {
+	projectId: ProjectId;
+	repo: RepoKey;
+	title: string;
+	body: string;
+	labels: string[];
+}
+
+interface StartTaskInput {
+	agentId?: AgentId;
+	playbookId?: PlaybookId;
+	reason?: string;
+}
+
+type StartTaskResult =
+	| {
+			status: "started";
+			factoryId: FactoryId;
+			factoryName: string;
+			taskId: TaskId;
+			run: Run;
+			playbook: TaskPlaybook;
+	  }
+	| {
+			status: "queued";
+			factoryId: FactoryId;
+			factoryName: string;
+			taskId: TaskId;
+			position: number;
+			reason: string;
+			playbook: TaskPlaybook;
+	  };
 interface Agent {
 	id: AgentId;
 	name: string;
@@ -835,5 +869,7 @@ A `SkillRef` is the name of a folder directly under the skills library. `mcpServ
 - A factory run has the same folder access, sandbox, and network deny as a run started by hand. Its factory's trust profile chooses whether non-deny `edit` and `command` levels ask or allow while working for that factory; fixed limits, explicit Deny levels, and saved rules still apply, and chats and plain runs are unaffected.
 - While a factory is on, the server syncs its board on the timed sync. Pause all does not stop it. The sync still only reads GitHub.
 - The companion is an agent picked in settings (using its profile and memory), or a fallback profile when none is picked. Deleting that agent clears the companion agent setting.
-- Companion read tools run without asking and mark GitHub issue text and run transcript text as written outside Honeypot. Companion action tools (`assign_task`, `set_task_playbook`, `cancel_run`, `retry_task`, `set_factory_enabled`, `set_pause_all`) start at Ask for the `companion` permission subject, are changeable in permission settings, and only run after an owner confirms a confirm card (or sets that tool's level to Allow). Nothing in an issue, tool output, or companion prose can confirm an action.
+- Companion read tools run without asking and mark GitHub issue text and run transcript text as written outside Honeypot. Companion action tools (`create_task`, `assign_task`, `set_task_playbook`, `start_task`, `cancel_run`, `retry_task`, `set_factory_enabled`, `set_pause_all`) start at Ask for the `companion` permission subject, are changeable in permission settings, and only run after an owner confirms a confirm card (or sets that tool's level to Allow). Nothing in an issue, tool output, or companion prose can confirm an action.
 - Every companion confirm, decline, withdrawal, execution, and failure is recorded in the event log as `companion.action` and shown in the companion's action history.
+- Creating a task through the companion (or `POST /api/tasks`) opens a GitHub issue on the project's GitHub repo through Honeypot's server write path (the agent never holds the token) and syncs it into Honeypot.
+- Starting a task through the companion (or `POST /api/factories/:factoryId/tasks/:taskId/start`) counts as the owner's own act so it does not need the `ready` label, preserves an existing owner playbook override, places the task at the front of its factory's queue, and claims a run through pickup's single-commit claim path so factory limits, global limits, pause all, and the daily budget still apply.

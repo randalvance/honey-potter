@@ -70,6 +70,21 @@ function CompanionActionView({
 	};
 	let effect = "";
 	switch (tool) {
+		case "create_task": {
+			effect =
+				"Opens a new GitHub issue on this repo through Honeypot and syncs it as a task.";
+			add("Repository", text(input.repo));
+			add("Project", text(input.project));
+			add("Title", text(input.title));
+			add("Body", text(input.body));
+			if (Array.isArray(input.labels) && input.labels.length > 0) {
+				add(
+					"Labels",
+					input.labels.filter((l) => typeof l === "string").join(", "),
+				);
+			}
+			break;
+		}
 		case "assign_task": {
 			const agent = text(input.agent);
 			effect = agent
@@ -87,6 +102,16 @@ function CompanionActionView({
 			add("Factory", text(input.factory));
 			add("Task", text(input.task));
 			add("Playbook", playbook ?? "Reset to factory rules");
+			add("Reason", text(input.reason));
+			break;
+		}
+		case "start_task": {
+			effect =
+				"Starts a playbook run through the factory claim path if a slot and daily budget are free, or places the task at the front of the factory's queue.";
+			add("Task", text(input.task));
+			add("Factory", text(input.factory));
+			add("Agent", text(input.agent));
+			add("Playbook", text(input.playbook));
 			add("Reason", text(input.reason));
 			break;
 		}
