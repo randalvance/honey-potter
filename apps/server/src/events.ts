@@ -11,7 +11,7 @@ import { PlaybookId } from "./modules/playbooks/model.ts";
 import { ProjectId } from "./modules/projects/model.ts";
 import { QuestionId } from "./modules/questions/model.ts";
 import { RunId, TranscriptPart } from "./modules/runs/model.ts";
-import { End, Outcome, StepId } from "./modules/workflows/model.ts";
+import { End, Outcome, StepId, WorkflowId } from "./modules/workflows/model.ts";
 
 /** A position in the event log. It only grows and is never reused, so a client can hold it across restarts. */
 export const Seq = z.number().int().nonnegative().brand<"Seq">();
@@ -52,6 +52,8 @@ export const ServerEvent = z.discriminatedUnion("type", [
 	}),
 	/** A playbook was created, updated, or deleted. */
 	z.object({ type: z.literal("playbook.changed"), playbookId: PlaybookId }),
+	/** A workflow was created or updated. */
+	z.object({ type: z.literal("workflow.changed"), workflowId: WorkflowId }),
 	z.object({ type: z.literal("chat.changed"), chatId: ChatId }),
 	z.object({
 		type: z.literal("chat.part"),

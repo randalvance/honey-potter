@@ -146,4 +146,5 @@ export type {
 	Transition,
 	Workflow,
 	WorkflowId,
+	WorkflowInput,
 } from "./modules/workflows/model.ts";

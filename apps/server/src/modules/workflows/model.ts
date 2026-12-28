@@ -46,8 +46,14 @@ const WorkflowShape = z.strictObject({
 	transitions: z.array(Transition).min(1).max(200),
 });
 
-/** The domain's workflow rules. Each `message` names the rule a workflow breaks. */
-export const Workflow = WorkflowShape.superRefine((workflow, ctx) => {
+function refineWorkflow(
+	workflow: {
+		readonly entry: StepId;
+		readonly steps: readonly Step[];
+		readonly transitions: readonly Transition[];
+	},
+	ctx: z.RefinementCtx,
+): void {
 	const ids = new Set<string>();
 	for (const step of workflow.steps) {
 		if (ids.has(step.id)) {
@@ -121,8 +127,16 @@ export const Workflow = WorkflowShape.superRefine((workflow, ctx) => {
 			message: "no path from the entry step ends at done",
 		});
 	}
-});
+}
+
+/** The domain's workflow rules. Each `message` names the rule a workflow breaks. */
+export const Workflow = WorkflowShape.superRefine(refineWorkflow);
 export type Workflow = z.infer<typeof Workflow>;
+
+export const WorkflowInput = WorkflowShape.omit({ id: true }).superRefine(
+	refineWorkflow,
+);
+export type WorkflowInput = z.infer<typeof WorkflowInput>;
 
 /** The outcomes an agent at the step may report, in the workflow's order. */
 export function outcomesOf(workflow: Workflow, step: StepId): Outcome[] {
