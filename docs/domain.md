@@ -58,11 +58,12 @@ This page defines the words Honeypot uses and the data shape behind each one. Co
 | Pickup | The part of the server that starts factory runs. It reads the factories, the tasks, and the runs from the database and starts a run for each queued task that has a free slot. |
 | Queue | A factory's eligible tasks that have no factory run yet, or that a person retried, less the held ones. Pickup takes them in queue order. |
 | Queue order | The order pickup takes a queue in: by when each task was assigned, except where a person moved a task, Retry put it first, or the curator ordered it. Only those tasks have a stored place. |
-| Curator | The agent a factory names to size, order, and hold its eligible tasks. It is off until a person picks its agent in the factory's Settings. It wakes on its own timer, after a board sync, and when its agent is set, and skips a wake when the eligible tasks did not change since its last finished pass. It never assigns a task, makes one eligible, starts a run, changes a setting, or touches GitHub. |
+| Curator | The agent a factory names to size, pick playbooks for, order, and hold its eligible tasks. It is off until a person picks its agent in the factory's Settings. It wakes on its own timer, after a board sync or playbook change, and when its agent is set, and skips a wake when the eligible tasks and available playbooks did not change since its last finished pass. It never assigns a task, makes one eligible, starts a run, changes a setting, or touches GitHub. |
 | Curator pass | One wake of a curator that found something to look at. Its agent works in an empty folder with only the curator's tools, under a time limit, and one pass of a factory runs at a time. A finished pass applies its decisions in one commit; a failed pass applies none. A pass is not a run, so it counts towards no run limit. |
 | Size | How big the curator judged a task, S, M, L, or XL, with a one-line reason. A factory keeps one size per task. |
 | Hold | The curator's decision to keep a queued task out of the queue, with a reason the owner reads. Pickup does not start a held task. Only the owner releases it. |
-| Owner's choice | A task the owner placed in the queue (moved or retried) or released from a hold. The curator never moves or holds it until the owner hands it back. |
+| Owner's choice | A task the owner placed in the queue (moved or retried), released from a hold, or chose a playbook for. The curator never moves or holds a placed/released task until the owner hands it back, and never changes an owner-chosen playbook until the owner resets it. |
+| Playbook rule | A factory rule mapping a GitHub label (case-insensitive) to a playbook. When neither the owner nor the curator chose a playbook for a task, the first matching rule decides, and anything else uses the factory's default playbook. A factory starts with `bug -> Bug fix`. |
 | Run limit | The most runs one factory has live at once. A run is live while it is `running` or `waiting`. |
 | Limit across all factories | The most factory runs live at once across every factory. Runs started by hand do not count. |
 | Factory state | What a factory is doing, worked out on every read: off, paused, budget reached, idle, running, or at limit. |
@@ -73,7 +74,7 @@ This page defines the words Honeypot uses and the data shape behind each one. Co
 | Blocked | A factory task whose newest factory run failed: it was interrupted, cancelled, or could not start, its agent failed, or it ran out of fix rounds. Pickup leaves it alone until a person retries it. |
 | Retry | A person's request to put one blocked task back in the queue, first in line. Its next run carries on from the blocked run's last step. |
 | Take out | A person's request that a task leave its factory until someone assigns it again. It unassigns the task. For a task with a live run it is called Stop, and it cancels the run. |
-| Ledger | What happened in one factory, newest first: switched on or off, every factory paused or resumed, daily budget kept going for today, each task started, finished, blocked, retried, or taken out, each curator decision with its reason, each failed curator pass, and each owner override: a move, a release, or a hand back. Curator decisions and owner overrides are stored as ledger rows. The rest is worked out from the runs, the retries, the take-outs, and the event log. |
+| Ledger | What happened in one factory, newest first: switched on or off, every factory paused or resumed, daily budget kept going for today, each task started, finished, blocked, retried, or taken out, each curator decision with its reason (size, order, hold, or playbook pick), each failed curator pass, and each owner override: a move, a release, a hand back, a playbook override, or a playbook reset. Curator decisions and owner overrides are stored as ledger rows. The rest is worked out from the runs, the retries, the take-outs, and the event log. |
 | Timed sync | The issue sync that the server starts by itself for each board whose factory is on, once every sync period. |
 | Sync period | How long the timed sync waits after a board's last sync, failed or not. Ten minutes. |
 | A run's task | The task a factory run works on, with the factory that started it. A run started by hand has none. |
@@ -336,6 +337,15 @@ interface Handoff {
 
 type PlaybookSource = "default" | "rule" | "curator" | "owner";
 
+interface PlaybookRule {
+	label: string;
+	playbookId: PlaybookId;
+}
+
+interface TaskPlaybookOverride {
+	playbookId: PlaybookId | null;
+}
+
 interface TaskPlaybook {
 	id: PlaybookId;
 	name: string;
@@ -353,6 +363,7 @@ interface Factory {
 	createdAt: string;
 	workflow: Workflow;
 	defaultPlaybookId: PlaybookId;
+	playbookRules: PlaybookRule[];
 	fixRounds: number;
 	trustProfile: TrustProfile;
 	stepAgents: Partial<Record<StepId, AgentSummary>>;
@@ -469,10 +480,13 @@ type LedgerEntry = { at: string } & (
 	| { kind: "sized"; task: LedgerTask; agent: AgentSummary; size: TaskSize; from?: TaskSize; reason: string }
 	| { kind: "placed"; task: LedgerTask; agent: AgentSummary; from: number; to: number; reason: string }
 	| { kind: "held"; task: LedgerTask; agent: AgentSummary; reason: string }
+	| { kind: "playbook_picked"; task: LedgerTask; agent: AgentSummary; playbook: { id: PlaybookId; name: string }; from?: { id: PlaybookId; name: string }; reason: string }
 	| { kind: "curator_failed"; agent: AgentSummary; message: string }
 	/** The owner's overrides. */
 	| { kind: "moved"; task: LedgerTask; from: number; to: number }
 	| { kind: "released" | "handed_back"; task: LedgerTask }
+	| { kind: "playbook_overridden"; task: LedgerTask; playbook: { id: PlaybookId; name: string }; from?: { id: PlaybookId; name: string } }
+	| { kind: "playbook_cleared"; task: LedgerTask }
 );
 
 interface ReportStep {
@@ -776,7 +790,8 @@ A `SkillRef` is the name of a folder directly under the skills library. `mcpServ
 - Pickup reads every factory, task, and run from the database each time. It claims a task by inserting its run in the same commit that read the queue, so a task never gets two factory runs at once, even with two servers on one database.
 - A task gets one factory run. After that run fails, only a person's retry queues the task again. A retry puts the task first in the queue, ahead of tasks a person moved, and does not get around a limit. Assigning the task again does not queue it.
 - A person can move a queued task to any place in its queue. Moving a task changes no other task's stored place.
-- The curator works only on a factory's eligible tasks that are queued or held, and only through its tools: `size_task`, `set_queue_order`, and `hold_task`. Text it writes decides nothing. It cannot release a hold, assign a task, start a run, change a setting, or reach GitHub, files, commands, or the network.
+- The curator works only on a factory's eligible tasks that are queued or held, and only through its tools: `size_task`, `pick_playbook`, `set_queue_order`, and `hold_task`. Text it writes decides nothing. It cannot release a hold, change an owner-chosen playbook, assign a task, start a run, change a setting, or reach GitHub, files, commands, or the network.
+- A task's playbook in a factory is resolved in priority order: owner override (`source: "owner"`), curator pick (`source: "curator"`), first matching label rule (`source: "rule"`), or the factory's default playbook (`source: "default"`). A live run keeps the playbook it started with; changing a task's playbook affects only its next attempt. Deleting a playbook referenced by a factory's default or playbook rules fails with a conflict error.
 - A curator pass keeps its decisions in memory and applies them in the commit that ends it, against the factory as it is then. A decision about a task that left the queue or that the owner placed or released meanwhile is dropped. A pass that fails, runs past its time limit, or is cut short by a restart applies nothing and adds a `curator_failed` ledger row.
 - The curator orders around the owner's choices: a task the owner moved, retried, or released keeps its index in the queue, and the curator neither moves nor holds it until the owner hands it back. Handing back keeps the task where it is until the next pass.
 - A factory has one curator pass running at most. A pass is claimed by inserting its row in a commit that finds none running, so a second server on the same file does not start another. A running pass older than the time limit plus one minute belongs to a stopped process: startup and the next wake fail it.

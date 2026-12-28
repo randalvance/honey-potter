@@ -4,7 +4,7 @@ import type {
 	LedgerEntry,
 	Workflow,
 } from "@honeypot/server/api";
-import { Skeleton } from "@primepaw/ui";
+import { Badge, Skeleton } from "@primepaw/ui";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
@@ -157,6 +157,12 @@ export function FactoryOverview({
 											</td>
 											<td className="py-2 pr-3">
 												<span className="flex flex-wrap items-center gap-2 text-xs">
+													<Badge
+														variant="outline"
+														className="text-muted-foreground"
+													>
+														{entry.run?.playbook?.name ?? entry.playbook.name}
+													</Badge>
 													{track && <StepTrack track={track} />}
 													<span>
 														{agent?.name ?? "No agent"}
@@ -316,6 +322,13 @@ function LedgerLine({
 					{entry.reason}
 				</>
 			);
+		case "playbook_picked":
+			return (
+				<>
+					{entry.agent.name} picked {entry.playbook.name} for {task}
+					{entry.from ? ` (was ${entry.from.name})` : ""}: {entry.reason}
+				</>
+			);
 		case "moved":
 			return (
 				<>
@@ -327,6 +340,15 @@ function LedgerLine({
 			return <>You released {task} into the queue.</>;
 		case "handed_back":
 			return <>You let the curator decide on {task} again.</>;
+		case "playbook_overridden":
+			return (
+				<>
+					You set {task} to {entry.playbook.name}
+					{entry.from ? ` (was ${entry.from.name})` : ""}.
+				</>
+			);
+		case "playbook_cleared":
+			return <>You reset the playbook for {task}.</>;
 		case "handoff": {
 			const from = stepNameAcross(workflows, factory.workflow, entry.from);
 			return (

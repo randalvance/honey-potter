@@ -6,6 +6,7 @@ import type {
 	FactoryState,
 	FactoryTask,
 	FactoryTaskState,
+	PlaybookId,
 	ProjectSummary,
 	RunFailure,
 	Usage,
@@ -208,6 +209,25 @@ export function useMove(factoryId: FactoryId) {
 				client.api.factories[":factoryId"].tasks[":taskId"].move.$post({
 					param: { factoryId, taskId: entry.task.id },
 					json: { to },
+				}),
+			),
+		onError: (error) => toast.error(error.message),
+	});
+}
+
+export function useSetTaskPlaybook(factoryId: FactoryId) {
+	return useMutation({
+		mutationFn: ({
+			entry,
+			playbookId,
+		}: {
+			entry: FactoryTask;
+			playbookId: PlaybookId | null;
+		}) =>
+			unwrap(
+				client.api.factories[":factoryId"].tasks[":taskId"].playbook.$put({
+					param: { factoryId, taskId: entry.task.id },
+					json: { playbookId },
 				}),
 			),
 		onError: (error) => toast.error(error.message),
