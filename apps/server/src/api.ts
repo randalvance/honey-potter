@@ -26,6 +26,7 @@ export type {
 	BoardSync,
 	BoardTask,
 	IssueState,
+	NewTask,
 	StatusLabels,
 	SyncFailure,
 	SyncResult,
@@ -70,6 +71,8 @@ export type {
 	LedgerTask,
 	PlaybookRule,
 	PlaybookSource,
+	StartTaskInput,
+	StartTaskResult,
 	TaskPlaybook,
 	TaskPlaybookOverride,
 } from "./modules/factories/model.ts";

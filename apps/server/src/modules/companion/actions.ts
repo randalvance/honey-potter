@@ -4,8 +4,10 @@ import type { ChatId } from "../chat/model.ts";
 import type { PermissionRequestId } from "../permissions/model.ts";
 
 export const companionActionTools = [
+	"create_task",
 	"assign_task",
 	"set_task_playbook",
+	"start_task",
 	"cancel_run",
 	"retry_task",
 	"set_factory_enabled",
@@ -57,6 +59,13 @@ export function describeCompanionAction(
 	input: Record<string, unknown>,
 ): string {
 	switch (tool) {
+		case "create_task": {
+			const repo = str(input.repo);
+			const title = str(input.title);
+			if (repo && title) return `Create task in ${repo}: ${title}`;
+			if (title) return `Create task: ${title}`;
+			return "Create a task";
+		}
 		case "assign_task": {
 			const task = str(input.task) ?? "task";
 			const agent = str(input.agent);
@@ -68,6 +77,13 @@ export function describeCompanionAction(
 			return playbook
 				? `Set playbook for ${task} to ${playbook}`
 				: `Reset playbook override for ${task}`;
+		}
+		case "start_task": {
+			const task = str(input.task) ?? "task";
+			const playbook = str(input.playbook);
+			return playbook
+				? `Start ${task} with playbook ${playbook}`
+				: `Start ${task}`;
 		}
 		case "cancel_run": {
 			const runId = str(input.run_id) ?? "run";

@@ -10,6 +10,7 @@ import {
 	NewFactory,
 	PauseChange,
 	QueueMove,
+	StartTaskInput,
 	TaskPlaybookOverride,
 } from "./model.ts";
 import type { Factories } from "./store.ts";
@@ -118,6 +119,19 @@ export function factoriesRoute(factories: Factories) {
 							c.req.valid("json"),
 						),
 					},
+					200,
+				);
+			},
+		)
+		.post(
+			"/:factoryId/tasks/:taskId/start",
+			validate("param", TaskParam),
+			jsonBodyLimit,
+			validate("json", StartTaskInput),
+			(c) => {
+				const { factoryId, taskId } = c.req.valid("param");
+				return c.json(
+					factories.startTask(factoryId, taskId, c.req.valid("json")),
 					200,
 				);
 			},

@@ -250,3 +250,20 @@ export const factoryLedger = sqliteTable("factory_ledger", {
 		.references(() => tasks.id),
 	change: text("change", { mode: "json" }).$type<LedgerChange>().notNull(),
 });
+
+/** A task the owner started through the companion. Counts as the owner's own act, so it is eligible in this factory without the ready label. */
+export const factoryCompanionStarts = sqliteTable(
+	"factory_companion_starts",
+	{
+		factoryId: text("factory_id")
+			.$type<FactoryId>()
+			.notNull()
+			.references(() => factories.id, { onDelete: "cascade" }),
+		taskId: text("task_id")
+			.$type<TaskId>()
+			.notNull()
+			.references(() => tasks.id),
+		at: text("at").notNull(),
+	},
+	(t) => [primaryKey({ columns: [t.factoryId, t.taskId] })],
+);

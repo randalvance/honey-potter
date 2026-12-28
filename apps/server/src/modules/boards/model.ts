@@ -199,6 +199,15 @@ export type BoardInput = z.infer<typeof BoardInput>;
 export const TaskAssignment = z.strictObject({ agentId: AgentId.nullable() });
 export type TaskAssignment = z.infer<typeof TaskAssignment>;
 
+export const NewTask = z.strictObject({
+	projectId: ProjectId,
+	repo: RepoKey,
+	title: z.string().trim().min(1).max(300),
+	body: z.string().max(100_000).default(""),
+	labels: z.array(LabelName).max(20).default([]),
+});
+export type NewTask = z.infer<typeof NewTask>;
+
 /** `acme/api#12`, the name agents and people use for a task. */
 export function taskRef(task: Pick<Task, "issue">): string {
 	return `${task.issue.repo.owner}/${task.issue.repo.name}#${task.issue.number}`;

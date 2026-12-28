@@ -42,6 +42,13 @@ export interface GitHubPullRequest {
 	readonly state: "open" | "closed" | "merged";
 }
 
+/** What Honeypot sends to open a GitHub issue on a repo. */
+export interface NewGitHubIssue {
+	readonly title: string;
+	readonly body?: string;
+	readonly labels?: readonly string[];
+}
+
 /** What Honeypot sends to open a pull request from a branch of the same repo. */
 export interface NewPullRequest {
 	readonly head: string;
@@ -96,6 +103,12 @@ export interface GitHub {
 		number: number,
 		signal?: AbortSignal,
 	): Promise<GitHubRead<GitHubIssue | undefined>>;
+	/** Opens an issue on the repo with Honeypot's server token. Agents never hold the token. */
+	openIssue(
+		repo: RepoName,
+		input: NewGitHubIssue,
+		signal?: AbortSignal,
+	): Promise<GitHubWrite<GitHubIssue>>;
 	/**
 	 * Pushes `commit` from the clone at `gitDir` to `branch` of the repo on the GitHub host, with the server's own
 	 * sign-in. It never forces, so a branch that holds commits `commit` lacks stays as it is and the push fails.
@@ -456,6 +469,44 @@ export function createGitHub(config: GitHubConfig): GitHub {
 				?.toLowerCase()
 				.endsWith(`/repos/${fullName.toLowerCase()}`);
 			return { ok: true, value: stayed ? toIssue(body.data) : undefined };
+		},
+
+		async openIssue(repo, input, signal) {
+			const payload = {
+				title: input.title,
+				...(input.body === undefined ? {} : { body: input.body }),
+				...(input.labels === undefined || input.labels.length === 0
+					? {}
+					: { labels: [...input.labels] }),
+			};
+			const answer = await request(
+				new URL(`repos/${repo}/issues`, root),
+				signal,
+				payload,
+			);
+			if (answer.kind === "rejected") {
+				return {
+					ok: false,
+					failure: { reason: "rejected", message: answer.message },
+				};
+			}
+			if (answer.kind === "unreadable") {
+				return {
+					ok: false,
+					failure: {
+						reason: "repo_unreadable",
+						message: `GitHub has no repo ${repo} where this token can open an issue`,
+					},
+				};
+			}
+			if (answer.kind !== "ok") {
+				return { ok: false, failure: failure(answer, repo) };
+			}
+			const body = IssueResponse.safeParse(
+				await answer.response.json().catch(() => undefined),
+			);
+			if (!body.success) return { ok: false, failure: garbled(repo) };
+			return { ok: true, value: toIssue(body.data) };
 		},
 
 		async push({ gitDir, commit, repo, branch, signal }) {

@@ -689,25 +689,15 @@ test("every PR 2 companion action tool asks, does nothing when declined, execute
 		`tool cancel_run {"run_id":"${liveRun.id}"}`,
 	);
 	expect(cancelDecline.chat.status).toBe("waiting");
-	const cancelReqRes = await api.permissions.requests.$get({
-		query: { chatId: cancelDecline.chat.id, waiting: "true" },
-	});
-	if (cancelReqRes.status !== 200) throw new Error("cancel requests");
-	const cancelReq = (await cancelReqRes.json()).requests.find(
-		(r) =>
-			r.owner.kind === "chat" &&
-			r.owner.chatId === cancelDecline.chat.id &&
-			r.action.tool === "cancel_run",
-	);
-	expect(cancelReq?.risky).toBe(true);
-	expect(cancelReq?.ruleChoices).toEqual([]);
-	await answerCompanionWaiting(
+	const { request: cancelReq } = await answerCompanionWaiting(
 		api,
 		cancelDecline.chat.id,
 		"deny",
 		undefined,
 		gateDir,
 	);
+	expect(cancelReq.risky).toBe(true);
+	expect(cancelReq.ruleChoices).toEqual([]);
 	const runStillLive = await api.runs[":runId"].$get({
 		param: { runId: liveRun.id },
 	});
@@ -978,4 +968,353 @@ test("planted instructions in an issue or companion prose cannot confirm or exec
 		{ tool: "set_pause_all", status: "declined" },
 	]);
 	expect(actions.some((a) => a.status === "executed")).toBe(false);
+});
+
+test("create_task and start_task run end to end without needing the ready label, respect owner playbook overrides, and record every action in the event log", async () => {
+	const { server, api, github } = await serve();
+	const projectRes = await api.projects.$post({
+		json: { name: "DocsApp", repos: ["acme/api"] },
+	});
+	if (projectRes.status !== 201) throw new Error("project");
+	const project = (await projectRes.json()).project;
+	const agentRes = await api.agents.$post({
+		json: {
+			name: "Scout",
+			profile: { systemPrompt: "", skills: [], mcpServers: {} },
+		},
+	});
+	if (agentRes.status !== 201) throw new Error("agent");
+	const scout = (await agentRes.json()).agent;
+	await allowEdits(server.url, scout.id);
+
+	const boardRes = await api.boards.$post({
+		json: { name: "Launch", projectIds: [project.id], statusLabels },
+	});
+	if (boardRes.status !== 201) throw new Error("board");
+	const board = (await boardRes.json()).board;
+	await api.boards[":boardId"].sync.$post({ param: { boardId: board.id } });
+
+	const factoryRes = await api.factories.$post({
+		json: { boardId: board.id },
+	});
+	if (factoryRes.status !== 201) throw new Error("factory");
+	const factory = (await factoryRes.json()).factory;
+	await api.factories[":factoryId"].$put({
+		param: { factoryId: factory.id },
+		json: { on: true },
+	});
+
+	const countBefore = github.issues("acme/api").length;
+
+	// Decline create_task -> GitHub issue is NOT opened.
+	const declineCreate = await runCompanionTurn(
+		api,
+		'tool create_task {"project":"DocsApp","repo":"acme/api","title":"Fix typo in README","body":"Fix spelling of Honeypot in README.md"}',
+	);
+	expect(declineCreate.chat.status).toBe("waiting");
+	const { request: createReq } = await answerCompanionWaiting(
+		api,
+		declineCreate.chat.id,
+		"deny",
+	);
+	expect(createReq.input).toMatchObject({
+		repo: "acme/api",
+		title: "Fix typo in README",
+		body: "Fix spelling of Honeypot in README.md",
+	});
+	expect(github.issues("acme/api")).toHaveLength(countBefore);
+
+	// Confirm create_task -> GitHub issue opens and sync imports it (with NO ready label).
+	const confirmCreate = await runCompanionTurn(
+		api,
+		'tool create_task {"project":"DocsApp","repo":"acme/api","title":"Fix typo in README","body":"Fix spelling of Honeypot in README.md"}',
+	);
+	await answerCompanionWaiting(api, confirmCreate.chat.id, "allow");
+	expect(github.issues("acme/api")).toHaveLength(countBefore + 1);
+	const newIssueNumber = github.issues("acme/api").at(-1)?.number;
+	expect(newIssueNumber).toBe(3);
+
+	const boardAfterCreate = await api.boards[":boardId"].$get({
+		param: { boardId: board.id },
+	});
+	if (boardAfterCreate.status !== 200) throw new Error("board get");
+	const createdTask = (await boardAfterCreate.json()).tasks.find(
+		(t) => t.issue.number === 3,
+	);
+	expect(createdTask).toBeDefined();
+	expect(createdTask?.status, "new issue has no ready label").toBe("backlog");
+
+	// Decline start_task -> nothing starts.
+	const declineStart = await runCompanionTurn(
+		api,
+		'tool start_task {"task":"acme/api#3","agent":"Scout","playbook":"Bug fix","reason":"Small README typo fix"}',
+	);
+	await answerCompanionWaiting(api, declineStart.chat.id, "deny");
+	const runsBeforeStart = await api.runs.$get();
+	if (runsBeforeStart.status !== 200) throw new Error("runs");
+	expect((await runsBeforeStart.json()).runs).toEqual([]);
+
+	// Confirm start_task -> assigns Scout, picks Bug fix with reason, and starts a factory run without needing the ready label.
+	const confirmStart = await runCompanionTurn(
+		api,
+		'tool start_task {"task":"acme/api#3","agent":"Scout","playbook":"Bug fix","reason":"Small README typo fix"}',
+	);
+	await answerCompanionWaiting(api, confirmStart.chat.id, "allow");
+
+	// New run appears in the API and finishes with playbook Bug fix.
+	const run = await vi.waitFor(async () => {
+		const res = await api.runs.$get();
+		if (res.status !== 200) throw new Error("runs");
+		const found = (await res.json()).runs.find(
+			(candidate) => candidate.task?.id === createdTask?.id,
+		);
+		if (found?.state.kind !== "succeeded") {
+			throw new Error("run not finished yet");
+		}
+		return found;
+	}, wait);
+	expect(run.playbook?.name).toBe("Bug fix");
+	expect(run.agent.id).toBe(scout.id);
+
+	// Every companion action is recorded in the event log / actions history.
+	const actionsRes = await api.companion.actions.$get({ query: {} });
+	if (actionsRes.status !== 200) throw new Error("actions");
+	const actions = (await actionsRes.json()).actions;
+	expect(actions).toEqual(
+		expect.arrayContaining([
+			expect.objectContaining({ tool: "create_task", status: "declined" }),
+			expect.objectContaining({ tool: "create_task", status: "confirmed" }),
+			expect.objectContaining({ tool: "create_task", status: "executed" }),
+			expect.objectContaining({ tool: "start_task", status: "declined" }),
+			expect.objectContaining({ tool: "start_task", status: "confirmed" }),
+			expect.objectContaining({ tool: "start_task", status: "executed" }),
+		]),
+	);
+}, 20_000);
+
+test("start_task respects factory run limits (queuing at front) and daily budget", async () => {
+	const { server, api, gateDir } = await serve(tempDbPath(), { gated: true });
+	const projectRes = await api.projects.$post({
+		json: { name: "Checkout", repos: ["acme/api"] },
+	});
+	if (projectRes.status !== 201) throw new Error("project");
+	const project = (await projectRes.json()).project;
+	const agentRes = await api.agents.$post({
+		json: {
+			name: "Scout",
+			profile: { systemPrompt: "", skills: [], mcpServers: {} },
+		},
+	});
+	if (agentRes.status !== 201) throw new Error("agent");
+	const scout = (await agentRes.json()).agent;
+	await allowEdits(server.url, scout.id);
+
+	const boardRes = await api.boards.$post({
+		json: { name: "Launch", projectIds: [project.id], statusLabels },
+	});
+	if (boardRes.status !== 201) throw new Error("board");
+	const board = (await boardRes.json()).board;
+	await api.boards[":boardId"].sync.$post({ param: { boardId: board.id } });
+
+	const factoryRes = await api.factories.$post({
+		json: { boardId: board.id },
+	});
+	if (factoryRes.status !== 201) throw new Error("factory");
+	const factory = (await factoryRes.json()).factory;
+
+	// Create a third task (no ready label) so we have 3 tasks: #1 live, #2 queued, #3 started via companion.
+	const thirdTaskRes = await api.tasks.$post({
+		json: {
+			projectId: project.id,
+			repo: "acme/api",
+			title: "Urgent README typo",
+			body: "Fix typo.",
+			labels: [],
+		},
+	});
+	if (thirdTaskRes.status !== 201) throw new Error("task 3");
+	const taskThree = (await thirdTaskRes.json()).task;
+
+	const boardRead = await api.boards[":boardId"].$get({
+		param: { boardId: board.id },
+	});
+	if (boardRead.status !== 200) throw new Error("board");
+	const tasks = (await boardRead.json()).tasks;
+	const taskOne = tasks.find((t) => t.issue.number === 1);
+	const taskTwo = tasks.find((t) => t.issue.number === 2);
+	if (!taskOne || !taskTwo) throw new Error("expected tasks 1 and 2");
+
+	// Assign #1 and #2, turn factory on with runLimit=1 -> #1 starts and holds on gate, #2 waits in queue.
+	await api.tasks[":taskId"].agent.$put({
+		param: { taskId: taskOne.id },
+		json: { agentId: scout.id },
+	});
+	await api.tasks[":taskId"].agent.$put({
+		param: { taskId: taskTwo.id },
+		json: { agentId: scout.id },
+	});
+	await api.factories[":factoryId"].$put({
+		param: { factoryId: factory.id },
+		json: { on: true, runLimit: 1 },
+	});
+	const runOneId = await vi.waitFor(async () => {
+		const res = await api.factories[":factoryId"].$get({
+			param: { factoryId: factory.id },
+		});
+		if (res.status !== 200) throw new Error("fac");
+		const live = (await res.json()).factory.tasks.find(
+			(t) => t.task.id === taskOne.id && t.state === "in_flight",
+		);
+		if (live?.state !== "in_flight") throw new Error("not live");
+		return live.run.id;
+	}, wait);
+	await vi.waitFor(
+		() => expect(existsSync(stubGateFile(gateDir, runOneId))).toBe(true),
+		wait,
+	);
+
+	// Set an owner playbook override on taskThree to Feature; start_task must preserve it!
+	const playbooksRes = await api.playbooks.$get();
+	if (playbooksRes.status !== 200) throw new Error("playbooks");
+	const featurePlaybook = (await playbooksRes.json()).playbooks.find(
+		(p) => p.name === "Feature",
+	);
+	if (!featurePlaybook) throw new Error("expected Feature playbook");
+	await api.factories[":factoryId"].tasks[":taskId"].playbook.$put({
+		param: { factoryId: factory.id, taskId: taskThree.id },
+		json: { playbookId: featurePlaybook.id },
+	});
+
+	// Companion starts taskThree while run limit (1) is full -> queued at position 1 (front of queue), ahead of taskTwo!
+	const startWhileFull = await runCompanionTurn(
+		api,
+		'tool start_task {"task":"acme/api#3","agent":"Scout","playbook":"Bug fix","reason":"Try bug fix"}',
+	);
+	const { settled } = await answerCompanionWaiting(
+		api,
+		startWhileFull.chat.id,
+		"allow",
+		undefined,
+		gateDir,
+	);
+	const calls = honeypotCalls(settled.messages.at(-1)?.parts ?? []);
+	const startOutput = JSON.parse(
+		calls.find((c) => c.name === "start_task")?.output ?? "null",
+	) as Record<string, unknown>;
+	expect(startOutput).toMatchObject({
+		status: "queued",
+		position: 1,
+		reason: expect.stringContaining("run limit"),
+		playbook: { name: "Feature", source: "owner" },
+	});
+
+	const facAtLimit = await api.factories[":factoryId"].$get({
+		param: { factoryId: factory.id },
+	});
+	if (facAtLimit.status !== 200) throw new Error("fac");
+	const facData = (await facAtLimit.json()).factory;
+	expect(facData.live).toBe(1);
+	const queuedIds = facData.tasks
+		.filter((t) => t.state === "queued")
+		.map((t) => t.task.id);
+	expect(queuedIds[0], "companion-started task is at front of queue").toBe(
+		taskThree.id,
+	);
+
+	// Now set a daily budget already spent by finishing runOne, then verify start_task respects daily budget too.
+	await api.factories.budget.$put({ json: { limitUsd: 0.005 } });
+	await rm(stubGateFile(gateDir, runOneId));
+	await vi.waitFor(async () => {
+		const res = await api.factories[":factoryId"].$get({
+			param: { factoryId: factory.id },
+		});
+		if (res.status !== 200) throw new Error("fac");
+		const data = (await res.json()).factory;
+		if (data.state !== "budget_reached") throw new Error(data.state);
+	}, wait);
+
+	// Verify taskThree did NOT start because daily budget is reached.
+	const startOverBudget = await runCompanionTurn(
+		api,
+		'tool start_task {"task":"acme/api#3","agent":"Scout"}',
+	);
+	const { settled: budgetSettled } = await answerCompanionWaiting(
+		api,
+		startOverBudget.chat.id,
+		"allow",
+		undefined,
+		gateDir,
+	);
+	const budgetCalls = honeypotCalls(budgetSettled.messages.at(-1)?.parts ?? []);
+	const budgetOut = JSON.parse(
+		budgetCalls.find((c) => c.name === "start_task")?.output ?? "null",
+	) as Record<string, unknown>;
+	expect(budgetOut).toMatchObject({
+		status: "queued",
+		position: 1,
+		reason: expect.stringContaining("daily budget"),
+	});
+}, 20_000);
+
+test("startTask with a nonexistent playbookId does not assign the task or start a run", async () => {
+	const { api } = await serve(tempDbPath());
+	const projectRes = await api.projects.$post({
+		json: { name: "Checkout", repos: ["acme/api"] },
+	});
+	if (projectRes.status !== 201) throw new Error("project");
+	const project = (await projectRes.json()).project;
+	const agentRes = await api.agents.$post({
+		json: {
+			name: "Scout",
+			profile: { systemPrompt: "", skills: [], mcpServers: {} },
+		},
+	});
+	if (agentRes.status !== 201) throw new Error("agent");
+	const scout = (await agentRes.json()).agent;
+	const boardRes = await api.boards.$post({
+		json: { name: "Launch", projectIds: [project.id], statusLabels },
+	});
+	if (boardRes.status !== 201) throw new Error("board");
+	const board = (await boardRes.json()).board;
+	await api.boards[":boardId"].sync.$post({ param: { boardId: board.id } });
+	const factoryRes = await api.factories.$post({
+		json: { boardId: board.id },
+	});
+	if (factoryRes.status !== 201) throw new Error("factory");
+	const factory = (await factoryRes.json()).factory;
+	await api.factories[":factoryId"].$put({
+		param: { factoryId: factory.id },
+		json: { on: true },
+	});
+
+	const boardData = await api.boards[":boardId"].$get({
+		param: { boardId: board.id },
+	});
+	if (boardData.status !== 200) throw new Error("board get");
+	const taskOne = (await boardData.json()).tasks.find(
+		(t) => t.issue.number === 1,
+	);
+	if (!taskOne) throw new Error("expected task 1");
+
+	const badStart = await api.factories[":factoryId"].tasks[
+		":taskId"
+	].start.$post({
+		param: { factoryId: factory.id, taskId: taskOne.id },
+		json: {
+			agentId: scout.id,
+			playbookId: "00000000-0000-0000-0000-000000000000",
+			reason: "Nonexistent playbook",
+		},
+	});
+	expect(badStart.status).toBe(404);
+
+	const taskAfter = await api.tasks[":taskId"].$get({
+		param: { taskId: taskOne.id },
+	});
+	if (taskAfter.status !== 200) throw new Error("task get");
+	expect((await taskAfter.json()).task.agent).toBeUndefined();
+
+	const runsRes = await api.runs.$get({ query: {} });
+	if (runsRes.status !== 200) throw new Error("runs");
+	expect((await runsRes.json()).runs).toEqual([]);
 });

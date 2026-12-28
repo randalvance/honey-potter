@@ -20,6 +20,7 @@ import {
 	type BoardInput,
 	type BoardSummary,
 	type BoardTask,
+	type NewTask,
 	StatusLabels,
 	SyncFailure,
 	type SyncResult,
@@ -55,6 +56,11 @@ export interface Boards {
 	 * Rejects with `conflict` when no linked project has a GitHub repo or a local repo whose origin is one.
 	 */
 	sync(id: BoardId): Promise<SyncResult>;
+	/**
+	 * Opens a GitHub issue on one of the project's GitHub repos (or local repo GitHub origins) using Honeypot's
+	 * server token, then brings the new issue into Honeypot through the board sync path.
+	 */
+	createTask(input: NewTask): Promise<Task>;
 	/** The task and what each sync did to it, oldest first. */
 	task(id: TaskId): { task: Task; activity: TaskActivity[] };
 	/**
@@ -418,6 +424,127 @@ export function createBoards(deps: {
 			return started;
 		},
 
+		async createTask(input) {
+			if (closing !== undefined) throw new Error("the boards store is closed");
+			const project = projects.get(input.projectId);
+			const wantedLower = input.repo.toLowerCase();
+			let githubKey: RepoKey | undefined;
+			for (const repo of project.repos) {
+				if (
+					repo.kind === "github" &&
+					repoKey(repo).toLowerCase() === wantedLower
+				) {
+					githubKey = repoKey(repo);
+					break;
+				}
+				if (
+					repo.kind === "local" &&
+					repo.origin?.kind === "github" &&
+					repo.origin.repo.toLowerCase() === wantedLower
+				) {
+					githubKey = RepoKey.parse(repo.origin.repo);
+					break;
+				}
+			}
+			if (githubKey === undefined) {
+				throw new ApiError({
+					code: "not_found",
+					message: `project ${project.name} has no GitHub repo ${input.repo}`,
+				});
+			}
+			const opened = await github.openIssue(
+				RepoName.parse(githubKey),
+				{
+					title: input.title,
+					body: input.body,
+					labels: input.labels,
+				},
+				stopping.signal,
+			);
+			if (!opened.ok) {
+				if (opened.failure.reason === "repo_unreadable") {
+					throw new ApiError({
+						code: "repo_unavailable",
+						message: opened.failure.message,
+						repos: [githubKey],
+					});
+				}
+				if (opened.failure.reason === "rejected") {
+					throw new ApiError({
+						code: "invalid_request",
+						message: opened.failure.message,
+						issues: [{ path: "title", message: opened.failure.message }],
+					});
+				}
+				throw new ApiError({
+					code: "github_unavailable",
+					message: opened.failure.message,
+				});
+			}
+			// Wait for any pre-create sync of this repo to finish so the post-create sync does not join an older read.
+			const inFlight = repoSyncs.get(githubKey.toLowerCase());
+			if (inFlight) {
+				await inFlight.catch(() => undefined);
+			}
+			// Sync the boards linking this project so the newly created issue enters through Honeypot's sync path.
+			const linkedBoards = db.read
+				.select({ boardId: boardProjects.boardId })
+				.from(boardProjects)
+				.where(eq(boardProjects.projectId, input.projectId))
+				.all()
+				.map((row) => row.boardId);
+			if (linkedBoards.length > 0) {
+				for (const boardId of linkedBoards) {
+					await drive(boardId);
+				}
+			} else {
+				const outcome = await syncRepo(githubKey);
+				if (!outcome.ok) {
+					throw new ApiError({
+						code: "github_unavailable",
+						message: outcome.failure.message,
+					});
+				}
+			}
+			let createdRow = db.read
+				.select({ task: tasks, agent: { name: agents.name } })
+				.from(tasks)
+				.leftJoin(agents, eq(agents.id, tasks.agentId))
+				.where(
+					and(
+						eq(tasks.projectId, input.projectId),
+						sameRepo(githubKey),
+						eq(tasks.number, opened.value.number),
+					),
+				)
+				.get();
+			if (!createdRow) {
+				// GitHub's list endpoint can lag behind issue creation; import the opened issue directly so callers never retry into duplicates.
+				db.commit((tx) =>
+					importOpenedIssue(tx, githubKey, opened.value, linkedBoards),
+				);
+				createdRow = db.read
+					.select({ task: tasks, agent: { name: agents.name } })
+					.from(tasks)
+					.leftJoin(agents, eq(agents.id, tasks.agentId))
+					.where(
+						and(
+							eq(tasks.projectId, input.projectId),
+							sameRepo(githubKey),
+							eq(tasks.number, opened.value.number),
+						),
+					)
+					.get();
+			}
+			if (!createdRow) {
+				throw new ApiError({
+					code: "github_unavailable",
+					message: `opened ${githubKey}#${opened.value.number} on GitHub, but syncing did not import it`,
+				});
+			}
+			return toTask(createdRow.task, createdRow.agent);
+		},
+
 		task(id) {
 			const { row, agent } = requireTask(db.read, id);
 			return {
@@ -673,6 +800,61 @@ function applyIssues(
 		}
 	}
 	return { value: { ok: true, changes }, events };
+}
+
+function importOpenedIssue(
+	tx: Tx,
+	key: RepoKey,
+	issue: GitHubIssue,
+	linkedBoards: readonly BoardId[],
+): { value: undefined; events: ServerEvent[] } {
+	const at = new Date().toISOString();
+	const events: ServerEvent[] = [];
+	const owners = tx
+		.selectDistinct({ projectId: projectRepos.projectId })
+		.from(projectRepos)
+		.where(sql`lower(${issuesFrom}) = ${key.toLowerCase()}`)
+		.all();
+	for (const { projectId } of owners) {
+		const existing = tx
+			.select({ id: tasks.id })
+			.from(tasks)
+			.where(
+				and(
+					eq(tasks.projectId, projectId),
+					sameRepo(key),
+					eq(tasks.number, issue.number),
+				),
+			)
+			.get();
+		if (existing) continue;
+		const id = TaskId.parse(randomUUID());
+		tx.insert(tasks)
+			.values({
+				id,
+				projectId,
+				repoKey: key,
+				number: issue.number,
+				issueUrl: issue.url,
+				issueState: issue.state,
+				title: issue.title,
+				body: issue.body,
+				labels: [...issue.labels],
+				assignees: [...issue.assignees],
+				synced: "new",
+				createdAt: at,
+				updatedAt: issue.updatedAt,
+			})
+			.run();
+		tx.insert(taskEvents)
+			.values({ taskId: id, at, kind: "imported", data: {} })
+			.run();
+		events.push({ type: "tasks.synced", projectId });
+	}
+	for (const boardId of linkedBoards) {
+		events.push({ type: "board.changed", boardId });
+	}
+	return { value: undefined, events };
 }
 
 function sameRepo(key: RepoKey) {
