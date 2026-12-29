@@ -76,15 +76,26 @@ export function checkFileTool(
 }
 
 /** What the agent is told up front, so a refusal later is no surprise. */
-export function describeAccess(access: FolderAccess): string {
+export function describeAccess(
+	access: FolderAccess,
+	options?: { readonly allowedRegistries?: readonly string[] },
+): string {
 	const list = (folders: readonly string[]) =>
 		folders.map((folder) => `\`${folder}\``).join(", ");
+	const registries = options?.allowedRegistries;
+	const network =
+		registries && registries.length > 0
+			? `Commands may reach only these package registries: ${registries.map((host) => `\`${host}\``).join(", ")}, with an enforced 7-day minimum package age. Every other host (including GitHub) and local port binding (127.0.0.1 or 0.0.0.0) are denied by the sandbox, so tests that start a local server or download external tools/browsers will fail with \`Operation not permitted\`.`
+			: "Honeypot closes every other folder on this machine to your file tools and to the commands you run. A command that reaches outside fails with `Operation not permitted`, and it has no network.";
 	return [
 		`You read and write only in ${list(access.write)}.`,
 		access.read.length > 0
 			? `You read and never write ${list(access.read)}.`
 			: "",
-		"Honeypot closes every other folder on this machine to your file tools and to the commands you run. A command that reaches outside fails with `Operation not permitted`, and it has no network. When that happens, do not look for another way. Say what you could not reach.",
+		registries && registries.length > 0
+			? `Honeypot closes every other folder on this machine to your file tools and to the commands you run. A command that reaches outside fails with \`Operation not permitted\`. ${network}`
+			: network,
+		"When a limit refuses something, do not look for another way. Say what you could not reach.",
 	]
 		.filter((line) => line !== "")
 		.join(" ");

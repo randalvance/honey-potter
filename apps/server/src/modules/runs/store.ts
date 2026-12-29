@@ -1,9 +1,19 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	inArray,
+	isNotNull,
+	isNull,
+	sql,
+} from "drizzle-orm";
 import { z } from "zod";
 import type { Database, Reader, Tx } from "../../db.ts";
-import type { ServerEvent } from "../../events.ts";
+import { type ServerEvent, StoredEvent } from "../../events.ts";
 import { ApiError, notFound } from "../../http.ts";
+import { events as eventsTable } from "../../schema.ts";
 import type { AgentId, AgentSummary } from "../agents/model.ts";
 import type { Agents } from "../agents/store.ts";
 import type { Boards } from "../boards/store.ts";
@@ -25,10 +35,12 @@ import {
 	type Workflow,
 } from "../workflows/model.ts";
 import { workflowOf } from "../workflows/store.ts";
+import type { FolderAccess } from "./access.ts";
 import {
 	mergeUsage,
 	type NewRun,
 	type Run,
+	type RunActivityEntry,
 	RunFailure,
 	RunId,
 	type RunState,
@@ -40,6 +52,16 @@ import {
 	type Usage,
 } from "./model.ts";
 import {
+	checkPackageManagerBypass,
+	type DetectedInstall,
+	detectInstallCommand,
+	inspectDirectoryPackages,
+	type PreparedRunPackages,
+	prepareRunPackages,
+	resolveSetupCommand,
+} from "./packages.ts";
+import { type RegistryProxy, startRegistryProxy } from "./registry-proxy.ts";
+import {
 	type AgentToolSet,
 	agentTool,
 	createRuntime,
@@ -48,6 +70,7 @@ import {
 	type RuntimeConfig,
 	type Session,
 } from "./runtime.ts";
+import { runSandboxedCommand } from "./sandbox.ts";
 import { runParts, runSteps, runs } from "./schema.ts";
 import { createWorktrees, type Worktree, type Worktrees } from "./worktrees.ts";
 
@@ -69,6 +92,8 @@ export interface Runs {
 	get(id: RunId): Run;
 	/** Persisted transcript parts in order. Throws `not_found` for a missing run. */
 	parts(id: RunId): StoredTranscriptPart[];
+	/** Setup, package install, and refused network events recorded for the run, oldest first. Throws `not_found` for a missing run. */
+	activity(id: RunId): RunActivityEntry[];
 	/** Cancels a running or waiting run with reason `cancelled`, which withdraws its request. Throws `not_found` for a missing run or `conflict` if already ended. */
 	cancel(id: RunId): Run;
 	/** Cancels the agent's waiting runs, because a run cannot carry on without its agent. A run that is working goes on. */
@@ -486,12 +511,17 @@ export function createRuns(deps: {
 	};
 
 	const ownerOf = (id: RunId): RequestOwner => ({ kind: "run", runId: id });
-	const scopeOf = (run: Run, agent: AgentSummary): GateScope => ({
+	const scopeOf = (
+		run: Run,
+		agent: AgentSummary,
+		allowNpmInstallScripts: boolean,
+	): GateScope => ({
 		subject: agent.id,
 		agentName: agent.name,
 		owner: ownerOf(run.id),
 		ownerLabel: firstLine(run.brief),
 		projectId: run.projectId,
+		allowNpmInstallScripts,
 		...(run.task === undefined
 			? {}
 			: {
@@ -502,6 +532,14 @@ export function createRuns(deps: {
 						),
 				}),
 	});
+
+	const recordEvent = (event: ServerEvent) => {
+		try {
+			db.commit(() => ({ value: undefined, events: [event] }));
+		} catch {
+			// Ignore late callbacks firing after the database closed on shutdown.
+		}
+	};
 
 	/**
 	 * Runs the run's agent sessions until the run ends or waits. A run that follows a workflow runs one session per step
@@ -520,25 +558,35 @@ export function createRuns(deps: {
 			at: new Date().toISOString(),
 		});
 		let opened = false;
-		for (;;) {
-			const visit =
-				run.workflow === undefined ? undefined : currentVisit(db.read, run.id);
-			const agentOf: AgentSummary =
-				visit === undefined
-					? run.agent
-					: { id: visit.agentId, name: visit.agentName };
-			let session: Pick<Session, "agent" | "project" | "tools" | "step">;
-			let worktree: Worktree;
-			let brief = run.brief;
-			try {
-				const project = projects.get(run.projectId);
-				const agent = agents.getAgent(agentOf.id);
-				const workflow =
+		let proxy: RegistryProxy | undefined;
+		let prepared: PreparedRunPackages | undefined;
+		const pendingInstalls = new Map<string, DetectedInstall>();
+		try {
+			for (;;) {
+				const visit =
 					run.workflow === undefined
 						? undefined
-						: workflowOf(db.read, run.workflow.id);
-				worktree =
-					resume === undefined && !opened && (visit?.visit ?? 0) === 0
+						: currentVisit(db.read, run.id);
+				const agentOf: AgentSummary =
+					visit === undefined
+						? run.agent
+						: { id: visit.agentId, name: visit.agentName };
+				let session: Pick<Session, "agent" | "project" | "tools" | "step">;
+				let worktree: Worktree;
+				let runAccess: FolderAccess;
+				let allowNpmInstallScripts = false;
+				let brief = run.brief;
+				try {
+					const project = projects.get(run.projectId);
+					allowNpmInstallScripts = project.runSettings.allowNpmInstallScripts;
+					const agent = agents.getAgent(agentOf.id);
+					const workflow =
+						run.workflow === undefined
+							? undefined
+							: workflowOf(db.read, run.workflow.id);
+					const isFreshStart =
+						resume === undefined && !opened && (visit?.visit ?? 0) === 0;
+					worktree = isFreshStart
 						? await worktrees.open(
 								run.id,
 								run.repo,
@@ -547,141 +595,377 @@ export function createRuns(deps: {
 								visit?.base ?? undefined,
 							)
 						: worktrees.reopen(run.id, run.repo, agentOf);
-				opened = true;
-				let steps: AgentToolSet | undefined;
-				let step: Session["step"];
-				if (visit !== undefined && workflow !== undefined) {
-					const outcomes = outcomesOf(workflow, visit.stepId);
-					steps = outcomeTools(run.id, visit.visit, outcomes);
-					step = {
-						id: visit.stepId,
-						visit: visit.visit,
-						round: stepRows(db.read, run.id).filter(
-							(candidate) =>
-								candidate.stepId === visit.stepId &&
-								candidate.visit <= visit.visit,
-						).length,
-						outcomes,
-					};
-					if (resume === undefined) {
-						const tree = worktree;
-						brief = await visitBrief(run, workflow, visit, () => tree.diff());
-					}
-				}
-				const tools = joinTools(
-					boardTools(boards, project.id, agent.id),
-					questions.tools(ownerOf(run.id)),
-					steps,
-				);
-				session = {
-					agent,
-					project: { name: project.name, context: project.context },
-					...(tools === undefined ? {} : { tools }),
-					...(step === undefined ? {} : { step }),
-				};
-			} catch (error) {
-				return signal.aborted
-					? undefined
-					: failed("workspace_failed", describe(error));
-			}
-			const scope = scopeOf(run, agentOf);
-			const end = await runtime.run(
-				{
-					...session,
-					runId: run.id,
-					repo: run.repo,
-					brief,
-					cwd: worktree.path,
-					branch: worktree.branch,
-					scratch: worktree.scratch,
-					access: worktree.access,
-					gitEnv: worktree.env,
-					permissions: permissions.gate(scope),
-					...(resume === undefined ? {} : { resume }),
-					onSessionId: (sessionId) => {
-						if (signal.aborted) return;
-						db.commit((tx) => {
-							tx.update(runs)
-								.set({ claudeSessionId: sessionId })
-								.where(eq(runs.id, run.id))
-								.run();
-							return { value: undefined, events: [] };
+					if (!opened) {
+						const inspected = await inspectDirectoryPackages(worktree.path);
+						prepared = await prepareRunPackages({
+							scratch: worktree.scratch,
+							config: {
+								runsCanInstallPackages:
+									project.runSettings.runsCanInstallPackages,
+								allowNpmInstallScripts,
+								allowedRegistries: inspected.allowedRegistries,
+							},
+							now: now(),
 						});
-					},
-					onPart: (part) => {
-						if (signal.aborted) return;
-						db.commit((tx) => {
-							const inserted = tx
-								.insert(runParts)
-								.values({
-									runId: run.id,
-									part,
-									at: new Date().toISOString(),
-									visit: visit?.visit ?? null,
-								})
-								.returning({ id: runParts.id })
-								.get();
-							return {
-								value: undefined,
-								events: [
-									{
-										type: "run.part",
+						if (project.runSettings.runsCanInstallPackages) {
+							proxy = await startRegistryProxy({
+								allowedRegistries: inspected.allowedRegistries,
+								onRefused: (refused) => {
+									if (signal.aborted) return;
+									recordEvent({
+										type: "run.network.refused",
 										runId: run.id,
-										partId: inserted.id,
-										part,
-										...(visit === undefined ? {} : { visit: visit.visit }),
-									},
-								],
-							};
-						});
-						if (part.kind === "tool_result") {
-							permissions.finished(scope.owner, part.callId);
+										host: refused.host,
+										...(refused.port === undefined
+											? {}
+											: { port: refused.port }),
+										...(refused.method === undefined
+											? {}
+											: { method: refused.method }),
+										reason: refused.reason,
+										source: "proxy",
+									});
+								},
+							});
 						}
-					},
-				},
-				signal,
-			);
-			if (visit !== undefined && end.usage !== undefined) {
-				recordStepUsage(run.id, visit.visit, end.usage, signal.aborted);
-			}
-			if (signal.aborted) return undefined;
-			if (end.kind === "waiting") {
-				if (!agents.listAgents().some((agent) => agent.id === agentOf.id)) {
-					permissions.endTurn(scope.owner);
-					return failed("cancelled", agentGone);
-				}
-				// The request first: a stop between the two writes leaves a working run with a waiting request, which `recover` reads as waiting.
-				permissions.ask(scope, end.call);
-				db.commit((tx) => {
-					const { changes } = tx
-						.update(runs)
-						.set({
-							claudeSessionId: end.sessionId,
-							waitingSince: new Date().toISOString(),
-						})
-						.where(and(eq(runs.id, run.id), eq(runs.state, "running")))
-						.run();
-					return {
-						value: undefined,
-						events: changes > 0 ? changed(run.id) : [],
+						runAccess = {
+							...worktree.access,
+							commands: {
+								read: [...worktree.access.commands.read, ...prepared.readPaths],
+								write: [
+									...worktree.access.commands.write,
+									...prepared.writePaths,
+								],
+							},
+						};
+						if (isFreshStart) {
+							const setupCmd = resolveSetupCommand(
+								project.runSettings.setupCommand,
+								inspected.detectedSetupCommand,
+							);
+							if (setupCmd !== null) {
+								const setupInstall = detectInstallCommand(setupCmd);
+								const bypass = checkPackageManagerBypass(setupCmd, {
+									allowNpmInstallScripts,
+								});
+								if (bypass !== undefined) {
+									recordEvent({
+										type: "run.setup",
+										runId: run.id,
+										command: setupCmd,
+										status: "failed",
+										exitCode: 1,
+										output: bypass,
+									});
+									if (setupInstall !== undefined) {
+										recordEvent({
+											type: "run.install",
+											runId: run.id,
+											manager: setupInstall.manager,
+											command: setupCmd,
+											source: "setup",
+											outcome: "refused",
+											detail: bypass,
+										});
+									}
+									return failed(
+										"setup_failed",
+										`Setup command refused: ${bypass}`,
+									);
+								}
+								recordEvent({
+									type: "run.setup",
+									runId: run.id,
+									command: setupCmd,
+									status: "started",
+								});
+								if (setupInstall !== undefined) {
+									recordEvent({
+										type: "run.install",
+										runId: run.id,
+										manager: setupInstall.manager,
+										command: setupCmd,
+										source: "setup",
+										outcome: "started",
+									});
+								}
+								let result: Awaited<ReturnType<typeof runSandboxedCommand>>;
+								try {
+									result = await runSandboxedCommand({
+										command: setupCmd,
+										cwd: worktree.path,
+										access: runAccess,
+										hiddenDirs: deps.hiddenDirs,
+										env: { ...worktree.env, ...prepared.env },
+										...(proxy === undefined
+											? {}
+											: {
+													httpProxyPort: proxy.httpPort,
+													socksProxyPort: proxy.socksPort,
+												}),
+										requireSandbox: deps.runtime.kind === "claude",
+										signal,
+									});
+								} catch (error) {
+									if (signal.aborted) return undefined;
+									const msg = describe(error);
+									recordEvent({
+										type: "run.setup",
+										runId: run.id,
+										command: setupCmd,
+										status: "failed",
+										exitCode: 1,
+										output: msg,
+									});
+									if (setupInstall !== undefined) {
+										recordEvent({
+											type: "run.install",
+											runId: run.id,
+											manager: setupInstall.manager,
+											command: setupCmd,
+											source: "setup",
+											outcome: "failed",
+											detail: msg,
+										});
+									}
+									return failed(
+										"setup_failed",
+										formatSetupFailure(setupCmd, 1, msg),
+									);
+								}
+								if (signal.aborted) return undefined;
+								recordEvent({
+									type: "run.setup",
+									runId: run.id,
+									command: setupCmd,
+									status: result.exitCode === 0 ? "succeeded" : "failed",
+									exitCode: result.exitCode,
+									output: result.output,
+								});
+								if (setupInstall !== undefined) {
+									recordEvent({
+										type: "run.install",
+										runId: run.id,
+										manager: setupInstall.manager,
+										command: setupCmd,
+										source: "setup",
+										outcome: result.exitCode === 0 ? "succeeded" : "failed",
+										...(result.exitCode === 0
+											? {}
+											: { detail: truncateText(result.output, 2000) }),
+									});
+								}
+								if (result.exitCode !== 0) {
+									return failed(
+										"setup_failed",
+										formatSetupFailure(
+											setupCmd,
+											result.exitCode,
+											result.output,
+										),
+									);
+								}
+							}
+						}
+					} else {
+						runAccess = {
+							...worktree.access,
+							commands: {
+								read: [
+									...worktree.access.commands.read,
+									...(prepared?.readPaths ?? []),
+								],
+								write: [
+									...worktree.access.commands.write,
+									...(prepared?.writePaths ?? []),
+								],
+							},
+						};
+					}
+					opened = true;
+					let steps: AgentToolSet | undefined;
+					let step: Session["step"];
+					if (visit !== undefined && workflow !== undefined) {
+						const outcomes = outcomesOf(workflow, visit.stepId);
+						steps = outcomeTools(run.id, visit.visit, outcomes);
+						step = {
+							id: visit.stepId,
+							visit: visit.visit,
+							round: stepRows(db.read, run.id).filter(
+								(candidate) =>
+									candidate.stepId === visit.stepId &&
+									candidate.visit <= visit.visit,
+							).length,
+							outcomes,
+						};
+						if (resume === undefined) {
+							const tree = worktree;
+							brief = await visitBrief(run, workflow, visit, () => tree.diff());
+						}
+					}
+					const tools = joinTools(
+						boardTools(boards, project.id, agent.id),
+						questions.tools(ownerOf(run.id)),
+						steps,
+					);
+					session = {
+						agent,
+						project: { name: project.name, context: project.context },
+						...(tools === undefined ? {} : { tools }),
+						...(step === undefined ? {} : { step }),
 					};
-				});
-				return "waiting";
+				} catch (error) {
+					return signal.aborted
+						? undefined
+						: failed("workspace_failed", describe(error));
+				}
+				const scope = scopeOf(run, agentOf, allowNpmInstallScripts);
+				const end = await runtime.run(
+					{
+						...session,
+						runId: run.id,
+						repo: run.repo,
+						brief,
+						cwd: worktree.path,
+						branch: worktree.branch,
+						scratch: worktree.scratch,
+						access: runAccess,
+						gitEnv: worktree.env,
+						...(prepared === undefined ? {} : { packageEnv: prepared.env }),
+						...(proxy === undefined
+							? {}
+							: {
+									networkProxy: {
+										httpPort: proxy.httpPort,
+										socksPort: proxy.socksPort,
+										allowedRegistries: proxy.allowedRegistries,
+									},
+								}),
+						permissions: permissions.gate(scope),
+						...(resume === undefined ? {} : { resume }),
+						onSessionId: (sessionId) => {
+							if (signal.aborted) return;
+							db.commit((tx) => {
+								tx.update(runs)
+									.set({ claudeSessionId: sessionId })
+									.where(eq(runs.id, run.id))
+									.run();
+								return { value: undefined, events: [] };
+							});
+						},
+						onPart: (part) => {
+							if (signal.aborted) return;
+							const extraEvents: ServerEvent[] = [];
+							if (
+								part.kind === "tool_call" &&
+								part.name === "Bash" &&
+								typeof part.input.command === "string"
+							) {
+								const install = detectInstallCommand(part.input.command);
+								if (install !== undefined) {
+									pendingInstalls.set(part.callId, install);
+									extraEvents.push({
+										type: "run.install",
+										runId: run.id,
+										manager: install.manager,
+										command: install.command,
+										source: "agent",
+										outcome: "started",
+									});
+								}
+							} else if (part.kind === "tool_result") {
+								const install = pendingInstalls.get(part.callId);
+								if (install !== undefined) {
+									pendingInstalls.delete(part.callId);
+									extraEvents.push({
+										type: "run.install",
+										runId: run.id,
+										manager: install.manager,
+										command: install.command,
+										source: "agent",
+										outcome: part.isError ? "failed" : "succeeded",
+										...(part.isError
+											? { detail: truncateText(part.output, 2000) }
+											: {}),
+									});
+								}
+							}
+							db.commit((tx) => {
+								const inserted = tx
+									.insert(runParts)
+									.values({
+										runId: run.id,
+										part,
+										at: new Date().toISOString(),
+										visit: visit?.visit ?? null,
+									})
+									.returning({ id: runParts.id })
+									.get();
+								return {
+									value: undefined,
+									events: [
+										{
+											type: "run.part",
+											runId: run.id,
+											partId: inserted.id,
+											part,
+											...(visit === undefined ? {} : { visit: visit.visit }),
+										},
+										...extraEvents,
+									],
+								};
+							});
+							if (part.kind === "tool_result") {
+								permissions.finished(scope.owner, part.callId);
+							}
+						},
+					},
+					signal,
+				);
+				if (visit !== undefined && end.usage !== undefined) {
+					recordStepUsage(run.id, visit.visit, end.usage, signal.aborted);
+				}
+				if (signal.aborted) return undefined;
+				if (end.kind === "waiting") {
+					if (!agents.listAgents().some((agent) => agent.id === agentOf.id)) {
+						permissions.endTurn(scope.owner);
+						return failed("cancelled", agentGone);
+					}
+					// The request first: a stop between the two writes leaves a working run with a waiting request, which `recover` reads as waiting.
+					permissions.ask(scope, end.call);
+					db.commit((tx) => {
+						const { changes } = tx
+							.update(runs)
+							.set({
+								claudeSessionId: end.sessionId,
+								waitingSince: new Date().toISOString(),
+							})
+							.where(and(eq(runs.id, run.id), eq(runs.state, "running")))
+							.run();
+						return {
+							value: undefined,
+							events: changes > 0 ? changed(run.id) : [],
+						};
+					});
+					return "waiting";
+				}
+				permissions.endTurn(scope.owner);
+				if (end.kind === "failed") return failed("agent_failed", end.message);
+				let head: string;
+				try {
+					head = await worktree.commitAll(commitMessage(run, visit?.stepId));
+				} catch (error) {
+					// Sealing is not abortable, so a throw here is a real failure even mid-shutdown.
+					return failed("workspace_failed", describe(error));
+				}
+				if (visit === undefined) {
+					return { kind: "succeeded", head, at: new Date().toISOString() };
+				}
+				if (!handOff(run, visit.visit, head)) return "settled";
+				resume = undefined;
 			}
-			permissions.endTurn(scope.owner);
-			if (end.kind === "failed") return failed("agent_failed", end.message);
-			let head: string;
-			try {
-				head = await worktree.commitAll(commitMessage(run, visit?.stepId));
-			} catch (error) {
-				// Sealing is not abortable, so a throw here is a real failure even mid-shutdown.
-				return failed("workspace_failed", describe(error));
-			}
-			if (visit === undefined) {
-				return { kind: "succeeded", head, at: new Date().toISOString() };
-			}
-			if (!handOff(run, visit.visit, head)) return "settled";
-			resume = undefined;
+		} finally {
+			await proxy?.close();
 		}
 	};
 
@@ -883,6 +1167,69 @@ export function createRuns(deps: {
 				}));
 		},
 
+		activity(id) {
+			requireRun(db.read, id);
+			const rows = db.read
+				.select()
+				.from(eventsTable)
+				.where(
+					inArray(eventsTable.type, [
+						"run.setup",
+						"run.install",
+						"run.network.refused",
+					]),
+				)
+				.orderBy(asc(eventsTable.seq))
+				.all();
+			const entries: RunActivityEntry[] = [];
+			for (const row of rows) {
+				const parsed = StoredEvent.safeParse({
+					...row.data,
+					type: row.type,
+					seq: row.seq,
+					at: row.at,
+				});
+				if (!parsed.success) continue;
+				const event = parsed.data;
+				if (event.type === "run.setup" && event.runId === id) {
+					entries.push({
+						seq: event.seq,
+						at: event.at,
+						kind: "setup",
+						command: event.command,
+						status: event.status,
+						...(event.exitCode === undefined
+							? {}
+							: { exitCode: event.exitCode }),
+						...(event.output === undefined ? {} : { output: event.output }),
+					});
+				} else if (event.type === "run.install" && event.runId === id) {
+					entries.push({
+						seq: event.seq,
+						at: event.at,
+						kind: "install",
+						manager: event.manager,
+						command: event.command,
+						source: event.source,
+						outcome: event.outcome,
+						...(event.detail === undefined ? {} : { detail: event.detail }),
+					});
+				} else if (event.type === "run.network.refused" && event.runId === id) {
+					entries.push({
+						seq: event.seq,
+						at: event.at,
+						kind: "network_refused",
+						host: event.host,
+						...(event.port === undefined ? {} : { port: event.port }),
+						...(event.method === undefined ? {} : { method: event.method }),
+						reason: event.reason,
+						source: event.source,
+					});
+				}
+			}
+			return entries;
+		},
+
 		cancel(id) {
 			const row = requireRun(db.read, id);
 			if (
@@ -973,6 +1320,22 @@ export function createRuns(deps: {
 
 function describe(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
+}
+
+function truncateText(text: string, limit: number): string {
+	return text.length <= limit ? text : `${text.slice(0, limit)}\n[truncated]`;
+}
+
+function formatSetupFailure(
+	command: string,
+	exitCode: number,
+	output: string,
+): string {
+	const header = `Setup command \`${command}\` failed with exit code ${exitCode}.`;
+	const trimmed = output.trim();
+	return trimmed === ""
+		? header
+		: `${header}\n\n${truncateText(trimmed, 8000)}`;
 }
 
 function requireRun(read: Reader, id: RunId) {

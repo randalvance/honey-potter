@@ -1,6 +1,6 @@
 # ADR 0006: An agent reaches only its own folders, and the operating system enforces it
 
-- Status: accepted. [ADR 0007](0007-agent-permissions.md) replaces the tool rules named here with a permission check. The folders, the sandbox, and the closed network stay as written.
+- Status: accepted. [ADR 0007](0007-agent-permissions.md) replaces the tool rules named here with a permission check. [ADR 0020](0020-run-packages-and-setup.md) opens package-registry-only network access (with an enforced 7-day minimum package age) for runs only; chats, curator passes, folder limits, the sandbox, and the local-binding deny stay as written.
 - Date: 2026-12-19
 
 ## Context

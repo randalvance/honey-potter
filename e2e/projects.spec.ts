@@ -208,3 +208,67 @@ test("a folder outside any Git repo says what to do and creates nothing", async 
 	await expect(dialog).toBeHidden();
 	await expect(page.getByText("No projects yet.")).toBeVisible();
 });
+
+test("project settings show folder limits, allowed registries, package toggles, and setup command", async ({
+	page,
+	honeypot,
+}) => {
+	const folder = join(tempFolder(), "pkg-ui-repo");
+	await initRepo(folder, "main");
+	await writeFile(
+		join(folder, ".npmrc"),
+		"registry=https://registry.npmjs.org/\n@acme:registry=https://npm.pkg.github.com/\n",
+	);
+	await writeFile(join(folder, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+
+	await page.goto("/projects");
+	await page.getByRole("button", { name: "New project" }).click();
+	const dialog = newProjectDialog(page);
+	await dialog.getByLabel("GitHub repo or folder path").fill(folder);
+	await dialog.getByRole("button", { name: "Create project" }).click();
+	await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}$/);
+
+	const registries = page
+		.getByRole("list", { name: "Allowed registries" })
+		.getByRole("listitem");
+	await expect(registries).toHaveText([
+		"registry.npmjs.org",
+		"npm.pkg.github.com",
+	]);
+
+	const installSwitch = page.getByRole("switch", {
+		name: "Runs can install packages",
+	});
+	await expect(installSwitch).toBeChecked();
+	const scriptsSwitch = page.getByRole("switch", {
+		name: "Allow npm install scripts",
+	});
+	await expect(scriptsSwitch).not.toBeChecked();
+
+	const setupInput = page.getByLabel("Setup command");
+	await expect(setupInput).toHaveValue("pnpm install --frozen-lockfile");
+
+	await installSwitch.click();
+	await expect(installSwitch).not.toBeChecked();
+	await scriptsSwitch.click();
+	await expect(scriptsSwitch).toBeChecked();
+
+	await setupInput.fill("pnpm install --prefer-offline");
+	await page.getByRole("button", { name: "Update command" }).click();
+	await expect(page.getByText("Using custom setup command.")).toBeVisible();
+
+	await honeypot.restart();
+	await page.reload();
+	await expect(installSwitch).not.toBeChecked();
+	await expect(scriptsSwitch).toBeChecked();
+	await expect(setupInput).toHaveValue("pnpm install --prefer-offline");
+
+	await page.getByRole("button", { name: "Clear" }).click();
+	await expect(
+		page.getByText("Disabled (empty). Runs start without a setup command."),
+	).toBeVisible();
+	await page.getByRole("button", { name: "Use detected default" }).click();
+	await expect(
+		page.getByText("Using detected default: pnpm install --frozen-lockfile"),
+	).toBeVisible();
+});

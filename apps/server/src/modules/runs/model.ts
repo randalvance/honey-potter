@@ -12,6 +12,8 @@ export type RunId = z.infer<typeof RunId>;
 /** Stored run rows keep parsing forever, so a reason is never renamed or removed. */
 export const RunFailure = z.enum([
 	"workspace_failed",
+	/** The project's setup command failed before the first step started. */
+	"setup_failed",
 	"agent_failed",
 	"interrupted",
 	"cancelled",
@@ -19,6 +21,40 @@ export const RunFailure = z.enum([
 	"fix_rounds",
 ]);
 export type RunFailure = z.infer<typeof RunFailure>;
+
+export const PackageManager = z.enum(["npm", "pnpm", "yarn", "bun"]);
+export type PackageManager = z.infer<typeof PackageManager>;
+
+export type RunActivityEntry =
+	| {
+			readonly seq: number;
+			readonly at: string;
+			readonly kind: "setup";
+			readonly command: string;
+			readonly status: "started" | "succeeded" | "failed";
+			readonly exitCode?: number;
+			readonly output?: string;
+	  }
+	| {
+			readonly seq: number;
+			readonly at: string;
+			readonly kind: "install";
+			readonly manager: PackageManager;
+			readonly command: string;
+			readonly source: "setup" | "agent";
+			readonly outcome: "started" | "succeeded" | "failed" | "refused";
+			readonly detail?: string;
+	  }
+	| {
+			readonly seq: number;
+			readonly at: string;
+			readonly kind: "network_refused";
+			readonly host: string;
+			readonly port?: number;
+			readonly method?: string;
+			readonly reason: string;
+			readonly source: "proxy" | "tool";
+	  };
 
 export const TranscriptPart = z.discriminatedUnion("kind", [
 	z.strictObject({ kind: z.literal("text"), text: z.string() }),

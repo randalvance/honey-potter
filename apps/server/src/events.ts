@@ -14,7 +14,7 @@ import {
 import { PlaybookId } from "./modules/playbooks/model.ts";
 import { ProjectId } from "./modules/projects/model.ts";
 import { QuestionId } from "./modules/questions/model.ts";
-import { RunId, TranscriptPart } from "./modules/runs/model.ts";
+import { PackageManager, RunId, TranscriptPart } from "./modules/runs/model.ts";
 import { End, Outcome, StepId, WorkflowId } from "./modules/workflows/model.ts";
 
 /** A position in the event log. It only grows and is never reused, so a client can hold it across restarts. */
@@ -53,6 +53,35 @@ export const ServerEvent = z.discriminatedUnion("type", [
 		agentId: AgentId,
 		playbookId: PlaybookId.optional(),
 		brief: z.string(),
+	}),
+	/** The project's setup command started, succeeded, or failed in the run's worktree before the first step. */
+	z.object({
+		type: z.literal("run.setup"),
+		runId: RunId,
+		command: z.string(),
+		status: z.enum(["started", "succeeded", "failed"]),
+		exitCode: z.number().int().optional(),
+		output: z.string().optional(),
+	}),
+	/** A package install ran or was refused during a run's setup or agent session. */
+	z.object({
+		type: z.literal("run.install"),
+		runId: RunId,
+		manager: PackageManager,
+		command: z.string(),
+		source: z.enum(["setup", "agent"]),
+		outcome: z.enum(["started", "succeeded", "failed", "refused"]),
+		detail: z.string().optional(),
+	}),
+	/** A run's command or tool attempted to reach a host outside the allowed package registries and was refused. */
+	z.object({
+		type: z.literal("run.network.refused"),
+		runId: RunId,
+		host: z.string(),
+		port: z.number().int().optional(),
+		method: z.string().optional(),
+		reason: z.string(),
+		source: z.enum(["proxy", "tool"]),
 	}),
 	/** A playbook was created, updated, or deleted. */
 	z.object({ type: z.literal("playbook.changed"), playbookId: PlaybookId }),

@@ -18,6 +18,9 @@ export function runsRoute(runs: Runs) {
 		.get("/:runId/parts", validate("param", RunParam), (c) =>
 			c.json({ parts: runs.parts(c.req.valid("param").runId) }, 200),
 		)
+		.get("/:runId/activity", validate("param", RunParam), (c) =>
+			c.json({ entries: runs.activity(c.req.valid("param").runId) }, 200),
+		)
 		.post("/:runId/cancel", validate("param", RunParam), (c) =>
 			c.json({ run: runs.cancel(c.req.valid("param").runId) }, 200),
 		);

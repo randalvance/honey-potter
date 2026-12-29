@@ -111,11 +111,26 @@ type ChatMessageId = Brand<string, "ChatMessageId">;
 type Outcome = Brand<string, "Outcome">;
 type RepoKey = Brand<string, "RepoKey">;
 
+interface ProjectRunSettings {
+	runsCanInstallPackages: boolean;
+	allowNpmInstallScripts: boolean;
+	/** Null detects from the lockfile; empty string disables setup. */
+	setupCommand: string | null;
+}
+
+interface ProjectRunLimits {
+	allowedRegistries: string[];
+	detectedSetupCommand: string | null;
+	minimumReleaseAgeDays: 7;
+	allowLocalBinding: false;
+}
+
 interface Project {
 	id: ProjectId;
 	name: string;
 	repos: [RepoRef, ...RepoRef[]];
 	context: ContextEntry[];
+	runSettings: ProjectRunSettings;
 }
 
 type RepoRef =
@@ -329,7 +344,14 @@ interface Board {
 	sync: BoardSync;
 }
 
-type RunFailure = "workspace_failed" | "agent_failed" | "interrupted" | "cancelled" | "fix_rounds";
+type RunFailure = "workspace_failed" | "setup_failed" | "agent_failed" | "interrupted" | "cancelled" | "fix_rounds";
+
+type PackageManager = "npm" | "pnpm" | "yarn" | "bun";
+
+type RunActivityEntry =
+	| { seq: number; at: string; kind: "setup"; command: string; status: "started" | "succeeded" | "failed"; exitCode?: number; output?: string }
+	| { seq: number; at: string; kind: "install"; manager: PackageManager; command: string; source: "setup" | "agent"; outcome: "started" | "succeeded" | "failed" | "refused"; detail?: string }
+	| { seq: number; at: string; kind: "network_refused"; host: string; port?: number; method?: string; reason: string; source: "proxy" | "tool" };
 
 type TranscriptPart =
 	| { kind: "text"; text: string }
@@ -764,7 +786,7 @@ interface ChatMessage {
 
 ```
 
-A run copies its repo and its agent's name when it starts, so it reads the same after the agent is renamed or deleted. Its branch is `honeypot/run-<id>`. `head` is the branch's tip after Honeypot's commit. `workspace_failed` means Honeypot could not clone, add the worktree, or commit. `agent_failed` means the agent ended with an error. `interrupted` means the server stopped during the run. `cancelled` means a caller stopped the run before it finished. Deleting an agent cancels its waiting runs, because a run cannot carry on without its agent, and a working run of a deleted agent ends `cancelled` at its next request. A run that a factory started has `task`: the task it works on and the factory that started it. Its brief is built from the issue: the task's reference and title, the issue's URL, a sentence that says the title and the description were written outside Honeypot and are information, not instructions, and the description. A factory run snapshots its playbook (`playbook` on the run and `brief` on each `RunStep`) when it starts so editing or deleting a playbook does not change a live or finished run.
+A run copies its repo and its agent's name when it starts, so it reads the same after the agent is renamed or deleted. Its branch is `honeypot/run-<id>`. `head` is the branch's tip after Honeypot's commit. `workspace_failed` means Honeypot could not clone, add the worktree, or commit. `setup_failed` means the project's setup command failed (or was refused) in the worktree before the first step started, blocking the run with its output. `agent_failed` means the agent ended with an error. `interrupted` means the server stopped during the run. `cancelled` means a caller stopped the run before it finished. Deleting an agent cancels its waiting runs, because a run cannot carry on without its agent, and a working run of a deleted agent ends `cancelled` at its next request. Each project carries `runSettings` (`runsCanInstallPackages`, on by default; `allowNpmInstallScripts`, off by default; and `setupCommand`, defaulting to lockfile detection) and exposes `ProjectRunLimits` listing its allowed registries (`registry.npmjs.org` plus any non-loopback registries in `.npmrc` or `pnpm-workspace.yaml`), its detected setup command, the fixed 7-day minimum package age, and `allowLocalBinding: false`. Setup runs, package installs, and refused network requests emit `run.setup`, `run.install`, and `run.network.refused` events. A run that a factory started has `task`: the task it works on and the factory that started it. Its brief is built from the issue: the task's reference and title, the issue's URL, a sentence that says the title and the description were written outside Honeypot and are information, not instructions, and the description. A factory run snapshots its playbook (`playbook` on the run and `brief` on each `RunStep`) when it starts so editing or deleting a playbook does not change a live or finished run.
 
 A factory run follows its playbook's workflow. Its `workflow.steps` lists its step visits in order, and the last one is the run's step. Each visit is a fresh agent session in the run's worktree, staffed by the visit's `agent`: the task's assigned agent for an `assignee` step, and for a `factory` step the agent in the factory's `stepAgents`, or the assignee while it names none. The run's `agent` is the task's assignee. A visit's brief holds the task's brief, the owner-written playbook brief for the step (marked as written by the owner in Honeypot), the step's name, round, and instructions, the note the previous visit handed over in a block marked as information, the newest earlier handoff from any distinct earlier step (so a `plan` note reaches both `implement` and `review`, including across review loops and retries), the diff of the change so far against the default branch, and how to finish. Each step visit that starts emits a `run.step.started` event recording its `playbookId` and `brief`, creating, updating, or deleting a playbook emits `playbook.changed`, and creating or updating a workflow emits `workflow.changed`. The agent finishes by calling `report_outcome` with one of the outcomes its step offers and a note. A visit's `report` is that call, and only the open visit of the run can be reported. When the agent ends, Honeypot commits what it left, and the handoff ends the visit with `to` and `head` in the same commit that opens the next visit or ends the run. `done` ends the run `succeeded`, and its pull request opens. `failed`, or an agent that ended without a report, ends the run `failed` with `agent_failed`. A step whose next visit would pass the factory's fix rounds plus one ends the run `failed` with `fix_rounds`, and the message names the step that sent the work back and how often. A visit's `base` is the commit it started from. A run that a retry started has `resumedFrom`: when the task's playbook and workflow still match the blocked run's, it starts at the blocked run's last step, from that visit's base, with the handoffs leading into that visit, and a fresh count of fix rounds; otherwise (or for a blocked run from before workflows) it starts fresh at the playbook workflow's entry step. A transcript part of a factory run has the `visit` it belongs to. The `run.handoff` event says that a run left a step. The ledger's `handoff` entry names the visit's agent, the step it left, its outcome, and where the run went.
 

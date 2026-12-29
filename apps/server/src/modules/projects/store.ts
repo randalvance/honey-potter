@@ -3,6 +3,10 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import type { Database, Reader } from "../../db.ts";
 import type { ServerEvent } from "../../events.ts";
 import { ApiError, notFound } from "../../http.ts";
+import {
+	inspectProjectRunLimits,
+	MIN_RELEASE_AGE_DAYS,
+} from "../runs/packages.ts";
 import type { GitHub } from "./github.ts";
 import type { LocalRepos } from "./local.ts";
 import {
@@ -13,6 +17,8 @@ import {
 	type NewProject,
 	type Project,
 	ProjectId,
+	type ProjectPatch,
+	type ProjectRunLimits,
 	type ProjectSummary,
 	type RepoInspection,
 	type RepoKey,
@@ -29,7 +35,9 @@ export interface Projects {
 	list(): ProjectSummary[];
 	get(id: ProjectId): Project;
 	create(input: NewProject): Promise<Project>;
-	rename(id: ProjectId, name: string): ProjectSummary;
+	update(id: ProjectId, patch: ProjectPatch): Project;
+	/** Inspects the project's repos for allowed registries and lockfile-detected setup command. */
+	runLimits(id: ProjectId): Promise<ProjectRunLimits>;
 	/** Idempotent. A repo already attached returns the stored one and writes nothing. */
 	attachRepo(id: ProjectId, source: RepoSource): Promise<RepoRef>;
 	/** Idempotent. Detaching the last repo is a `conflict`, decided in the same transaction as the delete. */
@@ -57,6 +65,7 @@ export function createProjects(deps: {
 	readonly db: Database;
 	readonly github: GitHub;
 	readonly local: LocalRepos;
+	readonly workspaceDir?: string;
 }): Projects {
 	const { db, github, local } = deps;
 	/**
@@ -88,29 +97,38 @@ export function createProjects(deps: {
 		return row;
 	};
 
-	const get = (id: ProjectId): Project => {
-		const row = requireProject(db.read, id);
-		return {
-			...row,
-			repos: nonEmpty(reposByProject(db.read, id).get(id)),
-			context: db.read
-				.select({
-					id: contextEntries.id,
-					title: contextEntries.title,
-					body: contextEntries.body,
-				})
-				.from(contextEntries)
-				.where(eq(contextEntries.projectId, id))
-				.orderBy(asc(rowid))
-				.all(),
-		};
-	};
+	const toProject = (
+		read: Reader,
+		row: typeof projects.$inferSelect,
+	): Project => ({
+		id: row.id,
+		name: row.name,
+		repos: nonEmpty(reposByProject(read, row.id).get(row.id)),
+		context: read
+			.select({
+				id: contextEntries.id,
+				title: contextEntries.title,
+				body: contextEntries.body,
+			})
+			.from(contextEntries)
+			.where(eq(contextEntries.projectId, row.id))
+			.orderBy(asc(rowid))
+			.all(),
+		runSettings: {
+			runsCanInstallPackages: row.runsCanInstallPackages,
+			allowNpmInstallScripts: row.allowNpmInstallScripts,
+			setupCommand: row.setupCommand,
+		},
+	});
+
+	const get = (id: ProjectId): Project =>
+		toProject(db.read, requireProject(db.read, id));
 
 	return {
 		list() {
 			const repos = reposByProject(db.read);
 			return db.read
-				.select()
+				.select({ id: projects.id, name: projects.name })
 				.from(projects)
 				.orderBy(asc(rowid))
 				.all()
@@ -132,22 +150,47 @@ export function createProjects(deps: {
 			return get(id);
 		},
 
-		rename(id, name) {
+		update(id, patch) {
 			return db.commit((tx) => {
 				const row = requireProject(tx, id);
-				if (row.name !== name) {
-					tx.update(projects).set({ name }).where(eq(projects.id, id)).run();
-				}
-				const summary = {
-					id,
-					name,
-					repos: nonEmpty(reposByProject(tx, id).get(id)),
+				const next = {
+					name: patch.name ?? row.name,
+					runsCanInstallPackages:
+						patch.runsCanInstallPackages ?? row.runsCanInstallPackages,
+					allowNpmInstallScripts:
+						patch.allowNpmInstallScripts ?? row.allowNpmInstallScripts,
+					setupCommand:
+						patch.setupCommand !== undefined
+							? patch.setupCommand
+							: row.setupCommand,
 				};
+				const same =
+					next.name === row.name &&
+					next.runsCanInstallPackages === row.runsCanInstallPackages &&
+					next.allowNpmInstallScripts === row.allowNpmInstallScripts &&
+					next.setupCommand === row.setupCommand;
+				if (!same) {
+					tx.update(projects).set(next).where(eq(projects.id, id)).run();
+				}
 				return {
-					value: summary,
-					events: row.name === name ? [] : changed(id),
+					value: toProject(tx, { ...row, ...next }),
+					events: same ? [] : changed(id),
 				};
 			});
+		},
+
+		async runLimits(id) {
+			const project = get(id);
+			const inspected = await inspectProjectRunLimits(
+				project.repos,
+				deps.workspaceDir ?? "",
+			);
+			return {
+				allowedRegistries: inspected.allowedRegistries,
+				detectedSetupCommand: inspected.detectedSetupCommand,
+				minimumReleaseAgeDays: MIN_RELEASE_AGE_DAYS,
+				allowLocalBinding: false,
+			};
 		},
 
 		async attachRepo(id, source) {

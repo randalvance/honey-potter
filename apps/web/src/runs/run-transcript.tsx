@@ -2,11 +2,12 @@ import type {
 	PermissionRequest,
 	Question,
 	Run,
+	RunActivityEntry,
 	RunStep,
 	StoredTranscriptPart,
 	Workflow,
 } from "@honeypot/server/api";
-import { AgentAvatar, Shimmer } from "@primepaw/ui";
+import { AgentAvatar, Badge, Shimmer } from "@primepaw/ui";
 import { useQuery } from "@tanstack/react-query";
 import { TranscriptParts } from "@/components/transcript-parts";
 import { outcomeWord, stepName } from "@/factory/step-track";
@@ -35,6 +36,7 @@ export function RunTranscript({
 	onStop?: () => void;
 }) {
 	const parts = useQuery(runQueries.parts(run.id));
+	const activity = useQuery(runQueries.activity(run.id));
 	const read = useQuery({
 		...workflowQueries.detail(run.workflow?.id ?? ("" as Workflow["id"])),
 		enabled: run.workflow !== undefined && given === undefined,
@@ -56,11 +58,15 @@ export function RunTranscript({
 	);
 	const notes = decisionNotes(decisions.data ?? []);
 	const stored = parts.data ?? [];
+	const activityEntries = activity.data ?? [];
 	const visits = run.workflow?.steps ?? [];
 	return (
 		<>
 			{notice}
 			<FormError error={parts.error} />
+			{activityEntries.length > 0 && (
+				<RunActivitySection entries={activityEntries} />
+			)}
 			{visits.length > 0 ? (
 				visits.map((visit, index) => (
 					<StepSection
@@ -71,10 +77,13 @@ export function RunTranscript({
 						parts={stored.filter((entry) => (entry.visit ?? 0) === visit.visit)}
 						live={isRunning && index === visits.length - 1}
 						streaming={isRunning && !isWaiting && index === visits.length - 1}
-						unstarted={
+						unstartedReason={
 							run.state.kind === "failed" &&
-							run.state.reason === "fix_rounds" &&
-							index === visits.length - 1
+							index === visits.length - 1 &&
+							(run.state.reason === "fix_rounds" ||
+								run.state.reason === "setup_failed")
+								? run.state.reason
+								: undefined
 						}
 						notes={notes}
 					/>
@@ -113,6 +122,79 @@ export function RunTranscript({
 	);
 }
 
+function RunActivitySection({
+	entries,
+}: {
+	entries: readonly RunActivityEntry[];
+}) {
+	return (
+		<section
+			aria-label="Setup and package activity"
+			className="flex flex-col gap-2 rounded-lg border bg-muted/30 p-3"
+		>
+			<h3 className="text-xs font-medium text-muted-foreground">
+				Setup and package activity
+			</h3>
+			<ul className="flex flex-col gap-2 text-xs">
+				{entries.map((entry) => (
+					<li key={entry.seq} className="flex flex-col gap-1">
+						{entry.kind === "setup" ? (
+							<>
+								<div className="flex flex-wrap items-center gap-2">
+									<Badge
+										variant={
+											entry.status === "failed" ? "destructive" : "outline"
+										}
+									>
+										Setup {entry.status}
+										{entry.exitCode !== undefined && entry.status !== "started"
+											? ` (${entry.exitCode})`
+											: ""}
+									</Badge>
+									<code className="font-mono">{entry.command}</code>
+								</div>
+								{entry.output && (
+									<pre className="max-h-60 overflow-auto rounded bg-muted px-2.5 py-2 font-mono text-xs whitespace-pre-wrap">
+										{entry.output}
+									</pre>
+								)}
+							</>
+						) : entry.kind === "install" ? (
+							<div className="flex flex-wrap items-center gap-2">
+								<Badge
+									variant={
+										entry.outcome === "failed" || entry.outcome === "refused"
+											? "destructive"
+											: "outline"
+									}
+								>
+									{entry.manager} {entry.outcome} ({entry.source})
+								</Badge>
+								<code className="font-mono">{entry.command}</code>
+								{entry.detail && (
+									<span className="text-muted-foreground">{entry.detail}</span>
+								)}
+							</div>
+						) : (
+							<div className="flex flex-wrap items-center gap-2">
+								<Badge variant="destructive">
+									Network refused ({entry.source})
+								</Badge>
+								<code className="font-mono">
+									{entry.method ? `${entry.method} ` : ""}
+									{entry.host}
+									{entry.port ? `:${entry.port}` : ""}
+								</code>
+								<span className="text-muted-foreground">{entry.reason}</span>
+							</div>
+						)}
+					</li>
+				))}
+			</ul>
+		</section>
+	);
+}
+
 function StepSection({
 	visit,
 	visits,
@@ -120,7 +202,7 @@ function StepSection({
 	parts,
 	live,
 	streaming,
-	unstarted,
+	unstartedReason,
 	notes,
 }: {
 	visit: RunStep;
@@ -129,8 +211,8 @@ function StepSection({
 	parts: readonly StoredTranscriptPart[];
 	live: boolean;
 	streaming: boolean;
-	/** The visit past the fix rounds, which never started. Retry starts there. */
-	unstarted: boolean;
+	/** Set when the visit never started because fix rounds were exhausted or setup failed. */
+	unstartedReason?: "fix_rounds" | "setup_failed" | undefined;
 	notes: ReadonlyMap<string, string>;
 }) {
 	const name = workflow ? stepName(workflow, visit.step) : visit.step;
@@ -164,7 +246,11 @@ function StepSection({
 				/>
 			) : live ? (
 				<Shimmer className="text-sm">Working…</Shimmer>
-			) : unstarted ? (
+			) : unstartedReason === "setup_failed" ? (
+				<p className="text-xs text-muted-foreground">
+					Not started: the setup command failed before this step began.
+				</p>
+			) : unstartedReason === "fix_rounds" ? (
 				<p className="text-xs text-muted-foreground">
 					Not started: the task ran out of fix rounds. Retry starts here, with
 					the last note.
