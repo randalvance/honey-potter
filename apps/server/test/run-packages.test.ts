@@ -26,7 +26,10 @@ import {
 	type RefusedNetworkRequest,
 	startRegistryProxy,
 } from "../src/modules/runs/registry-proxy.ts";
-import { runSandboxedCommand } from "../src/modules/runs/sandbox.ts";
+import {
+	buildBwrapArgs,
+	runSandboxedCommand,
+} from "../src/modules/runs/sandbox.ts";
 import { git, initRepo } from "./git.ts";
 import { startGitHubStub } from "./github-stub.ts";
 import { allowEdits, startFresh, tempDbPath } from "./support.ts";
@@ -318,6 +321,10 @@ test("lockfile setup detection picks pnpm or npm defaults and bypass detection c
 		manager: "pnpm",
 		command: "pnpm install --frozen-lockfile",
 	});
+	expect(detectInstallCommand("corepack pnpm install")).toEqual({
+		manager: "pnpm",
+		command: "corepack pnpm install",
+	});
 	expect(detectInstallCommand("npm test")).toBeUndefined();
 
 	expect(
@@ -325,6 +332,10 @@ test("lockfile setup detection picks pnpm or npm defaults and bypass detection c
 	).toBeDefined();
 	expect(
 		checkPackageManagerBypass("pnpm install --config.minimum-release-age=0"),
+	).toBeDefined();
+	expect(checkPackageManagerBypass("corepack pnpm install")).toBeDefined();
+	expect(
+		checkPackageManagerBypass("/usr/bin/corepack yarn add foo"),
 	).toBeDefined();
 	expect(
 		checkPackageManagerBypass("npm install --no-ignore-scripts foo", {
@@ -342,6 +353,27 @@ test("lockfile setup detection picks pnpm or npm defaults and bypass detection c
 	expect(
 		checkPackageManagerBypass("pnpm install --frozen-lockfile"),
 	).toBeUndefined();
+
+	const bwrapWithProxy = buildBwrapArgs(
+		{
+			command: "pnpm install",
+			cwd: "/tmp/work",
+			access: {
+				write: ["/tmp/work"],
+				read: [],
+				commands: { read: [], write: [] },
+			},
+			hiddenDirs: [],
+			httpProxyPort: 45678,
+			socksProxyPort: 45679,
+		},
+		{ httpSock: "/tmp/bridge/http.sock", socksSock: "/tmp/bridge/socks.sock" },
+	);
+	expect(
+		bwrapWithProxy,
+		"Linux bwrap always isolates the network namespace even when a proxy is configured",
+	).toContain("--unshare-net");
+	expect(bwrapWithProxy).toContain("/tmp/bridge/http.sock");
 });
 
 test("registry proxy allows configured registry host and refuses GitHub, arbitrary hosts, private IPs, and SOCKS5", async () => {
@@ -655,6 +687,24 @@ test("unsupported npm/pnpm versions refuse installs with a clear message instead
 	});
 	expect(pnpmRefused.exitCode).toBe(1);
 	expect(pnpmRefused.output).toContain("10.16.0");
+
+	const corepackRefused = await runSandboxedCommand({
+		command: "corepack pnpm install",
+		cwd: work,
+		access: {
+			write: [work],
+			read: [],
+			commands: {
+				read: [...prepared.readPaths],
+				write: [...prepared.writePaths],
+			},
+		},
+		hiddenDirs: [],
+		env: prepared.env,
+		requireSandbox: false,
+	});
+	expect(corepackRefused.exitCode).toBe(1);
+	expect(corepackRefused.output).toContain("Honeypot refused corepack");
 });
 
 test("project settings, setup command failure blocking, setup success logging, and runsCanInstallPackages off work end to end", async () => {

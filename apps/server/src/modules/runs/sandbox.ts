@@ -1,7 +1,18 @@
-import { spawn } from "node:child_process";
-import { accessSync, constants as fsConstants } from "node:fs";
-import { homedir, platform } from "node:os";
-import { dirname, resolve } from "node:path";
+import { spawn, spawnSync } from "node:child_process";
+import {
+	accessSync,
+	constants as fsConstants,
+	mkdtempSync,
+	rmSync,
+} from "node:fs";
+import {
+	createConnection,
+	createServer as createNetServer,
+	type Server as NetServer,
+	type Socket,
+} from "node:net";
+import { homedir, platform, tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { type FolderAccess, real } from "./access.ts";
 
 export interface SandboxedCommandOptions {
@@ -58,8 +69,7 @@ export async function runSandboxedCommand(
 	}
 	if (os === "linux" && findBinary("bwrap")) {
 		const bwrap = findBinary("bwrap") as string;
-		const args = buildBwrapArgs(options);
-		return execCaptured(bwrap, args, options, env, true);
+		return runLinuxBwrap(bwrap, options, env);
 	}
 	if (options.requireSandbox) {
 		throw new Error(
@@ -189,9 +199,29 @@ export function buildSeatbeltProfile(
 	return lines.join("\n");
 }
 
-function buildBwrapArgs(options: SandboxedCommandOptions): string[] {
+/**
+ * Builds bubblewrap arguments for Linux. Always passes `--unshare-net` so the command cannot
+ * bypass the proxy to reach external hosts or host loopback services. When `proxyBridge` is set,
+ * only the single Unix domain socket bridged to Honeypot's loopback proxy crosses into the sandbox.
+ */
+export function buildBwrapArgs(
+	options: Pick<
+		SandboxedCommandOptions,
+		| "command"
+		| "cwd"
+		| "access"
+		| "hiddenDirs"
+		| "httpProxyPort"
+		| "socksProxyPort"
+	>,
+	proxyBridge?: {
+		readonly httpSock: string;
+		readonly socksSock?: string;
+	},
+): string[] {
 	const args: string[] = [
 		"--die-with-parent",
+		"--unshare-net",
 		"--ro-bind",
 		"/",
 		"/",
@@ -226,8 +256,23 @@ function buildBwrapArgs(options: SandboxedCommandOptions): string[] {
 		const abs = resolve(dir);
 		args.push("--bind", abs, abs);
 	}
-	if (options.httpProxyPort === undefined) {
-		args.push("--unshare-net");
+	if (proxyBridge !== undefined) {
+		args.push("--bind", proxyBridge.httpSock, proxyBridge.httpSock);
+		if (proxyBridge.socksSock !== undefined) {
+			args.push("--bind", proxyBridge.socksSock, proxyBridge.socksSock);
+		}
+		args.push(
+			"--chdir",
+			resolve(options.cwd),
+			"--",
+			process.execPath,
+			"-e",
+			bwrapProxyBridgeScript,
+			proxyBridge.httpSock,
+			proxyBridge.socksSock ?? "",
+			options.command,
+		);
+		return args;
 	}
 	args.push(
 		"--chdir",
@@ -238,6 +283,141 @@ function buildBwrapArgs(options: SandboxedCommandOptions): string[] {
 		options.command,
 	);
 	return args;
+}
+
+const bwrapProxyBridgeScript = `
+const net = require("node:net");
+const { spawn } = require("node:child_process");
+const [httpSock, socksSock, cmd] = process.argv.slice(1);
+function bridge(sockPath) {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer((client) => {
+      client.on("error", () => {});
+      const upstream = net.createConnection(sockPath);
+      upstream.on("error", () => client.destroy());
+      client.pipe(upstream);
+      upstream.pipe(client);
+    });
+    srv.once("error", reject);
+    srv.listen(0, "127.0.0.1", () => resolve({ srv, port: srv.address().port }));
+  });
+}
+(async () => {
+  const http = await bridge(httpSock);
+  const socks = socksSock ? await bridge(socksSock) : undefined;
+  const proxyUrl = "http://127.0.0.1:" + http.port;
+  const env = {
+    ...process.env,
+    HTTP_PROXY: proxyUrl,
+    http_proxy: proxyUrl,
+    HTTPS_PROXY: proxyUrl,
+    https_proxy: proxyUrl,
+    npm_config_proxy: proxyUrl,
+    npm_config_https_proxy: proxyUrl,
+  };
+  if (socks) {
+    const socksUrl = "socks5h://127.0.0.1:" + socks.port;
+    env.ALL_PROXY = socksUrl;
+    env.all_proxy = socksUrl;
+  }
+  const child = spawn("/bin/sh", ["-c", cmd], { stdio: "inherit", env });
+  child.once("exit", (code, sig) => {
+    http.srv.close();
+    socks?.srv.close();
+    process.exit(code ?? (sig ? 128 : 1));
+  });
+})();
+`;
+
+async function runLinuxBwrap(
+	bwrap: string,
+	options: SandboxedCommandOptions,
+	env: Record<string, string>,
+): Promise<SandboxedCommandResult> {
+	// Verify user/net namespaces work (e.g. Docker default AppArmor profiles may block bwrap).
+	const probe = spawnSync(
+		bwrap,
+		["--unshare-net", "--ro-bind", "/", "/", "true"],
+		{
+			stdio: "ignore",
+		},
+	);
+	if (probe.status !== 0) {
+		if (options.requireSandbox) {
+			throw new Error(
+				"Honeypot cannot start bubblewrap (--unshare-net) in this environment.",
+			);
+		}
+		return execCaptured(
+			"/bin/sh",
+			["-c", options.command],
+			options,
+			env,
+			false,
+		);
+	}
+	if (options.httpProxyPort === undefined) {
+		const args = buildBwrapArgs(options);
+		return execCaptured(bwrap, args, options, env, true);
+	}
+	const bridgeDir = mkdtempSync(join(tmpdir(), "honeypot-bwrap-"));
+	const httpSock = join(bridgeDir, "http.sock");
+	const socksSock =
+		options.socksProxyPort === undefined
+			? undefined
+			: join(bridgeDir, "socks.sock");
+	const bridges: { close(): Promise<void> }[] = [];
+	try {
+		bridges.push(await startUnixToTcpBridge(httpSock, options.httpProxyPort));
+		if (socksSock !== undefined && options.socksProxyPort !== undefined) {
+			bridges.push(
+				await startUnixToTcpBridge(socksSock, options.socksProxyPort),
+			);
+		}
+		const args = buildBwrapArgs(options, {
+			httpSock,
+			...(socksSock === undefined ? {} : { socksSock }),
+		});
+		return await execCaptured(bwrap, args, options, env, true);
+	} finally {
+		await Promise.all(bridges.map((b) => b.close()));
+		rmSync(bridgeDir, { recursive: true, force: true });
+	}
+}
+
+function startUnixToTcpBridge(
+	sockPath: string,
+	targetPort: number,
+): Promise<{ close(): Promise<void> }> {
+	const sockets = new Set<Socket>();
+	const server: NetServer = createNetServer((client) => {
+		sockets.add(client);
+		client.on("error", () => {});
+		client.once("close", () => sockets.delete(client));
+		const upstream = createConnection({ host: "127.0.0.1", port: targetPort });
+		sockets.add(upstream);
+		upstream.on("error", () => client.destroy());
+		upstream.once("close", () => {
+			sockets.delete(upstream);
+			client.destroy();
+		});
+		client.once("close", () => upstream.destroy());
+		client.pipe(upstream);
+		upstream.pipe(client);
+	});
+	return new Promise((resolvePromise, rejectPromise) => {
+		server.once("error", rejectPromise);
+		server.listen(sockPath, () => {
+			server.off("error", rejectPromise);
+			resolvePromise({
+				close: () =>
+					new Promise<void>((done) => {
+						for (const s of sockets) s.destroy();
+						server.close(() => done());
+					}),
+			});
+		});
+	});
 }
 
 function execCaptured(

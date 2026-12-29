@@ -532,6 +532,7 @@ export async function prepareRunPackages(options: {
 			findOnPath("yarn", pathEnv, binDir),
 		),
 		bun: buildUnsupportedManagerShim("bun", findOnPath("bun", pathEnv, binDir)),
+		corepack: buildCorepackShim(),
 	};
 
 	await Promise.all(
@@ -856,6 +857,13 @@ ${
 `;
 }
 
+function buildCorepackShim(): string {
+	return `#!/bin/sh
+echo "Honeypot refused corepack: run npm or pnpm directly so Honeypot's 7-day minimum package age and registry limits apply." >&2
+exit 1
+`;
+}
+
 const installSubcommands: Record<PackageManager, RegExp> = {
 	npm: /^(i|install|ci|add|in|ins|inst|insta|instal|update|up|upgrade|it|install-test|ic|install-clean|exec|create|init)$/,
 	pnpm: /^(i|install|add|up|update|upgrade|fetch|dlx|create|it|install-test|import)$/,
@@ -888,9 +896,35 @@ export function detectInstallCommand(
 		}
 		const programRaw = tokens[index];
 		if (!programRaw) continue;
-		const program = programRaw.includes("/")
+		let program = programRaw.includes("/")
 			? programRaw.slice(programRaw.lastIndexOf("/") + 1)
 			: programRaw;
+		if (program === "corepack") {
+			const nextIndex = tokens.findIndex(
+				(token, i) => i > index && !token.startsWith("-"),
+			);
+			const delegated = nextIndex === -1 ? undefined : tokens[nextIndex];
+			if (
+				delegated === "npm" ||
+				delegated === "pnpm" ||
+				delegated === "npx" ||
+				delegated === "pnpx" ||
+				delegated === "yarn" ||
+				delegated === "bun"
+			) {
+				program = delegated;
+				index = nextIndex;
+			} else if (
+				delegated === "install" ||
+				delegated === "prepare" ||
+				delegated === "up" ||
+				delegated === "use"
+			) {
+				return { manager: "pnpm", command: segment };
+			} else {
+				continue;
+			}
+		}
 		if (program === "npx") {
 			return { manager: "npm", command: segment };
 		}
@@ -923,7 +957,9 @@ const bypassEnvPattern =
 	/(?:^|\s)(npm_config_min_release_age=|npm_config_before=|npm_config_min_release_age_exclude=|npm_config_minimum_release_age=|pnpm_config_minimum_release_age=|npm_config_userconfig=|npm_config_ignore_scripts=)/i;
 
 const directManagerPathPattern =
-	/(?:^|\s)\S+\/(npm|pnpm|npx|pnpx|yarn|bun)(?:\s|$)/;
+	/(?:^|\s)\S+\/(npm|pnpm|npx|pnpx|yarn|bun|corepack)(?:\s|$)/;
+
+const corepackInvokePattern = /(?:^|\s)corepack(?:\s|$)/;
 
 /**
  * Checks a Bash command for attempts to weaken Honeypot's 7-day minimum package age
@@ -947,6 +983,9 @@ export function checkPackageManagerBypass(
 		}
 		if (directManagerPathPattern.test(segment)) {
 			return "Run npm or pnpm by name so Honeypot's run-scoped package limits apply; invoking a package manager by path is not allowed.";
+		}
+		if (corepackInvokePattern.test(segment)) {
+			return "Honeypot refuses corepack in runs because it can bypass Honeypot's 7-day minimum package age and run-scoped package limits. Run npm or pnpm directly.";
 		}
 		if (/(?:^|\s)PATH=/.test(segment) && detectInstallCommand(segment)) {
 			return "Changing PATH before a package install is not allowed because it bypasses Honeypot's package limits.";
