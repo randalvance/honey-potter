@@ -14,6 +14,10 @@ import type { ProjectId } from "../projects/model.ts";
 import { askToolCall, type QuestionsStore } from "../questions/store.ts";
 import { checkFileTool } from "../runs/access.ts";
 import type { RunId } from "../runs/model.ts";
+import {
+	checkPackageManagerBypass,
+	detectInstallCommand,
+} from "../runs/packages.ts";
 import type { GateCall, GateVerdict, PermissionGate } from "../runs/runtime.ts";
 import { readCall } from "./calls.ts";
 import {
@@ -67,6 +71,8 @@ export interface GateScope {
 	readonly projectId?: ProjectId;
 	/** Reads the factory's current trust profile for a factory run. Unset for chats and plain runs. */
 	readonly trustProfile?: (read: Reader) => TrustProfile;
+	/** Whether the project allows npm install scripts during runs. Unset/false refuses `--no-ignore-scripts`. */
+	readonly allowNpmInstallScripts?: boolean;
 }
 
 /** What a chat or run that the server found on start still owes its request or question. */
@@ -510,15 +516,41 @@ export function createPermissions(deps: {
 			};
 			const read = readCall(call.tool, call.input, context);
 			if (read.type === "internal") return { value: { kind: "allow" }, events };
+			const packageBypass =
+				scope.owner.kind === "run" &&
+				call.tool === "Bash" &&
+				typeof call.input.command === "string"
+					? checkPackageManagerBypass(call.input.command, {
+							...(scope.allowNpmInstallScripts === undefined
+								? {}
+								: { allowNpmInstallScripts: scope.allowNpmInstallScripts }),
+						})
+					: undefined;
 			const refusal =
 				limit.kind === "deny"
 					? limit.reason
 					: read.type === "refused"
 						? read.reason
-						: undefined;
+						: packageBypass;
 			if (refusal !== undefined) {
 				const by: DecidedBy = { type: "limit", reason: refusal };
 				record(tx, scope, call, read.action, "denied", by);
+				if (
+					scope.owner.kind === "run" &&
+					packageBypass !== undefined &&
+					typeof call.input.command === "string"
+				) {
+					const detected = detectInstallCommand(call.input.command);
+					events.push({
+						type: "run.install",
+						runId: scope.owner.runId,
+						manager: detected?.manager ?? "npm",
+						command: call.input.command.trim(),
+						source: "agent",
+						outcome: "refused",
+						detail: packageBypass,
+					});
+				}
 				return {
 					value: {
 						kind: "deny",
@@ -542,6 +574,15 @@ export function createPermissions(deps: {
 			if (verdict.outcome === "deny") {
 				record(tx, scope, call, read.action, "denied", verdict.by);
 				const message = denialMessage(verdict.by);
+				if (scope.owner.kind === "run" && read.action.kind === "network") {
+					events.push({
+						type: "run.network.refused",
+						runId: scope.owner.runId,
+						host: read.action.target,
+						reason: message,
+						source: "tool",
+					});
+				}
 				if (
 					scope.owner.kind === "chat" &&
 					read.action.kind === boardKind &&

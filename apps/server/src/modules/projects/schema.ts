@@ -1,5 +1,11 @@
 import { sql } from "drizzle-orm";
-import { check, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import {
+	check,
+	integer,
+	primaryKey,
+	sqliteTable,
+	text,
+} from "drizzle-orm/sqlite-core";
 import type {
 	ContextId,
 	LocalOrigin,
@@ -11,6 +17,23 @@ import type {
 export const projects = sqliteTable("projects", {
 	id: text("id").$type<ProjectId>().primaryKey(),
 	name: text("name").notNull(),
+	/** Whether runs on this project may reach package registries. Default true. Chats always have full network deny. */
+	runsCanInstallPackages: integer("runs_can_install_packages", {
+		mode: "boolean",
+	})
+		.notNull()
+		.default(true),
+	/** Whether npm install scripts may run in this project's runs. Default false. pnpm keeps its own default. */
+	allowNpmInstallScripts: integer("allow_npm_install_scripts", {
+		mode: "boolean",
+	})
+		.notNull()
+		.default(false),
+	/**
+	 * Command run in the worktree before the first step under the same limits.
+	 * Null means auto-detect from the repo's lockfile; empty string disables setup.
+	 */
+	setupCommand: text("setup_command"),
 });
 
 export const projectRepos = sqliteTable(

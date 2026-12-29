@@ -142,6 +142,13 @@ export interface Resume {
 	readonly prompt?: string;
 }
 
+/** Run-scoped loopback proxy ports for package-registry-only network access. Never set for chats or curator passes. */
+export interface RunNetworkProxy {
+	readonly httpPort: number;
+	readonly socksPort: number;
+	readonly allowedRegistries: readonly string[];
+}
+
 /** Everything one agent needs to work one brief. The runs store builds it, so an adapter never reads the database. */
 export interface Session {
 	readonly runId: RunId;
@@ -154,6 +161,10 @@ export interface Session {
 	readonly access: FolderAccess;
 	/** The identity and no-signing variables for any git the agent runs. */
 	readonly gitEnv: Readonly<Record<string, string>>;
+	/** Run-scoped PATH/config/cache variables enforcing the 7-day minimum package age and isolating package caches. */
+	readonly packageEnv?: Readonly<Record<string, string>>;
+	/** Present only when the project allows package installs for runs. Absent means full network deny. */
+	readonly networkProxy?: RunNetworkProxy;
 	readonly agent: Agent;
 	readonly project: Pick<Project, "name" | "context">;
 	readonly repo: RepoRef;

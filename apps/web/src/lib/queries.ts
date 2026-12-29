@@ -39,6 +39,7 @@ function retryUnlessNotFound(failures: number, error: Error): boolean {
 export const projectKeys = {
 	list: ["projects", "list"] as const,
 	detail: (id: ProjectId) => ["projects", "detail", id] as const,
+	runLimits: (id: ProjectId) => ["projects", "run-limits", id] as const,
 	repoSources: ["repo-sources"] as const,
 };
 
@@ -115,6 +116,7 @@ export const runKeys = {
 	list: ["runs", "list"] as const,
 	detail: (id: RunId) => ["runs", "detail", id] as const,
 	parts: (id: RunId) => ["runs", "parts", id] as const,
+	activity: (id: RunId) => ["runs", "activity", id] as const,
 };
 
 export const boardKeys = {
@@ -186,6 +188,18 @@ export const projectQueries = {
 						}),
 					)
 				).project,
+		}),
+	runLimits: (id: ProjectId) =>
+		queryOptions({
+			queryKey: projectKeys.runLimits(id),
+			queryFn: async () =>
+				(
+					await unwrap(
+						client.api.projects[":projectId"]["run-limits"].$get({
+							param: { projectId: id },
+						}),
+					)
+				).limits,
 		}),
 };
 
@@ -298,6 +312,19 @@ export const runQueries = {
 						}),
 					)
 				).parts,
+			retry: retryUnlessNotFound,
+		}),
+	activity: (id: RunId) =>
+		queryOptions({
+			queryKey: runKeys.activity(id),
+			queryFn: async () =>
+				(
+					await unwrap(
+						client.api.runs[":runId"].activity.$get({
+							param: { runId: id },
+						}),
+					)
+				).entries,
 			retry: retryUnlessNotFound,
 		}),
 };
@@ -516,6 +543,7 @@ export const staleAfter: {
 	"project.changed": (event) => [
 		projectKeys.list,
 		projectKeys.detail(event.projectId),
+		projectKeys.runLimits(event.projectId),
 		projectKeys.repoSources,
 		// A board shows a project's name and the tasks of the repos it has now.
 		boardKeys.all,
@@ -542,6 +570,13 @@ export const staleAfter: {
 	// The handoff's commit also changed the run, which `run.changed` covers. A factory's ledger lists each handoff.
 	"run.handoff": () => [factoryKeys.all],
 	"run.step.started": (event) => [runKeys.detail(event.runId), factoryKeys.all],
+	"run.setup": (event) => [
+		runKeys.activity(event.runId),
+		runKeys.detail(event.runId),
+		factoryKeys.all,
+	],
+	"run.install": (event) => [runKeys.activity(event.runId)],
+	"run.network.refused": (event) => [runKeys.activity(event.runId)],
 	"playbook.changed": (event) => [
 		playbookKeys.list,
 		playbookKeys.detail(event.playbookId),

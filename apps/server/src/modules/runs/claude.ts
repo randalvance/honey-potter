@@ -18,6 +18,7 @@ import {
 	type CuratorEnd,
 	type CuratorSession,
 	type PermissionGate,
+	type RunNetworkProxy,
 	type RuntimeAdapter,
 	type Session,
 	type SessionEnd,
@@ -334,14 +335,17 @@ function runOptions(
 		session.scratch,
 		plugin,
 	);
+	const extraEnv = { ...session.gitEnv, ...session.packageEnv };
+	const allowedRegistries = session.networkProxy?.allowedRegistries;
 	const options: Options = {
 		cwd: session.cwd,
 		...confine(
 			access,
 			session.cwd,
 			deps.hiddenDirs,
-			session.gitEnv,
+			extraEnv,
 			session.permissions,
+			session.networkProxy,
 		),
 		...(session.resume === undefined
 			? {}
@@ -352,7 +356,7 @@ function runOptions(
 		systemPrompt: {
 			type: "preset",
 			preset: "claude_code",
-			append: `${briefing(session)}\n\n# Folder limits\n\n${describeAccess(access)}\n\n${permissionsBriefing}`,
+			append: `${briefing(session)}\n\n# Folder limits\n\n${describeAccess(access, allowedRegistries === undefined ? undefined : { allowedRegistries })}\n\n${permissionsBriefing}`,
 		},
 		settingSources: [],
 		strictMcpConfig: true,
@@ -362,7 +366,7 @@ function runOptions(
 		permissionMode,
 		disallowedTools,
 		maxTurns: 100,
-		env: agentEnv(session.scratch, session.gitEnv),
+		env: agentEnv(session.scratch, extraEnv),
 		abortController,
 	};
 	return { options, access };
@@ -519,8 +523,9 @@ function confine(
 	access: FolderAccess,
 	cwd: string,
 	hiddenDirs: readonly string[],
-	gitEnv: Readonly<Record<string, string>>,
+	extraEnv: Readonly<Record<string, string>>,
 	permissions: PermissionGate,
+	networkProxy?: RunNetworkProxy,
 ): Pick<Options, "sandbox" | "hooks"> {
 	return {
 		sandbox: {
@@ -529,6 +534,16 @@ function confine(
 			// A sandboxed command still needs Honeypot's check to allow it.
 			autoAllowBashIfSandboxed: false,
 			allowUnsandboxedCommands: false,
+			...(networkProxy === undefined
+				? {}
+				: {
+						network: {
+							httpProxyPort: networkProxy.httpPort,
+							socksProxyPort: networkProxy.socksPort,
+							// Kept off: macOS Seatbelt cannot restrict bind to 127.0.0.1 and would open localhost:* (ADR 0020).
+							allowLocalBinding: false,
+						},
+					}),
 			filesystem: {
 				denyRead: [homedir(), ...hiddenDirs],
 				allowRead: literal([
@@ -542,7 +557,7 @@ function confine(
 			},
 			credentials: {
 				envVars: Object.keys(process.env)
-					.filter((name) => !commandEnv.test(name) && !(name in gitEnv))
+					.filter((name) => !commandEnv.test(name) && !(name in extraEnv))
 					.map((name) => ({ name, mode: "deny" as const })),
 			},
 		},
@@ -581,17 +596,17 @@ function confine(
 	};
 }
 
+const strippedInheritedEnv =
+	/^(GITHUB_TOKEN|GH_TOKEN|CLAUDE_CODE_DROP_UNAVAILABLE_DEFERRED_TOOL|NPM_TOKEN|NODE_AUTH_TOKEN|HTTP_PROXY|HTTPS_PROXY|ALL_PROXY|http_proxy|https_proxy|all_proxy|npm_config_.*|pnpm_config_.*)$/i;
+
 function agentEnv(
 	scratch: string,
 	extra: Readonly<Record<string, string>>,
 ): Record<string, string | undefined> {
-	const {
-		GITHUB_TOKEN: _github,
-		GH_TOKEN: _gh,
-		// A resume must make its waiting call again, never drop it.
-		CLAUDE_CODE_DROP_UNAVAILABLE_DEFERRED_TOOL: _drop,
-		...inherited
-	} = process.env;
+	const inherited: Record<string, string | undefined> = {};
+	for (const [key, value] of Object.entries(process.env)) {
+		if (!strippedInheritedEnv.test(key)) inherited[key] = value;
+	}
 	const config = configDir(scratch);
 	return {
 		...inherited,

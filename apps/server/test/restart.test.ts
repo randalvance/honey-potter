@@ -97,6 +97,11 @@ test("a client connected across a restart receives what was written while it was
 
 /** The columns that the workflows and playbooks migrations add to old tables, with the value they give every old row. */
 const workflowColumns: Record<string, Record<string, unknown>> = {
+	projects: {
+		runs_can_install_packages: 1,
+		allow_npm_install_scripts: 0,
+		setup_command: null,
+	},
 	runs: {
 		workflow_id: null,
 		resumed_from: null,
@@ -125,6 +130,15 @@ function withoutWorkflowColumns(table: string, rows: unknown[]): unknown[] {
 		}
 		return rest;
 	});
+}
+
+/** Strips `0024_run_packages` project columns once each holds the default an old row gets. */
+function withoutProjectPackageColumns(
+	table: string,
+	rows: unknown[],
+): unknown[] {
+	if (table !== "projects") return rows;
+	return withoutWorkflowColumns(table, rows);
 }
 
 /** Opens a database at `dbPath` with the migrations up to and including `lastTag` applied, as a server of that version left it. */
@@ -1670,7 +1684,10 @@ test("every row stored before questions existed is still there after the upgrade
 		Object.fromEntries(
 			tables.map((table) => [
 				table,
-				db.prepare(`select * from ${table} order by rowid`).all(),
+				withoutProjectPackageColumns(
+					table,
+					db.prepare(`select * from ${table} order by rowid`).all(),
+				),
 			]),
 		);
 	const before = dump(old);
@@ -1852,7 +1869,10 @@ test("every factory row stored before the curator existed is still there after t
 		Object.fromEntries(
 			tables.map((table) => [
 				table,
-				db.prepare(`select * from ${table} order by rowid`).all(),
+				withoutProjectPackageColumns(
+					table,
+					db.prepare(`select * from ${table} order by rowid`).all(),
+				),
 			]),
 		);
 	const before = dump(old);
@@ -2088,7 +2108,10 @@ test("every row stored before playbooks existed is still there after the upgrade
 		Object.fromEntries(
 			tables.map((table) => [
 				table,
-				db.prepare(`select * from ${table} order by rowid`).all(),
+				withoutProjectPackageColumns(
+					table,
+					db.prepare(`select * from ${table} order by rowid`).all(),
+				),
 			]),
 		);
 	const before = dump(old);
@@ -2284,7 +2307,10 @@ test("every row stored before playbook selection existed is still there after 00
 		Object.fromEntries(
 			tables.map((table) => [
 				table,
-				db.prepare(`select * from ${table} order by rowid`).all(),
+				withoutProjectPackageColumns(
+					table,
+					db.prepare(`select * from ${table} order by rowid`).all(),
+				),
 			]),
 		);
 	const before = dump(old);

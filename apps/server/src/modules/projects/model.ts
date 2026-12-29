@@ -183,16 +183,52 @@ export interface ContextEntry {
 	readonly body: string;
 }
 
+export interface ProjectRunSettings {
+	/** Whether runs on this project may reach package registries to install dependencies. Default true. Chats keep full network deny. */
+	readonly runsCanInstallPackages: boolean;
+	/** Whether npm install scripts may run in this project's runs. Default false. pnpm keeps its own default. */
+	readonly allowNpmInstallScripts: boolean;
+	/**
+	 * Command Honeypot runs in the worktree before the first step under the same limits.
+	 * `null` detects a default from the repo's lockfile; `""` disables setup.
+	 */
+	readonly setupCommand: string | null;
+}
+
+export const defaultProjectRunSettings: ProjectRunSettings = {
+	runsCanInstallPackages: true,
+	allowNpmInstallScripts: false,
+	setupCommand: null,
+};
+
+export interface ProjectRunLimits {
+	/** Registries Honeypot allows for runs of this project, always starting with `registry.npmjs.org`. */
+	readonly allowedRegistries: readonly string[];
+	/** Setup command detected from the project's lockfile, when one is readable, else `null`. */
+	readonly detectedSetupCommand: string | null;
+	/** Minimum package age enforced for every run, in days. */
+	readonly minimumReleaseAgeDays: 7;
+	/** Local network binding stays off for runs and chats. */
+	readonly allowLocalBinding: false;
+}
+
 export interface Project {
 	readonly id: ProjectId;
 	readonly name: string;
 	readonly repos: readonly [RepoRef, ...RepoRef[]];
 	readonly context: readonly ContextEntry[];
+	readonly runSettings: ProjectRunSettings;
 }
 
 export type ProjectSummary = Pick<Project, "id" | "name" | "repos">;
 
 export const ProjectName = z.string().trim().min(1).max(120);
+
+export const SetupCommandInput = z
+	.string()
+	.max(2000)
+	.refine((value) => !value.includes("\n"), "setup command must be one line")
+	.transform((value) => value.trim());
 
 export const NewProject = z.object({
 	name: ProjectName,
@@ -205,7 +241,22 @@ export const NewProject = z.object({
 });
 export type NewProject = z.infer<typeof NewProject>;
 
-export const ProjectPatch = z.object({ name: ProjectName });
+export const ProjectPatch = z
+	.strictObject({
+		name: ProjectName.optional(),
+		runsCanInstallPackages: z.boolean().optional(),
+		allowNpmInstallScripts: z.boolean().optional(),
+		setupCommand: SetupCommandInput.nullable().optional(),
+	})
+	.refine(
+		(patch) =>
+			patch.name !== undefined ||
+			patch.runsCanInstallPackages !== undefined ||
+			patch.allowNpmInstallScripts !== undefined ||
+			patch.setupCommand !== undefined,
+		"provide at least one field to update",
+	);
+export type ProjectPatch = z.infer<typeof ProjectPatch>;
 
 export const ContextInput = z.object({
 	title: z.string().trim().min(1).max(200),

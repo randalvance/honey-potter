@@ -66,6 +66,7 @@ export async function start(config: Config): Promise<RunningServer> {
 		db,
 		github,
 		local: createLocalRepos({ serverUrl: config.github.serverUrl }),
+		workspaceDir: config.workspaceDir,
 	});
 	const boards = createBoards({ db, projects, github });
 	const library = createSkillsLibrary(config.skillsDir);

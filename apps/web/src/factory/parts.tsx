@@ -118,6 +118,7 @@ export function SizeBadge({
 
 export const failureWords: Record<RunFailure, string> = {
 	workspace_failed: "The workspace failed",
+	setup_failed: "Setup failed",
 	agent_failed: "The agent failed",
 	interrupted: "Interrupted",
 	cancelled: "Stopped",

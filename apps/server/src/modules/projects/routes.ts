@@ -29,6 +29,12 @@ export function projectsRoute(projects: Projects) {
 		.get("/:projectId", validate("param", ProjectParam), (c) =>
 			c.json({ project: projects.get(c.req.valid("param").projectId) }, 200),
 		)
+		.get("/:projectId/run-limits", validate("param", ProjectParam), async (c) =>
+			c.json(
+				{ limits: await projects.runLimits(c.req.valid("param").projectId) },
+				200,
+			),
+		)
 		.patch(
 			"/:projectId",
 			validate("param", ProjectParam),
@@ -36,8 +42,10 @@ export function projectsRoute(projects: Projects) {
 			validate("json", ProjectPatch),
 			(c) => {
 				const { projectId } = c.req.valid("param");
-				const { name } = c.req.valid("json");
-				return c.json({ project: projects.rename(projectId, name) }, 200);
+				return c.json(
+					{ project: projects.update(projectId, c.req.valid("json")) },
+					200,
+				);
 			},
 		)
 		.post(
