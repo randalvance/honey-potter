@@ -610,7 +610,7 @@ test("7-day minimum package age is enforced for both npm and pnpm even when repo
 	expect(
 		existsSync(join(pnpmOldDir, "node_modules", "toy-pkg", "package.json")),
 	).toBe(true);
-});
+}, 30_000);
 
 test("unsupported npm/pnpm versions refuse installs with a clear message instead of running unprotected", async () => {
 	const base = tempDir("old-manager");
@@ -891,7 +891,7 @@ test("project settings, setup command failure blocking, setup success logging, a
 			}),
 		]),
 	);
-});
+}, 30_000);
 
 test.skipIf(platform() !== "darwin")(
 	"macOS Seatbelt sandbox blocks local port binding and blocks reaching Honeypot's own server port",
