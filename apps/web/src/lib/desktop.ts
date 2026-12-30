@@ -138,6 +138,7 @@ function subscribeDesktopEvent<T>(
 	eventName: string,
 	handler: (payload: T) => void,
 	win: DesktopWindowLike | undefined = defaultWindow(),
+	onReady?: () => void,
 ): () => void {
 	const listen = win?.__TAURI__?.event?.listen;
 	if (!isDesktop(win) || typeof listen !== "function") return () => {};
@@ -146,8 +147,12 @@ function subscribeDesktopEvent<T>(
 	void listen<T>(eventName, (event) => {
 		if (!disposed) handler(event.payload);
 	}).then((fn) => {
-		if (disposed) fn();
-		else unlisten = fn;
+		if (disposed) {
+			fn();
+		} else {
+			unlisten = fn;
+			onReady?.();
+		}
 	});
 	return () => {
 		disposed = true;
@@ -158,8 +163,9 @@ function subscribeDesktopEvent<T>(
 export function subscribeDesktopServerState(
 	onState: (state: DesktopServerState) => void,
 	win?: DesktopWindowLike,
+	onReady?: () => void,
 ): () => void {
-	return subscribeDesktopEvent("desktop:server-state", onState, win);
+	return subscribeDesktopEvent("desktop:server-state", onState, win, onReady);
 }
 
 export function subscribeDesktopNavigation(

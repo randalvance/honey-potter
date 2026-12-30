@@ -41,7 +41,7 @@ export function DesktopGate({ children }: { children: ReactNode }) {
 	useEffect(() => {
 		if (!desktop) return;
 		let active = true;
-		const applyState = (next: DesktopServerState) => {
+		const applyState = (next: DesktopServerState, fromSnapshot = false) => {
 			if (!active) return;
 			if (
 				usesDesktopApiOrigin() &&
@@ -49,12 +49,27 @@ export function DesktopGate({ children }: { children: ReactNode }) {
 			) {
 				setApiOrigin(next.serverUrl);
 			}
-			setState(next);
+			setState((current) => {
+				if (
+					fromSnapshot &&
+					next.kind === "starting" &&
+					current !== null &&
+					current.kind !== "starting"
+				) {
+					return current;
+				}
+				return next;
+			});
 		};
-		void getDesktopServerState().then((initial) => {
-			if (initial) applyState(initial);
-		});
-		const unlisten = subscribeDesktopServerState(applyState);
+		const unlisten = subscribeDesktopServerState(
+			(next) => applyState(next),
+			undefined,
+			() => {
+				void getDesktopServerState().then((initial) => {
+					if (initial) applyState(initial, true);
+				});
+			},
+		);
 		return () => {
 			active = false;
 			unlisten();

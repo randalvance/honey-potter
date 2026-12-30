@@ -212,6 +212,61 @@ describe("Tauri desktop environment", () => {
 		unsubscribe();
 		expect(unlisten).toHaveBeenCalledTimes(1);
 	});
+
+	test("subscribeDesktopServerState invokes onReady only after listen resolves and skips it if unsubscribed first", async () => {
+		const makeDeferredWindow = () => {
+			let resolveListen!: (unlisten: () => void) => void;
+			const unlisten = vi.fn();
+			const { win } = makeDesktopWindow();
+			const deferredWin: DesktopWindowLike = {
+				location: win.location,
+				__TAURI__: {
+					core: win.__TAURI__?.core,
+					event: {
+						listen: vi.fn(
+							() =>
+								new Promise<() => void>((resolve) => {
+									resolveListen = resolve;
+								}),
+						),
+					},
+				},
+			};
+			return {
+				win: deferredWin,
+				unlisten,
+				resolve: () => resolveListen(unlisten),
+			};
+		};
+
+		const first = makeDeferredWindow();
+		const onReady = vi.fn();
+		const unsubscribe = subscribeDesktopServerState(
+			vi.fn(),
+			first.win,
+			onReady,
+		);
+		expect(onReady).not.toHaveBeenCalled();
+
+		first.resolve();
+		await Promise.resolve();
+		expect(onReady).toHaveBeenCalledTimes(1);
+		unsubscribe();
+		expect(first.unlisten).toHaveBeenCalledTimes(1);
+
+		const second = makeDeferredWindow();
+		const onReadyCancelled = vi.fn();
+		const cancel = subscribeDesktopServerState(
+			vi.fn(),
+			second.win,
+			onReadyCancelled,
+		);
+		cancel();
+		second.resolve();
+		await Promise.resolve();
+		expect(onReadyCancelled).not.toHaveBeenCalled();
+		expect(second.unlisten).toHaveBeenCalledTimes(1);
+	});
 });
 
 describe("notification tracker and routing", () => {
