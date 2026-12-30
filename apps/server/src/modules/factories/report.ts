@@ -32,6 +32,8 @@ export interface ReportStep {
 	readonly outcome?: Outcome;
 	/** Estimated cost and token use reported by the runtime for this visit. */
 	readonly usage?: Usage;
+	/** The model actually used for this step visit, as reported by the runtime. */
+	readonly model?: string;
 }
 
 /** A step agent's own note, which it wrote with report_outcome. Shown as the agent's words, never as a fact. */
@@ -81,6 +83,8 @@ export interface FinishReport {
 	readonly fixRounds: number;
 	/** Estimated total cost and token use across all worked steps, when reported by the runtime. */
 	readonly usage?: Usage;
+	/** The model actually used for a run without step visits, when reported by the runtime. */
+	readonly model?: string;
 	/** Oldest first. */
 	readonly questions: readonly Question[];
 	/** Oldest first. */
@@ -128,6 +132,7 @@ export function finishReport(input: {
 			endedAt: visit.handoff?.at ?? state.at,
 			...(visit.report && { outcome: visit.report.outcome }),
 			...(visit.usage && { usage: visit.usage }),
+			...(visit.model && { model: visit.model }),
 		};
 	});
 	const totalUsage = steps.reduce<Usage | undefined>(
@@ -193,6 +198,7 @@ export function finishReport(input: {
 		steps,
 		fixRounds,
 		...(totalUsage && { usage: totalUsage }),
+		...(run.model && { model: run.model }),
 		questions: input.questions,
 		requests: input.requests,
 		...(run.resumedFrom && { resumedFrom: run.resumedFrom }),

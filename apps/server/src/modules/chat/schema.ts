@@ -59,6 +59,8 @@ export const chatMessages = sqliteTable(
 		role: text("role").$type<"user" | "assistant">().notNull(),
 		parts: text("parts", { mode: "json" }).notNull().$type<TranscriptPart[]>(),
 		status: text("status").$type<ChatMessageStatus>().notNull(),
+		/** The model actually used for this assistant turn, as reported by the runtime. */
+		model: text("model"),
 		createdAt: text("created_at").notNull(),
 	},
 	(t) => [index("chat_messages_chat").on(t.chatId)],

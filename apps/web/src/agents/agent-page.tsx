@@ -2,8 +2,9 @@ import type { Agent, AgentId } from "@honeypot/server/api";
 import { Button, Input } from "@primepaw/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
-import { Navigate, useNavigate, useParams } from "react-router";
+import { Link, Navigate, useNavigate, useParams } from "react-router";
 import { MemoryNotes } from "@/agents/memory-notes";
+import { ModelPicker, modelLabel } from "@/agents/model-picker";
 import {
 	blankDraft,
 	fromDraft,
@@ -17,7 +18,7 @@ import {
 } from "@/agents/profile-fields";
 import { Field } from "@/components/field";
 import { ApiRequestError, client, unwrap } from "@/lib/api";
-import { agentQueries } from "@/lib/queries";
+import { agentQueries, settingsQueries } from "@/lib/queries";
 import { AgentPermissions } from "@/permissions/agent-permissions";
 import { FormError } from "@/projects/form-error";
 
@@ -52,13 +53,20 @@ function SavedAgent({ agentId }: { agentId: AgentId }) {
 
 function AgentEditor({ agent }: { agent?: Agent }) {
 	const navigate = useNavigate();
+	const settings = useQuery(settingsQueries.settings());
+	const models = useQuery(settingsQueries.models());
 	const [name, setName] = useState(agent?.name ?? "");
+	const [model, setModel] = useState(agent?.model ?? "");
 	const [profile, setProfile] = useState(() =>
 		agent ? toDraft(agent.profile) : blankDraft,
 	);
 	const save = useMutation({
 		mutationFn: () => {
-			const json = { name, profile: fromDraft(profile) };
+			const json = {
+				name,
+				model: model === "" ? null : model,
+				profile: fromDraft(profile),
+			};
 			return agent
 				? unwrap(
 						client.api.agents[":agentId"].$put({
@@ -82,6 +90,14 @@ function AgentEditor({ agent }: { agent?: Agent }) {
 		event.preventDefault();
 		if (!hasRepeatedName(profile)) save.mutate();
 	};
+	const appDefault = settings.data?.defaultModel;
+	const appDefaultName = modelLabel(appDefault, models.data);
+	const sdkDefaultName = models.data?.sdkDefault?.displayName;
+	const defaultLabel = appDefaultName
+		? `Default (${appDefaultName})`
+		: sdkDefaultName
+			? `Default (${sdkDefaultName})`
+			: "Default";
 	return (
 		<form onSubmit={submit} className="flex flex-col gap-4">
 			<div className="flex items-center justify-between gap-3">
@@ -105,14 +121,37 @@ function AgentEditor({ agent }: { agent?: Agent }) {
 				</div>
 			</div>
 			<FormError error={remove.error} />
-			<Field id="agent-name" label="Name">
-				<Input
-					id="agent-name"
-					value={name}
-					onChange={(e) => setName(e.target.value)}
-				/>
-				<Issues issues={issues} at="name" />
-			</Field>
+			<div className="grid gap-4 sm:grid-cols-2">
+				<Field id="agent-name" label="Name">
+					<Input
+						id="agent-name"
+						value={name}
+						onChange={(e) => setName(e.target.value)}
+					/>
+					<Issues issues={issues} at="name" />
+				</Field>
+				<ModelPicker
+					id="agent-model"
+					label="Model"
+					value={model}
+					onChange={setModel}
+					defaultLabel={defaultLabel}
+					defaultNote={
+						<>
+							{appDefaultName
+								? `Uses the app default (${appDefaultName}). `
+								: sdkDefaultName
+									? `Uses the Claude Agent SDK default (${sdkDefaultName}). `
+									: "Uses the app default model. "}
+							<Link to="/settings" className="text-link hover:underline">
+								Change default
+							</Link>
+						</>
+					}
+				>
+					<Issues issues={issues} at="model" />
+				</ModelPicker>
+			</div>
 			<ProfileFields
 				id="agent"
 				value={profile}
@@ -121,7 +160,7 @@ function AgentEditor({ agent }: { agent?: Agent }) {
 			/>
 			<SaveError
 				error={save.error}
-				shown={["name", ...profilePaths(profile)]}
+				shown={["name", "model", ...profilePaths(profile)]}
 			/>
 		</form>
 	);

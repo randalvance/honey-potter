@@ -30,10 +30,11 @@ import { TranscriptPart } from "../runs/model.ts";
 import {
 	type AgentToolSet,
 	type ChatTurn,
-	createRuntime,
 	joinTools,
-	type RuntimeConfig,
+	type RuntimeAdapter,
 } from "../runs/runtime.ts";
+import { resolveSessionModels } from "../settings/model.ts";
+import type { Settings } from "../settings/store.ts";
 import {
 	type Chat,
 	type ChatAgent,
@@ -97,16 +98,20 @@ export function createChats(deps: {
 	readonly permissions: PermissionsStore;
 	readonly questions: QuestionsStore;
 	readonly workspaceDir: string;
-	readonly skillsDir: string;
-	readonly hiddenDirs: readonly string[];
-	readonly runtime: RuntimeConfig;
+	readonly runtime: RuntimeAdapter;
+	readonly settings: Settings;
 }): Chats {
-	const { db, projects, agents, boards, permissions, questions } = deps;
+	const {
+		db,
+		projects,
+		agents,
+		boards,
+		permissions,
+		questions,
+		runtime,
+		settings,
+	} = deps;
 	const workspaceRoot = resolve(deps.workspaceDir);
-	const runtime = createRuntime(deps.runtime, {
-		skillsDir: deps.skillsDir,
-		hiddenDirs: deps.hiddenDirs,
-	});
 	const live = new Map<
 		ChatId,
 		{ readonly controller: AbortController; readonly settled: Promise<void> }
@@ -136,15 +141,18 @@ export function createChats(deps: {
 	const buildTurnContext = (chat: Chat) => {
 		let profile = emptyProfile;
 		let memory: readonly MemoryNote[] = [];
+		let agentModel: string | undefined;
 		if (chat.agent.kind === "companion") {
 			const comp = agents.companionRuntime();
 			profile = comp.profile;
 			memory = comp.memory;
+			agentModel = comp.agent?.model;
 		} else {
 			try {
 				const agent = agents.getAgent(chat.agent.agentId);
 				profile = agent.profile;
 				memory = agent.memory;
+				agentModel = agent.model;
 			} catch (error) {
 				if (
 					!(error instanceof ApiError && error.body.error.code === "not_found")
@@ -193,6 +201,7 @@ export function createChats(deps: {
 			systemPrompt: sections.filter((section) => section !== "").join("\n\n"),
 			skills: profile.skills,
 			mcpServers: profile.mcpServers,
+			agentModel,
 		};
 	};
 
@@ -281,8 +290,31 @@ export function createChats(deps: {
 			return undefined;
 		}
 
+		const recordMessageModel = (model: string) => {
+			if (signal.aborted) return;
+			db.commit((tx) => {
+				const row = tx
+					.select({ model: chatMessages.model })
+					.from(chatMessages)
+					.where(eq(chatMessages.id, messageId))
+					.get();
+				if (!row || row.model === model)
+					return { value: undefined, events: [] };
+				tx.update(chatMessages)
+					.set({ model })
+					.where(eq(chatMessages.id, messageId))
+					.run();
+				return { value: undefined, events: [] };
+			});
+		};
+
+		const turnModels = resolveSessionModels(
+			context.agentModel,
+			settings.get().defaultModel,
+		);
 		const end = await runtime.chat(
 			{
+				...turnModels,
 				chatId: chat.id,
 				cwd,
 				scratch,
@@ -318,6 +350,7 @@ export function createChats(deps: {
 						return { value: undefined, events: [] };
 					});
 				},
+				onModel: recordMessageModel,
 				onPart: (part) => {
 					if (signal.aborted) return;
 					db.commit((tx) => {
@@ -362,6 +395,9 @@ export function createChats(deps: {
 		);
 
 		if (signal.aborted) return;
+		if (end.model !== undefined) {
+			recordMessageModel(end.model);
+		}
 		if (end.kind === "waiting") {
 			// The request first: a stop between the two writes leaves a running chat with a waiting request, which `recover` reads as waiting.
 			permissions.ask(scope, end.call);
@@ -824,6 +860,7 @@ function toMessage(row: typeof chatMessages.$inferSelect): ChatMessage {
 		role: row.role,
 		parts: row.parts.map((part) => TranscriptPart.parse(part)),
 		status: ChatMessageStatus.parse(row.status),
+		...(row.model === null ? {} : { model: row.model }),
 		createdAt: row.createdAt,
 	};
 }

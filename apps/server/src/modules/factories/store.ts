@@ -48,6 +48,8 @@ import type { Run, RunId, TaskRun, Usage } from "../runs/model.ts";
 import type { RuntimeAdapter } from "../runs/runtime.ts";
 import { runs as runRows, runSteps as runStepRows } from "../runs/schema.ts";
 import type { Runs } from "../runs/store.ts";
+import { resolveSessionModels } from "../settings/model.ts";
+import type { Settings } from "../settings/store.ts";
 import {
 	type StepId,
 	stepOf,
@@ -244,6 +246,7 @@ export function createFactories(deps: {
 	readonly pullRequests: PullRequests;
 	readonly agents: Agents;
 	readonly runtime: RuntimeAdapter;
+	readonly settings: Settings;
 	/** Each curator pass gets an empty folder of its own under `<workspaceDir>/curators`. */
 	readonly workspaceDir: string;
 	/** The sync period of the timed sync. */
@@ -262,6 +265,7 @@ export function createFactories(deps: {
 		pullRequests,
 		agents,
 		runtime,
+		settings,
 	} = deps;
 	const syncEveryMs = deps.syncEveryMs ?? defaultSyncEveryMs;
 	const curatorPassMs = deps.curatorPassMs ?? defaultCuratorPassMs;
@@ -561,6 +565,7 @@ export function createFactories(deps: {
 								startedAt: last.startedAt,
 								...(last.endedAt === null ? {} : { endedAt: last.endedAt }),
 								...(last.failure === null ? {} : { failure: last.failure }),
+								...(last.model === null ? {} : { model: last.model }),
 							},
 						}),
 			},
@@ -2179,6 +2184,7 @@ export function createFactories(deps: {
 		pass: { id: CuratorPassId; factoryId: FactoryId; agentId: AgentId },
 		message: string,
 		usage?: Usage,
+		model?: string,
 	) {
 		const at = now().toISOString();
 		tx.update(curatorPasses)
@@ -2187,6 +2193,7 @@ export function createFactories(deps: {
 				endedAt: at,
 				failure: message,
 				...usageColumns(usage),
+				...(model === undefined ? {} : { model }),
 			})
 			.where(eq(curatorPasses.id, pass.id))
 			.run();
@@ -2362,10 +2369,16 @@ export function createFactories(deps: {
 		const dir = join(deps.workspaceDir, "curators", pass.id);
 		let failure: string | undefined;
 		let usage: Usage | undefined;
+		let model: string | undefined;
 		try {
 			const agent = agents.getAgent(pass.agentId);
+			const curatorModels = resolveSessionModels(
+				agent.model,
+				settings.get().defaultModel,
+			);
 			const end = await runtime.curate(
 				{
+					...curatorModels,
 					passId: pass.id,
 					cwd: join(dir, "cwd"),
 					scratch: join(dir, "scratch"),
@@ -2378,10 +2391,14 @@ export function createFactories(deps: {
 					brief: curatorBrief(board, tasks, playbooks, workflows),
 					tools,
 					permissions: curatorGate(tools),
+					onModel: (observed) => {
+						model = observed;
+					},
 				},
 				signal,
 			);
 			usage = end.usage;
+			model = end.model ?? model;
 			if (end.kind === "failed") failure = end.message;
 		} catch (error) {
 			failure = error instanceof Error ? error.message : String(error);
@@ -2404,7 +2421,7 @@ export function createFactories(deps: {
 					{ type: "factory.changed" as const, factoryId: pass.factoryId },
 				];
 				if (failure !== undefined) {
-					failPass(tx, pass, failure, usage);
+					failPass(tx, pass, failure, usage, model);
 					return { value: undefined, events };
 				}
 				const factory = tx
@@ -2418,6 +2435,7 @@ export function createFactories(deps: {
 						state: "finished",
 						endedAt: now().toISOString(),
 						...usageColumns(usage),
+						...(model === undefined ? {} : { model }),
 					})
 					.where(eq(curatorPasses.id, pass.id))
 					.run();

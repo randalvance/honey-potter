@@ -13,6 +13,7 @@ import { PlaybooksPage } from "@/playbooks/playbooks-page";
 import { ProjectPage } from "@/projects/project-page";
 import { ProjectsPage } from "@/projects/projects-page";
 import { RunDetail, RunsIndex, RunsPage } from "@/runs/runs-page";
+import { SettingsPage } from "@/settings/settings-page";
 import { WorkflowsPage } from "@/workflows/workflows-page";
 
 export const sections = [
@@ -89,12 +90,20 @@ const sectionPages: Partial<Record<SectionPath, RouteObject[]>> = {
 	],
 };
 
-export const sectionRoutes: RouteObject[] = sections.map(({ path, label }) => ({
-	path,
-	children: sectionPages[path] ?? [
-		{
-			index: true,
-			element: <h1 className="font-heading text-2xl font-semibold">{label}</h1>,
-		},
-	],
-}));
+export const sectionRoutes: RouteObject[] = [
+	...sections.map(({ path, label }) => ({
+		path,
+		children: sectionPages[path] ?? [
+			{
+				index: true,
+				element: (
+					<h1 className="font-heading text-2xl font-semibold">{label}</h1>
+				),
+			},
+		],
+	})),
+	{
+		path: "settings",
+		children: [{ index: true, element: <SettingsPage /> }],
+	},
+];

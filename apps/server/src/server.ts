@@ -26,6 +26,10 @@ import { createPullRequests } from "./modules/pull-requests/store.ts";
 import { createQuestions } from "./modules/questions/store.ts";
 import { createRuntime, type RuntimeConfig } from "./modules/runs/runtime.ts";
 import { createRuns } from "./modules/runs/store.ts";
+import {
+	createModelService,
+	createSettings,
+} from "./modules/settings/store.ts";
 import { createWorkflows } from "./modules/workflows/store.ts";
 
 export interface Config {
@@ -79,6 +83,12 @@ export async function start(config: Config): Promise<RunningServer> {
 	].map((dir) => resolve(dir));
 	const questions = createQuestions({ db });
 	const permissions = createPermissions({ db, agents, questions });
+	const settings = createSettings({ db });
+	const runtime = createRuntime(config.runtime, {
+		skillsDir: config.skillsDir,
+		hiddenDirs,
+	});
+	const models = createModelService({ runtime });
 	const runs = createRuns({
 		db,
 		projects,
@@ -88,9 +98,10 @@ export async function start(config: Config): Promise<RunningServer> {
 		questions,
 		workspaceDir: config.workspaceDir,
 		serverUrl: config.github.serverUrl,
-		skillsDir: config.skillsDir,
 		hiddenDirs,
-		runtime: config.runtime,
+		runtimeConfig: config.runtime,
+		runtime,
+		settings,
 		...(config.now === undefined ? {} : { now: config.now }),
 	});
 	const chats = createChats({
@@ -101,10 +112,8 @@ export async function start(config: Config): Promise<RunningServer> {
 		permissions,
 		questions,
 		workspaceDir: config.workspaceDir,
-		skillsDir: config.skillsDir,
-		hiddenDirs,
-		runtime: config.runtime,
-		...(config.now === undefined ? {} : { now: config.now }),
+		runtime,
+		settings,
 	});
 	permissions.attach({
 		carryOn: (owner) =>
@@ -133,10 +142,8 @@ export async function start(config: Config): Promise<RunningServer> {
 		questions,
 		pullRequests,
 		agents,
-		runtime: createRuntime(config.runtime, {
-			skillsDir: config.skillsDir,
-			hiddenDirs,
-		}),
+		runtime,
+		settings,
 		workspaceDir: config.workspaceDir,
 		...(config.syncEveryMs === undefined
 			? {}
@@ -148,7 +155,17 @@ export async function start(config: Config): Promise<RunningServer> {
 	});
 	chats.attachCompanionTools((context) =>
 		companionTools(
-			{ db, projects, boards, factories, runs, playbooks, workflows, agents },
+			{
+				db,
+				projects,
+				boards,
+				factories,
+				runs,
+				playbooks,
+				workflows,
+				agents,
+				settings,
+			},
 			context,
 		),
 	);
@@ -167,6 +184,8 @@ export async function start(config: Config): Promise<RunningServer> {
 			pullRequests,
 			workflows,
 			playbooks,
+			settings,
+			models,
 		).fetch,
 	);
 	const responses = new Set<ServerResponse>();

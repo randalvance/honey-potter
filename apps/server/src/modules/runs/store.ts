@@ -24,6 +24,8 @@ import type { GateScope, PermissionsStore } from "../permissions/store.ts";
 import { repoKey, repoRef, sameRepoKey } from "../projects/model.ts";
 import type { Projects } from "../projects/store.ts";
 import type { QuestionsStore } from "../questions/store.ts";
+import { resolveSessionModels } from "../settings/model.ts";
+import type { Settings } from "../settings/store.ts";
 import {
 	type HandoffIn,
 	type Outcome,
@@ -64,9 +66,9 @@ import { type RegistryProxy, startRegistryProxy } from "./registry-proxy.ts";
 import {
 	type AgentToolSet,
 	agentTool,
-	createRuntime,
 	joinTools,
 	type Resume,
+	type RuntimeAdapter,
 	type RuntimeConfig,
 	type Session,
 } from "./runtime.ts";
@@ -133,20 +135,26 @@ export function createRuns(deps: {
 	readonly questions: QuestionsStore;
 	readonly workspaceDir: string;
 	readonly serverUrl: URL;
-	readonly skillsDir: string;
 	readonly hiddenDirs: readonly string[];
-	readonly runtime: RuntimeConfig;
+	readonly runtimeConfig: RuntimeConfig;
+	readonly runtime: RuntimeAdapter;
+	readonly settings: Settings;
 	readonly now?: () => Date;
 }): Runs {
-	const { db, projects, agents, boards, permissions, questions } = deps;
+	const {
+		db,
+		projects,
+		agents,
+		boards,
+		permissions,
+		questions,
+		runtime,
+		settings,
+	} = deps;
 	const now = deps.now ?? (() => new Date());
 	const worktrees = createWorktrees({
 		dir: deps.workspaceDir,
 		serverUrl: deps.serverUrl,
-	});
-	const runtime = createRuntime(deps.runtime, {
-		skillsDir: deps.skillsDir,
-		hiddenDirs: deps.hiddenDirs,
 	});
 	const live = new Map<
 		RunId,
@@ -481,6 +489,40 @@ export function createRuns(deps: {
 		});
 	};
 
+	const recordModel = (
+		runId: RunId,
+		visit: number | undefined,
+		model: string,
+	) => {
+		db.commit((tx) => {
+			if (visit !== undefined) {
+				const existing = tx
+					.select({ model: runSteps.model })
+					.from(runSteps)
+					.where(and(eq(runSteps.runId, runId), eq(runSteps.visit, visit)))
+					.get();
+				if (existing === undefined || existing.model === model) {
+					return { value: undefined, events: [] };
+				}
+				tx.update(runSteps)
+					.set({ model })
+					.where(and(eq(runSteps.runId, runId), eq(runSteps.visit, visit)))
+					.run();
+				return { value: undefined, events: [] };
+			}
+			const existing = tx
+				.select({ model: runs.model })
+				.from(runs)
+				.where(eq(runs.id, runId))
+				.get();
+			if (existing === undefined || existing.model === model) {
+				return { value: undefined, events: [] };
+			}
+			tx.update(runs).set({ model }).where(eq(runs.id, runId)).run();
+			return { value: undefined, events: [] };
+		});
+	};
+
 	const recordStepUsage = (
 		runId: RunId,
 		visit: number,
@@ -703,7 +745,7 @@ export function createRuns(deps: {
 													httpProxyPort: proxy.httpPort,
 													socksProxyPort: proxy.socksPort,
 												}),
-										requireSandbox: deps.runtime.kind === "claude",
+										requireSandbox: deps.runtimeConfig.kind === "claude",
 										signal,
 									});
 								} catch (error) {
@@ -820,9 +862,21 @@ export function createRuns(deps: {
 						: failed("workspace_failed", describe(error));
 				}
 				const scope = scopeOf(run, agentOf, allowNpmInstallScripts);
+				const recordedModel =
+					resume === undefined
+						? undefined
+						: (visit?.model ?? requireRun(db.read, run.id).model ?? undefined);
+				const sessionModels =
+					recordedModel !== undefined
+						? { model: recordedModel }
+						: resolveSessionModels(
+								session.agent.model,
+								settings.get().defaultModel,
+							);
 				const end = await runtime.run(
 					{
 						...session,
+						...sessionModels,
 						runId: run.id,
 						repo: run.repo,
 						brief,
@@ -851,6 +905,21 @@ export function createRuns(deps: {
 									.where(eq(runs.id, run.id))
 									.run();
 								return { value: undefined, events: [] };
+							});
+						},
+						onModel: (model) => {
+							if (signal.aborted) return;
+							recordModel(run.id, visit?.visit, model);
+						},
+						onModelFallback: (fallback) => {
+							if (signal.aborted) return;
+							recordEvent({
+								type: "run.model.fallback",
+								runId: run.id,
+								...(visit === undefined ? {} : { visit: visit.visit }),
+								requestedModel: fallback.requestedModel,
+								fallbackModel: fallback.fallbackModel,
+								reason: fallback.reason,
 							});
 						},
 						onPart: (part) => {
@@ -922,6 +991,9 @@ export function createRuns(deps: {
 					},
 					signal,
 				);
+				if (end.model !== undefined) {
+					recordModel(run.id, visit?.visit, end.model);
+				}
 				if (visit !== undefined && end.usage !== undefined) {
 					recordStepUsage(run.id, visit.visit, end.usage, signal.aborted);
 				}
@@ -1177,6 +1249,7 @@ export function createRuns(deps: {
 						"run.setup",
 						"run.install",
 						"run.network.refused",
+						"run.model.fallback",
 					]),
 				)
 				.orderBy(asc(eventsTable.seq))
@@ -1224,6 +1297,16 @@ export function createRuns(deps: {
 						...(event.method === undefined ? {} : { method: event.method }),
 						reason: event.reason,
 						source: event.source,
+					});
+				} else if (event.type === "run.model.fallback" && event.runId === id) {
+					entries.push({
+						seq: event.seq,
+						at: event.at,
+						kind: "model_fallback",
+						...(event.visit === undefined ? {} : { visit: event.visit }),
+						requestedModel: event.requestedModel,
+						fallbackModel: event.fallbackModel,
+						reason: event.reason,
 					});
 				}
 			}
@@ -1400,6 +1483,7 @@ function toRunStep(row: StepRow): RunStep {
 			? {}
 			: { handoff: { to: row.to, head: row.head, at: row.endedAt } }),
 		...(usage === undefined ? {} : { usage }),
+		...(row.model === null ? {} : { model: row.model }),
 	};
 }
 
@@ -1428,6 +1512,7 @@ function toRun(
 			? { playbook: { id: row.playbookId, name: row.playbookName } }
 			: {}),
 		...(row.resumedFrom === null ? {} : { resumedFrom: row.resumedFrom }),
+		...(row.model === null ? {} : { model: row.model }),
 	};
 }
 

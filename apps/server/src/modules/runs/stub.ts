@@ -9,6 +9,12 @@ import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { git } from "../../git.ts";
 import type { ChatId } from "../chat/model.ts";
+import {
+	canonicalModelId,
+	isModelAvailable,
+	type ModelCatalog,
+	type ModelFallback,
+} from "../settings/model.ts";
 import type { FolderAccess } from "./access.ts";
 import type { RunId, TranscriptPart, Usage } from "./model.ts";
 import {
@@ -78,8 +84,67 @@ interface Stage {
  * Only a run's first visit holds on `<gateDir>/<runId>.held`. A later visit holds only where its script says `bash hold <name>`.
  * A curator pass plays the agent's system prompt and then its brief as one script, so a line of issue text in the brief is a call the stub makes, as an agent that obeys it would. A line `stall` makes the pass wait until its signal aborts, a line `wait <name>` makes it wait after its calls until `<gateDir>/<name>.held` is deleted, and a line `fail: <message>` ends it failed after its calls.
  */
+export const stubSdkDefaultModel = "claude-opus-5-5";
+
+export const stubModelCatalog: ModelCatalog = {
+	models: [
+		{
+			value: "opus",
+			resolvedModel: "claude-opus-5-5",
+			displayName: "Opus 5.5",
+			description: "For complex work and everyday tasks",
+		},
+		{
+			value: "sonnet",
+			resolvedModel: "claude-sonnet-5-5",
+			displayName: "Sonnet 5.5",
+			description: "Most efficient for simpler tasks",
+		},
+		{
+			value: "haiku",
+			resolvedModel: "claude-haiku-5-5",
+			displayName: "Haiku 5.5",
+			description: "Fastest for quick answers",
+		},
+		{
+			value: "claude-haiku-4-5-20251001",
+			resolvedModel: "claude-haiku-4-5-20251001",
+			displayName: "Haiku 4.5",
+			description: "Fastest for quick answers",
+		},
+	],
+	sdkDefault: {
+		displayName: "Opus 5.5",
+		resolvedModel: stubSdkDefaultModel,
+	},
+	available: true,
+};
+
+function resolveStubModel(
+	requested: string | undefined,
+	fallbackModel: string | undefined,
+	onModelFallback?: (fallback: ModelFallback) => void,
+): string {
+	if (requested === undefined) return stubSdkDefaultModel;
+	if (isModelAvailable(requested, stubModelCatalog)) {
+		return canonicalModelId(requested, stubModelCatalog) ?? requested;
+	}
+	const fallback =
+		fallbackModel !== undefined &&
+		isModelAvailable(fallbackModel, stubModelCatalog)
+			? (canonicalModelId(fallbackModel, stubModelCatalog) ?? fallbackModel)
+			: stubSdkDefaultModel;
+	onModelFallback?.({
+		requestedModel: requested,
+		fallbackModel: fallback,
+		reason: `Model ${requested} is not available for this account.`,
+	});
+	return fallback;
+}
+
 export function createStubRuntime(config: {
 	readonly gateDir?: string;
+	readonly modelsUnavailable?: boolean;
 }): RuntimeAdapter {
 	const hold = async (name: string, signal: AbortSignal, create: boolean) => {
 		if (config.gateDir === undefined) return;
@@ -290,8 +355,24 @@ export function createStubRuntime(config: {
 	};
 
 	return {
+		async listModels() {
+			if (config.modelsUnavailable) {
+				return {
+					models: [],
+					available: false,
+					error: "Available models could not be fetched from the runtime.",
+				};
+			}
+			return stubModelCatalog;
+		},
+
 		async run(session, signal): Promise<SessionEnd> {
 			const sessionId = `stub-session-${session.runId}`;
+			const model = resolveStubModel(
+				session.model,
+				session.fallbackModel,
+				session.onModelFallback,
+			);
 			const stage: Stage = {
 				id: session.runId,
 				...(session.step !== undefined && session.step.visit > 0
@@ -309,6 +390,7 @@ export function createStubRuntime(config: {
 			let usage: Usage | undefined;
 			try {
 				session.onSessionId?.(sessionId);
+				session.onModel?.(model);
 				let cursor: Cursor = { script: session.brief, next: 0, calls: 0 };
 				if (session.resume !== undefined) {
 					await hold(`${stage.id}.resume.held`, signal, false);
@@ -344,24 +426,25 @@ export function createStubRuntime(config: {
 				const waiting = await play(stage, plan, cursor, session.resume);
 				usage = stubUsage(script);
 				if (waiting)
-					return { kind: "waiting", sessionId, call: waiting, usage };
+					return { kind: "waiting", sessionId, call: waiting, usage, model };
 				if (config.gateDir !== undefined && (session.step?.visit ?? 0) === 0) {
 					await hold(`${session.runId}.held`, signal, true);
 				}
 				const failure = /^fail:\s*(.+)/.exec(brief);
 				if (failure?.[1] !== undefined) {
-					return { kind: "failed", message: failure[1], usage };
+					return { kind: "failed", message: failure[1], usage, model };
 				}
 				session.onPart?.({
 					kind: "text",
 					text: `Updated README.md with: ${brief}`,
 				});
-				return { kind: "finished", usage };
+				return { kind: "finished", usage, model };
 			} catch (error) {
 				return {
 					kind: "failed",
 					message: error instanceof Error ? error.message : String(error),
 					...(usage === undefined ? {} : { usage }),
+					model,
 				};
 			}
 		},
@@ -369,6 +452,12 @@ export function createStubRuntime(config: {
 		async curate(session, signal): Promise<CuratorEnd> {
 			const script = `${session.systemPrompt}\n${session.brief}`;
 			const usage = stubUsage(script);
+			const model = resolveStubModel(
+				session.model,
+				session.fallbackModel,
+				session.onModelFallback,
+			);
+			session.onModel?.(model);
 			const stage: Stage = {
 				id: `curator-${session.passId}`,
 				cwd: session.cwd,
@@ -396,16 +485,22 @@ export function createStubRuntime(config: {
 					kind: "failed",
 					message: error instanceof Error ? error.message : String(error),
 					usage,
+					model,
 				};
 			}
 			const failure = /^fail: (.+)$/m.exec(script);
 			return failure?.[1] === undefined
-				? { kind: "finished", usage }
-				: { kind: "failed", message: failure[1], usage };
+				? { kind: "finished", usage, model }
+				: { kind: "failed", message: failure[1], usage, model };
 		},
 
 		async chat(turn, signal): Promise<ChatTurnEnd> {
 			const sessionId = `stub-session-${turn.chatId}`;
+			const model = resolveStubModel(
+				turn.model,
+				turn.fallbackModel,
+				turn.onModelFallback,
+			);
 			const stage: Stage = {
 				id: `chat-${turn.chatId}`,
 				cwd: turn.cwd,
@@ -419,6 +514,7 @@ export function createStubRuntime(config: {
 			let prompt = turn.prompt ?? "";
 			try {
 				turn.onSessionId?.(sessionId);
+				turn.onModel?.(model);
 				let cursor: Cursor = { script: prompt, next: 0, calls: Date.now() };
 				if (turn.prompt === undefined) {
 					await hold(`${stage.id}.resume.held`, signal, false);
@@ -457,7 +553,8 @@ export function createStubRuntime(config: {
 					cursor,
 					turn.afterRequest,
 				);
-				if (waiting) return { kind: "waiting", sessionId, call: waiting };
+				if (waiting)
+					return { kind: "waiting", sessionId, call: waiting, model };
 				if (config.gateDir !== undefined) {
 					await hold(`chat-${turn.chatId}.held`, signal, true);
 				}
@@ -466,11 +563,12 @@ export function createStubRuntime(config: {
 					kind: "failed",
 					message: error instanceof Error ? error.message : String(error),
 					sessionId,
+					model,
 				};
 			}
 			const failure = /^fail:\s*(.+)/.exec(prompt);
 			if (failure?.[1] !== undefined) {
-				return { kind: "failed", message: failure[1], sessionId };
+				return { kind: "failed", message: failure[1], sessionId, model };
 			}
 			turn.onPart?.({
 				kind: "text",
@@ -478,7 +576,7 @@ export function createStubRuntime(config: {
 					? `Resumed (${turn.resumeSessionId}): ${prompt}`
 					: `Echo: ${prompt}`,
 			});
-			return { kind: "finished", sessionId };
+			return { kind: "finished", sessionId, model };
 		},
 	};
 }

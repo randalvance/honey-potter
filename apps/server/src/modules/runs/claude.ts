@@ -1,7 +1,8 @@
-import { cp, mkdir, rm, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+	type ModelInfo,
 	type Options,
 	query,
 	type SDKMessage,
@@ -9,6 +10,12 @@ import {
 	type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { McpServerConfig, SkillRef } from "../agents/model.ts";
+import {
+	type AvailableModel,
+	isModelAvailable,
+	type ModelCatalog,
+	type ModelFallback,
+} from "../settings/model.ts";
 import { describeAccess, type FolderAccess } from "./access.ts";
 import type { TranscriptPart, Usage } from "./model.ts";
 import {
@@ -44,6 +51,12 @@ const permissionsBriefing =
 function extractSdkParts(message: SDKMessage): TranscriptPart[] {
 	const parts: TranscriptPart[] = [];
 	if (message.type === "assistant") {
+		if (
+			message.error === "model_not_found" ||
+			message.message?.model === "<synthetic>"
+		) {
+			return parts;
+		}
 		const content: unknown = message.message?.content;
 		if (!Array.isArray(content)) return parts;
 		for (const block of content) {
@@ -110,6 +123,85 @@ function extractSdkSessionId(message: SDKMessage): string | undefined {
 	return undefined;
 }
 
+function extractAssistantModel(message: SDKMessage): string | undefined {
+	if (message.type !== "assistant") return undefined;
+	if (message.parent_tool_use_id !== null) return undefined;
+	if (message.error === "model_not_found") return undefined;
+	const model: unknown = message.message?.model;
+	return typeof model === "string" &&
+		model.length > 0 &&
+		model !== "<synthetic>"
+		? model
+		: undefined;
+}
+
+function extractInitModel(message: SDKMessage): string | undefined {
+	if (message.type !== "system" || message.subtype !== "init") return undefined;
+	return typeof message.model === "string" && message.model.length > 0
+		? message.model
+		: undefined;
+}
+
+function extractResultModel(result: SDKResultMessage): string | undefined {
+	const keys = Object.keys(result.modelUsage ?? {}).filter(
+		(name) => name.length > 0 && name !== "<synthetic>",
+	);
+	return keys[0];
+}
+
+function isModelNotFoundMessage(message: SDKMessage): boolean {
+	if (message.type === "assistant" && message.error === "model_not_found") {
+		return true;
+	}
+	if (
+		message.type === "result" &&
+		message.subtype === "success" &&
+		message.is_error &&
+		/issue with the selected model|model.*not.*found/i.test(message.result)
+	) {
+		return true;
+	}
+	return false;
+}
+
+function isModelNotFoundError(error: unknown): boolean {
+	const text = error instanceof Error ? error.message : String(error);
+	return /issue with the selected model|model_not_found/i.test(text);
+}
+
+const listModelsTimeoutMs = 15_000;
+const modelCatalogCacheTtlMs = 5 * 60_000;
+const modelCatalogFailureCooldownMs = 30_000;
+
+function toModelCatalog(raw: readonly ModelInfo[]): ModelCatalog {
+	let sdkDefault: ModelCatalog["sdkDefault"];
+	const models: AvailableModel[] = [];
+	for (const entry of raw) {
+		if (entry.value === "default") {
+			sdkDefault = {
+				displayName: entry.displayName,
+				...(entry.resolvedModel === undefined
+					? {}
+					: { resolvedModel: entry.resolvedModel }),
+			};
+			continue;
+		}
+		models.push({
+			value: entry.value,
+			displayName: entry.displayName,
+			description: entry.description,
+			...(entry.resolvedModel === undefined
+				? {}
+				: { resolvedModel: entry.resolvedModel }),
+		});
+	}
+	return {
+		models,
+		...(sdkDefault === undefined ? {} : { sdkDefault }),
+		available: true,
+	};
+}
+
 interface Deps {
 	readonly skillsDir: string;
 	readonly hiddenDirs: readonly string[];
@@ -117,7 +209,126 @@ interface Deps {
 }
 
 export function createClaudeRuntime(deps: Deps): RuntimeAdapter {
+	let cachedCatalog:
+		| { readonly catalog: ModelCatalog; readonly at: number }
+		| undefined;
+	let inFlightModels: Promise<ModelCatalog> | undefined;
+
+	const fetchModels = async (signal?: AbortSignal): Promise<ModelCatalog> => {
+		const dir = await mkdtemp(join(tmpdir(), "honeypot-models-"));
+		const abortController = new AbortController();
+		const timeout = AbortSignal.timeout(listModelsTimeoutMs);
+		const combined =
+			signal === undefined ? timeout : AbortSignal.any([signal, timeout]);
+		const abort = () => abortController.abort(combined.reason);
+		combined.addEventListener("abort", abort, { once: true });
+		const input = promptInput(undefined, abortController.signal);
+		let handle: ReturnType<typeof query> | undefined;
+		try {
+			combined.throwIfAborted();
+			if (hasClaudeCredential(process.env)) {
+				await mkdir(join(dir, "claude"), { recursive: true });
+			}
+			handle = query({
+				prompt: input.prompt,
+				options: {
+					cwd: dir,
+					...(deps.executablePath === undefined
+						? {}
+						: { pathToClaudeCodeExecutable: deps.executablePath }),
+					settingSources: [],
+					strictMcpConfig: true,
+					mcpServers: {},
+					tools: [],
+					permissionMode,
+					env: agentEnv(dir, {}),
+					abortController,
+				},
+			});
+			const catalog = toModelCatalog(await handle.supportedModels());
+			cachedCatalog = { catalog, at: Date.now() };
+			return catalog;
+		} catch (error) {
+			const failed: ModelCatalog = {
+				models: [],
+				available: false,
+				error: error instanceof Error ? error.message : String(error),
+			};
+			if (!signal?.aborted) {
+				cachedCatalog = { catalog: failed, at: Date.now() };
+			}
+			return failed;
+		} finally {
+			handle?.close();
+			input.close();
+			combined.removeEventListener("abort", abort);
+			await rm(dir, { recursive: true, force: true }).catch(() => {});
+		}
+	};
+
+	const cachedModels = async (): Promise<ModelCatalog> => {
+		if (cachedCatalog !== undefined) {
+			const ttl = cachedCatalog.catalog.available
+				? modelCatalogCacheTtlMs
+				: modelCatalogFailureCooldownMs;
+			if (Date.now() - cachedCatalog.at < ttl) {
+				return cachedCatalog.catalog;
+			}
+		}
+		if (inFlightModels !== undefined) {
+			return await inFlightModels;
+		}
+		const load = fetchModels().finally(() => {
+			if (inFlightModels === load) inFlightModels = undefined;
+		});
+		inFlightModels = load;
+		return await load;
+	};
+
+	const prepareModelPlan = async (
+		requested: string | undefined,
+		fallbackModel: string | undefined,
+		onModelFallback: ((fallback: ModelFallback) => void) | undefined,
+		signal: AbortSignal,
+	): Promise<{
+		readonly initial: string | undefined;
+		readonly retries: readonly (string | undefined)[];
+	}> => {
+		if (requested === undefined) {
+			return { initial: undefined, retries: [] };
+		}
+		const catalog = await cachedModels();
+		signal.throwIfAborted();
+		if (catalog.available && !isModelAvailable(requested, catalog)) {
+			const next =
+				fallbackModel !== undefined && isModelAvailable(fallbackModel, catalog)
+					? fallbackModel
+					: undefined;
+			onModelFallback?.({
+				requestedModel: requested,
+				fallbackModel: next ?? catalog.sdkDefault?.resolvedModel ?? "default",
+				reason: `Model ${requested} is not available for this account.`,
+			});
+			return {
+				initial: next,
+				retries: next === undefined ? [] : [undefined],
+			};
+		}
+		const retries: (string | undefined)[] = [];
+		if (
+			fallbackModel !== undefined &&
+			fallbackModel !== requested &&
+			(!catalog.available || isModelAvailable(fallbackModel, catalog))
+		) {
+			retries.push(fallbackModel);
+		}
+		retries.push(undefined);
+		return { initial: requested, retries };
+	};
+
 	return {
+		listModels: fetchModels,
+
 		async run(session, signal) {
 			const abortController = new AbortController();
 			const abort = () => abortController.abort(signal.reason);
@@ -131,37 +342,108 @@ export function createClaudeRuntime(deps: Deps): RuntimeAdapter {
 					deps.skillsDir,
 				);
 				tools = await serve(session.tools);
-				const { options, access } = runOptions(
-					session,
-					plugin,
-					tools,
-					abortController,
-					deps,
+				const plan = await prepareModelPlan(
+					session.model,
+					session.fallbackModel,
+					session.onModelFallback,
+					signal,
 				);
-				const input = promptInput(
-					session.resume === undefined ? session.brief : session.resume.prompt,
-					abortController.signal,
-				);
-				let sessionId = session.resume?.sessionId;
-				try {
-					for await (const message of query({
-						prompt: input.prompt,
-						options,
-					})) {
-						const observed = extractSdkSessionId(message);
-						if (observed !== undefined && observed !== sessionId) {
-							sessionId = observed;
-							session.onSessionId?.(observed);
+				const attempts: (string | undefined)[] = [
+					plan.initial,
+					...plan.retries,
+				];
+				for (let index = 0; index < attempts.length; index++) {
+					const attemptModel = attempts[index];
+					const { options, access } = runOptions(
+						session,
+						plugin,
+						tools,
+						abortController,
+						deps,
+						attemptModel,
+					);
+					const input = promptInput(
+						session.resume === undefined
+							? session.brief
+							: session.resume.prompt,
+						abortController.signal,
+					);
+					let sessionId = session.resume?.sessionId;
+					let initModel: string | undefined;
+					let observedModel: string | undefined;
+					let sawModelNotFound = false;
+					const reportModel = (model: string | undefined) => {
+						if (model === undefined || model === observedModel) return;
+						observedModel = model;
+						session.onModel?.(model);
+					};
+					try {
+						for await (const message of query({
+							prompt: input.prompt,
+							options,
+						})) {
+							if (
+								attemptModel !== undefined &&
+								observedModel === undefined &&
+								isModelNotFoundMessage(message)
+							) {
+								sawModelNotFound = true;
+								break;
+							}
+							initModel ??= extractInitModel(message);
+							reportModel(extractAssistantModel(message));
+							const observed = extractSdkSessionId(message);
+							if (observed !== undefined && observed !== sessionId) {
+								sessionId = observed;
+								session.onSessionId?.(observed);
+							}
+							for (const part of extractSdkParts(message)) {
+								session.onPart?.(part);
+							}
+							if (message.type === "result") {
+								const finalModel =
+									observedModel ?? extractResultModel(message) ?? initModel;
+								reportModel(finalModel);
+								return toEnd(
+									message,
+									sessionId,
+									session.cwd,
+									access,
+									finalModel,
+								);
+							}
 						}
-						for (const part of extractSdkParts(message)) {
-							session.onPart?.(part);
+					} catch (error) {
+						if (
+							attemptModel !== undefined &&
+							observedModel === undefined &&
+							(sawModelNotFound || isModelNotFoundError(error))
+						) {
+							sawModelNotFound = true;
+						} else {
+							throw error;
 						}
-						if (message.type === "result") {
-							return toEnd(message, sessionId, session.cwd, access);
-						}
+					} finally {
+						input.close();
 					}
-				} finally {
-					input.close();
+					if (
+						sawModelNotFound &&
+						attemptModel !== undefined &&
+						index + 1 < attempts.length
+					) {
+						const nextModel = attempts[index + 1];
+						session.onModelFallback?.({
+							requestedModel: attemptModel,
+							fallbackModel: nextModel ?? "default",
+							reason: `Model ${attemptModel} is not available for this account.`,
+						});
+						continue;
+					}
+					return {
+						kind: "failed",
+						message: "the agent stopped without a result",
+						...(observedModel === undefined ? {} : { model: observedModel }),
+					};
 				}
 				return {
 					kind: "failed",
@@ -195,42 +477,112 @@ export function createClaudeRuntime(deps: Deps): RuntimeAdapter {
 					deps.skillsDir,
 				);
 				tools = await serve(turn.tools);
-				const { options, access } = chatOptions(
-					turn,
-					plugin,
-					tools,
-					abortController,
-					deps,
+				const plan = await prepareModelPlan(
+					turn.model,
+					turn.fallbackModel,
+					turn.onModelFallback,
+					signal,
 				);
-				const input = promptInput(
-					turn.prompt ?? turn.afterRequest?.prompt,
-					abortController.signal,
-				);
-				try {
-					for await (const message of query({
-						prompt: input.prompt,
-						options,
-					})) {
-						const observed = extractSdkSessionId(message);
-						if (observed !== undefined) {
-							sessionId = observed;
-							if (observed !== reportedSessionId) {
-								reportedSessionId = observed;
-								turn.onSessionId?.(observed);
+				const attempts: (string | undefined)[] = [
+					plan.initial,
+					...plan.retries,
+				];
+				for (let index = 0; index < attempts.length; index++) {
+					const attemptModel = attempts[index];
+					const { options, access } = chatOptions(
+						turn,
+						plugin,
+						tools,
+						abortController,
+						deps,
+						attemptModel,
+					);
+					const input = promptInput(
+						turn.prompt ?? turn.afterRequest?.prompt,
+						abortController.signal,
+					);
+					let initModel: string | undefined;
+					let observedModel: string | undefined;
+					let sawModelNotFound = false;
+					const reportModel = (model: string | undefined) => {
+						if (model === undefined || model === observedModel) return;
+						observedModel = model;
+						turn.onModel?.(model);
+					};
+					try {
+						for await (const message of query({
+							prompt: input.prompt,
+							options,
+						})) {
+							if (
+								attemptModel !== undefined &&
+								observedModel === undefined &&
+								isModelNotFoundMessage(message)
+							) {
+								sawModelNotFound = true;
+								break;
+							}
+							initModel ??= extractInitModel(message);
+							reportModel(extractAssistantModel(message));
+							const observed = extractSdkSessionId(message);
+							if (observed !== undefined) {
+								sessionId = observed;
+								if (observed !== reportedSessionId) {
+									reportedSessionId = observed;
+									turn.onSessionId?.(observed);
+								}
+							}
+							for (const part of extractSdkParts(message)) {
+								turn.onPart?.(part);
+							}
+							if (message.type === "result") {
+								const finalModel =
+									observedModel ?? extractResultModel(message) ?? initModel;
+								reportModel(finalModel);
+								const end = toEnd(
+									message,
+									sessionId,
+									turn.cwd,
+									access,
+									finalModel,
+								);
+								return end.kind === "waiting" || sessionId === undefined
+									? end
+									: { ...end, sessionId };
 							}
 						}
-						for (const part of extractSdkParts(message)) {
-							turn.onPart?.(part);
+					} catch (error) {
+						if (
+							attemptModel !== undefined &&
+							observedModel === undefined &&
+							(sawModelNotFound || isModelNotFoundError(error))
+						) {
+							sawModelNotFound = true;
+						} else {
+							throw error;
 						}
-						if (message.type === "result") {
-							const end = toEnd(message, sessionId, turn.cwd, access);
-							return end.kind === "waiting" || sessionId === undefined
-								? end
-								: { ...end, sessionId };
-						}
+					} finally {
+						input.close();
 					}
-				} finally {
-					input.close();
+					if (
+						sawModelNotFound &&
+						attemptModel !== undefined &&
+						index + 1 < attempts.length
+					) {
+						const nextModel = attempts[index + 1];
+						turn.onModelFallback?.({
+							requestedModel: attemptModel,
+							fallbackModel: nextModel ?? "default",
+							reason: `Model ${attemptModel} is not available for this account.`,
+						});
+						continue;
+					}
+					return {
+						kind: "failed",
+						message: "the agent stopped without a result",
+						...(sessionId === undefined ? {} : { sessionId }),
+						...(observedModel === undefined ? {} : { model: observedModel }),
+					};
 				}
 				return {
 					kind: "failed",
@@ -249,7 +601,8 @@ export function createClaudeRuntime(deps: Deps): RuntimeAdapter {
 			}
 		},
 
-		curate: (session, signal) => curate(session, signal, deps),
+		curate: (session, signal) =>
+			curate(session, signal, deps, prepareModelPlan),
 	};
 }
 
@@ -261,6 +614,15 @@ async function curate(
 	session: CuratorSession,
 	signal: AbortSignal,
 	deps: Deps,
+	prepareModelPlan: (
+		requested: string | undefined,
+		fallbackModel: string | undefined,
+		onModelFallback: ((fallback: ModelFallback) => void) | undefined,
+		signal: AbortSignal,
+	) => Promise<{
+		readonly initial: string | undefined;
+		readonly retries: readonly (string | undefined)[];
+	}>,
 ): Promise<CuratorEnd> {
 	const abortController = new AbortController();
 	const abort = () => abortController.abort(signal.reason);
@@ -277,36 +639,109 @@ async function curate(
 			session.scratch,
 			undefined,
 		);
-		const options: Options = {
-			cwd: session.cwd,
-			...confine(access, session.cwd, deps.hiddenDirs, {}, session.permissions),
-			...(deps.executablePath === undefined
-				? {}
-				: { pathToClaudeCodeExecutable: deps.executablePath }),
-			systemPrompt: session.systemPrompt,
-			tools: [],
-			settingSources: [],
-			strictMcpConfig: true,
-			mcpServers: { [toolServerName]: tools.config },
-			permissionMode,
-			disallowedTools,
-			maxTurns: 40,
-			env: agentEnv(session.scratch, {}),
-			abortController,
-		};
-		for await (const message of query({ prompt: session.brief, options })) {
-			if (message.type !== "result") continue;
-			const usage = extractUsage(message);
-			if (message.subtype === "success" && !message.is_error) {
-				return { kind: "finished", usage };
+		const plan = await prepareModelPlan(
+			session.model,
+			session.fallbackModel,
+			session.onModelFallback,
+			signal,
+		);
+		const attempts: (string | undefined)[] = [plan.initial, ...plan.retries];
+		for (let index = 0; index < attempts.length; index++) {
+			const attemptModel = attempts[index];
+			const options: Options = {
+				cwd: session.cwd,
+				...confine(
+					access,
+					session.cwd,
+					deps.hiddenDirs,
+					{},
+					session.permissions,
+				),
+				...(attemptModel === undefined ? {} : { model: attemptModel }),
+				...(deps.executablePath === undefined
+					? {}
+					: { pathToClaudeCodeExecutable: deps.executablePath }),
+				systemPrompt: session.systemPrompt,
+				tools: [],
+				settingSources: [],
+				strictMcpConfig: true,
+				mcpServers: { [toolServerName]: tools.config },
+				permissionMode,
+				disallowedTools,
+				maxTurns: 40,
+				env: agentEnv(session.scratch, {}),
+				abortController,
+			};
+			let initModel: string | undefined;
+			let observedModel: string | undefined;
+			let sawModelNotFound = false;
+			const reportModel = (model: string | undefined) => {
+				if (model === undefined || model === observedModel) return;
+				observedModel = model;
+				session.onModel?.(model);
+			};
+			try {
+				for await (const message of query({ prompt: session.brief, options })) {
+					if (
+						attemptModel !== undefined &&
+						observedModel === undefined &&
+						isModelNotFoundMessage(message)
+					) {
+						sawModelNotFound = true;
+						break;
+					}
+					initModel ??= extractInitModel(message);
+					reportModel(extractAssistantModel(message));
+					if (message.type !== "result") continue;
+					const usage = extractUsage(message);
+					const finalModel =
+						observedModel ?? extractResultModel(message) ?? initModel;
+					reportModel(finalModel);
+					if (message.subtype === "success" && !message.is_error) {
+						return {
+							kind: "finished",
+							usage,
+							...(finalModel === undefined ? {} : { model: finalModel }),
+						};
+					}
+					return {
+						kind: "failed",
+						message:
+							message.subtype === "success"
+								? message.result
+								: [message.subtype, ...message.errors].join(": "),
+						usage,
+						...(finalModel === undefined ? {} : { model: finalModel }),
+					};
+				}
+			} catch (error) {
+				if (
+					attemptModel !== undefined &&
+					observedModel === undefined &&
+					(sawModelNotFound || isModelNotFoundError(error))
+				) {
+					sawModelNotFound = true;
+				} else {
+					throw error;
+				}
+			}
+			if (
+				sawModelNotFound &&
+				attemptModel !== undefined &&
+				index + 1 < attempts.length
+			) {
+				const nextModel = attempts[index + 1];
+				session.onModelFallback?.({
+					requestedModel: attemptModel,
+					fallbackModel: nextModel ?? "default",
+					reason: `Model ${attemptModel} is not available for this account.`,
+				});
+				continue;
 			}
 			return {
 				kind: "failed",
-				message:
-					message.subtype === "success"
-						? message.result
-						: [message.subtype, ...message.errors].join(": "),
-				usage,
+				message: "the agent stopped without a result",
+				...(observedModel === undefined ? {} : { model: observedModel }),
 			};
 		}
 		return { kind: "failed", message: "the agent stopped without a result" };
@@ -327,6 +762,7 @@ function runOptions(
 	tools: ToolServer | undefined,
 	abortController: AbortController,
 	deps: Deps,
+	model: string | undefined,
 ): { options: Options; access: FolderAccess } {
 	const { profile } = session.agent;
 	const access = withClaudeFolders(
@@ -347,6 +783,7 @@ function runOptions(
 			session.permissions,
 			session.networkProxy,
 		),
+		...(model === undefined ? {} : { model }),
 		...(session.resume === undefined
 			? {}
 			: { resume: session.resume.sessionId }),
@@ -378,6 +815,7 @@ function chatOptions(
 	tools: ToolServer | undefined,
 	abortController: AbortController,
 	deps: Deps,
+	model: string | undefined,
 ): { options: Options; access: FolderAccess } {
 	const { repoPath } = turn;
 	const access = withClaudeFolders(turn.access, turn.cwd, turn.scratch, plugin);
@@ -391,6 +829,7 @@ function chatOptions(
 			turn.gitEnv,
 			turn.permissions,
 		),
+		...(model === undefined ? {} : { model }),
 		...(repoPath === undefined ? {} : { additionalDirectories: [repoPath] }),
 		...(turn.resumeSessionId === undefined
 			? {}
@@ -706,8 +1145,10 @@ function toEnd(
 	sessionId: string | undefined,
 	cwd: string,
 	access: FolderAccess,
+	model: string | undefined,
 ): SessionEnd {
 	const usage = extractUsage(result);
+	const withModel = model === undefined ? {} : { model };
 	if (result.subtype === "success") {
 		if (result.terminal_reason === "tool_deferred") {
 			const call = result.deferred_tool_use;
@@ -716,6 +1157,7 @@ function toEnd(
 					kind: "failed",
 					message: "the agent stopped to ask, and named no call or session",
 					usage,
+					...withModel,
 				};
 			}
 			const waiting: WaitingCall = {
@@ -725,11 +1167,11 @@ function toEnd(
 				cwd,
 				access,
 			};
-			return { kind: "waiting", sessionId, call: waiting, usage };
+			return { kind: "waiting", sessionId, call: waiting, usage, ...withModel };
 		}
 		return result.is_error
-			? { kind: "failed", message: result.result, usage }
-			: { kind: "finished", usage };
+			? { kind: "failed", message: result.result, usage, ...withModel }
+			: { kind: "finished", usage, ...withModel };
 	}
 	return {
 		kind: "failed",
@@ -741,6 +1183,7 @@ function toEnd(
 				"Honeypot does not run an agent without the sandbox.",
 			),
 		usage,
+		...withModel,
 	};
 }
 

@@ -144,6 +144,8 @@ export interface CuratorPass {
 	readonly endedAt?: string;
 	/** Why a `failed` pass failed. Its decisions were dropped. */
 	readonly failure?: string;
+	/** The model actually used for this curator pass, as reported by the runtime. */
+	readonly model?: string;
 }
 
 /** The size the curator gave a task, with its one-line reason. */

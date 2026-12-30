@@ -5,6 +5,9 @@ const storedRows: { [Type in ServerEventType]: [unknown, ...unknown[]] } = {
 	"server.started": [
 		{ type: "server.started", seq: 1, at: "2026-11-07T05:17:03.075Z" },
 	],
+	"settings.changed": [
+		{ type: "settings.changed", seq: 55, at: "2026-12-30T10:00:00.000Z" },
+	],
 	"project.changed": [
 		{
 			type: "project.changed",
@@ -156,6 +159,27 @@ const storedRows: { [Type in ServerEventType]: [unknown, ...unknown[]] } = {
 			source: "tool",
 			seq: 54,
 			at: "2026-12-29T10:00:06.000Z",
+		},
+	],
+	"run.model.fallback": [
+		{
+			type: "run.model.fallback",
+			runId: "8e3f1a2b-7c4d-4e5f-9a6b-1c2d3e4f5a6b",
+			requestedModel: "claude-retired-1",
+			fallbackModel: "claude-opus-5-5",
+			reason: "Model claude-retired-1 is not available for this account.",
+			seq: 56,
+			at: "2026-12-30T10:00:01.000Z",
+		},
+		{
+			type: "run.model.fallback",
+			runId: "8e3f1a2b-7c4d-4e5f-9a6b-1c2d3e4f5a6b",
+			visit: 1,
+			requestedModel: "claude-retired-1",
+			fallbackModel: "sonnet",
+			reason: "Model claude-retired-1 is not available for this account.",
+			seq: 57,
+			at: "2026-12-30T10:00:02.000Z",
 		},
 	],
 	"playbook.changed": [

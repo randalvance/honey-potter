@@ -10,6 +10,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { Link } from "react-router";
+import { modelLabel } from "@/agents/model-picker";
 import {
 	fromDraft,
 	hasRepeatedName,
@@ -20,7 +21,7 @@ import {
 	toDraft,
 } from "@/agents/profile-fields";
 import { client, unwrap } from "@/lib/api";
-import { agentKeys, agentQueries } from "@/lib/queries";
+import { agentKeys, agentQueries, settingsQueries } from "@/lib/queries";
 import { AgentPermissions } from "@/permissions/agent-permissions";
 import { FormError } from "@/projects/form-error";
 
@@ -104,6 +105,7 @@ function CompanionAgentPicker({
 
 function PickedAgentSummary({ agent }: { agent: AgentSummary }) {
 	const detail = useQuery(agentQueries.agents.detail(agent.id));
+	const models = useQuery(settingsQueries.models());
 	if (detail.error) return <FormError error={detail.error} />;
 	if (!detail.data) return <p className="text-muted-foreground">Loading…</p>;
 	const { profile, memory } = detail.data;
@@ -111,7 +113,7 @@ function PickedAgentSummary({ agent }: { agent: AgentSummary }) {
 	return (
 		<Section
 			title={`${detail.data.name}'s profile and memory`}
-			description="The companion uses this agent's system prompt, skills, MCP servers, and memory notes."
+			description="The companion uses this agent's model, system prompt, skills, MCP servers, and memory notes."
 			action={
 				<Button asChild variant="outline" size="sm">
 					<Link to={`/agents/${agent.id}`}>Edit {detail.data.name}</Link>
@@ -119,6 +121,14 @@ function PickedAgentSummary({ agent }: { agent: AgentSummary }) {
 			}
 		>
 			<div className="flex flex-col gap-3 text-sm">
+				<div>
+					<p className="font-medium">Model</p>
+					<p className="text-muted-foreground">
+						{detail.data.model
+							? modelLabel(detail.data.model, models.data)
+							: "Default"}
+					</p>
+				</div>
 				<div>
 					<p className="font-medium">System prompt</p>
 					<p className="whitespace-pre-wrap text-muted-foreground">

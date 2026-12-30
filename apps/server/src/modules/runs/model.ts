@@ -54,6 +54,15 @@ export type RunActivityEntry =
 			readonly method?: string;
 			readonly reason: string;
 			readonly source: "proxy" | "tool";
+	  }
+	| {
+			readonly seq: number;
+			readonly at: string;
+			readonly kind: "model_fallback";
+			readonly visit?: number;
+			readonly requestedModel: string;
+			readonly fallbackModel: string;
+			readonly reason: string;
 	  };
 
 export const TranscriptPart = z.discriminatedUnion("kind", [
@@ -147,6 +156,8 @@ export interface RunStep {
 	readonly handoff?: Handoff;
 	/** Estimated cost and token use reported by the runtime for this step visit. */
 	readonly usage?: Usage;
+	/** The model actually used for this step visit, as reported by the runtime. */
+	readonly model?: string;
 }
 
 /**
@@ -194,6 +205,8 @@ export interface Run {
 	readonly playbook?: { readonly id: PlaybookId; readonly name: string };
 	/** The blocked run whose work this run carries on, for a run that a person's retry started. */
 	readonly resumedFrom?: RunId;
+	/** The model actually used for a hand-started run, as reported by the runtime. */
+	readonly model?: string;
 }
 
 /** A run that a factory's pickup starts for a task, with the project's repo and the agents already chosen. */

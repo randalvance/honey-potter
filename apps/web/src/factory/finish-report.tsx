@@ -328,6 +328,16 @@ function Outcome({
 	carriedOn: React.ReactNode;
 }) {
 	const { outcome } = report;
+	const modelsUsed = [
+		...new Set(
+			report.steps
+				.map((step) => step.model)
+				.filter((model): model is string => model !== undefined),
+		),
+	];
+	if (modelsUsed.length === 0 && report.model) {
+		modelsUsed.push(report.model);
+	}
 	return (
 		<section
 			aria-label="Outcome"
@@ -355,6 +365,11 @@ function Outcome({
 					Fix rounds used:{" "}
 					<span className="tabular-nums">{report.fixRounds}</span>
 				</span>
+				{modelsUsed.length > 0 && (
+					<span>
+						Model: <span className="font-mono">{modelsUsed.join(", ")}</span>
+					</span>
+				)}
 				{report.usage && (
 					<span className="tabular-nums">
 						Estimated cost: {formatUsd(report.usage.costUsd)} ·{" "}
@@ -394,6 +409,11 @@ function StepTimes({ report }: { report: FinishReport }) {
 							{step.agent.name}
 							{step.outcome ? ` · ${step.outcome}` : " · no report"}
 						</span>
+						{step.model && (
+							<span className="truncate font-mono text-[11px] text-muted-foreground">
+								{step.model}
+							</span>
+						)}
 					</span>
 					<span
 						aria-hidden

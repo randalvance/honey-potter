@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Agent, McpServerConfig, SkillRef } from "../agents/model.ts";
 import type { ChatId } from "../chat/model.ts";
 import type { Project, RepoRef } from "../projects/model.ts";
+import type { ModelCatalog, ModelFallback } from "../settings/model.ts";
 import type { FolderAccess } from "./access.ts";
 import type { RunId, TranscriptPart, Usage } from "./model.ts";
 import { createStubRuntime } from "./stub.ts";
@@ -16,6 +17,8 @@ export const RuntimeConfig = z.discriminatedUnion("kind", [
 	z.strictObject({
 		kind: z.literal("stub"),
 		gateDir: z.string().min(1).optional(),
+		/** Simulates a failure when fetching available models from the runtime. */
+		modelsUnavailable: z.boolean().optional(),
 	}),
 ]);
 export type RuntimeConfig = z.infer<typeof RuntimeConfig>;
@@ -178,18 +181,29 @@ export interface Session {
 		readonly outcomes: readonly string[];
 	};
 	readonly permissions: PermissionGate;
+	/** Model requested for this session (agent's model, else app-wide default). Unset uses the SDK default. */
+	readonly model?: string;
+	/** Secondary model to try if `model` is unavailable (the app-wide default when `model` came from the agent). */
+	readonly fallbackModel?: string;
 	/** Set when the run carries on after a request. The brief is not sent again. */
 	readonly resume?: Resume;
 	readonly onSessionId?: (sessionId: string) => void;
+	readonly onModel?: (model: string) => void;
+	readonly onModelFallback?: (fallback: ModelFallback) => void;
 	readonly onPart?: (part: TranscriptPart) => void;
 }
 
 export type SessionEnd =
-	| { readonly kind: "finished"; readonly usage?: Usage }
+	| {
+			readonly kind: "finished";
+			readonly usage?: Usage;
+			readonly model?: string;
+	  }
 	| {
 			readonly kind: "failed";
 			readonly message: string;
 			readonly usage?: Usage;
+			readonly model?: string;
 	  }
 	/** The agent stopped on a call that needs a person. The session resumes by its id. */
 	| {
@@ -197,6 +211,7 @@ export type SessionEnd =
 			readonly sessionId: string;
 			readonly call: WaitingCall;
 			readonly usage?: Usage;
+			readonly model?: string;
 	  };
 
 export interface ChatTurn {
@@ -220,21 +235,33 @@ export interface ChatTurn {
 	readonly afterRequest?: Pick<Resume, "prompt">;
 	readonly tools?: AgentToolSet;
 	readonly permissions: PermissionGate;
+	/** Model requested for this turn (agent's model, else app-wide default). Unset uses the SDK default. */
+	readonly model?: string;
+	/** Secondary model to try if `model` is unavailable. */
+	readonly fallbackModel?: string;
 	readonly onSessionId?: (sessionId: string) => void;
+	readonly onModel?: (model: string) => void;
+	readonly onModelFallback?: (fallback: ModelFallback) => void;
 	readonly onPart?: (part: TranscriptPart) => void;
 }
 
 export type ChatTurnEnd =
-	| { readonly kind: "finished"; readonly sessionId?: string }
+	| {
+			readonly kind: "finished";
+			readonly sessionId?: string;
+			readonly model?: string;
+	  }
 	| {
 			readonly kind: "waiting";
 			readonly sessionId: string;
 			readonly call: WaitingCall;
+			readonly model?: string;
 	  }
 	| {
 			readonly kind: "failed";
 			readonly message: string;
 			readonly sessionId?: string;
+			readonly model?: string;
 	  };
 
 /**
@@ -251,14 +278,25 @@ export interface CuratorSession {
 	readonly brief: string;
 	readonly tools: AgentToolSet;
 	readonly permissions: PermissionGate;
+	/** Model requested for this curator pass. Unset uses the SDK default. */
+	readonly model?: string;
+	/** Secondary model to try if `model` is unavailable. */
+	readonly fallbackModel?: string;
+	readonly onModel?: (model: string) => void;
+	readonly onModelFallback?: (fallback: ModelFallback) => void;
 }
 
 export type CuratorEnd =
-	| { readonly kind: "finished"; readonly usage?: Usage }
+	| {
+			readonly kind: "finished";
+			readonly usage?: Usage;
+			readonly model?: string;
+	  }
 	| {
 			readonly kind: "failed";
 			readonly message: string;
 			readonly usage?: Usage;
+			readonly model?: string;
 	  };
 
 export interface RuntimeAdapter {
@@ -277,6 +315,10 @@ export interface RuntimeAdapter {
 	 * After `signal` aborts, it ends the agent and settles promptly. The caller checks the signal.
 	 */
 	curate(session: CuratorSession, signal: AbortSignal): Promise<CuratorEnd>;
+	/**
+	 * Lists the models available to the signed-in account. Never rejects; returns `available: false` when unavailable.
+	 */
+	listModels(signal?: AbortSignal): Promise<ModelCatalog>;
 }
 
 export function createRuntime(
@@ -296,12 +338,18 @@ export function createRuntime(
 					? {}
 					: { executablePath: config.executablePath }),
 			};
+			let loaded: Promise<RuntimeAdapter> | undefined;
+			const claude = () => {
+				// Imported on first use, so a process on the stub never loads the SDK.
+				loaded ??= import("./claude.ts").then(({ createClaudeRuntime }) =>
+					createClaudeRuntime(claudeDeps),
+				);
+				return loaded;
+			};
 			return {
 				async run(session, signal) {
 					try {
-						// Imported on first use, so a process on the stub never loads the SDK.
-						const { createClaudeRuntime } = await import("./claude.ts");
-						return await createClaudeRuntime(claudeDeps).run(session, signal);
+						return await (await claude()).run(session, signal);
 					} catch (error) {
 						return {
 							kind: "failed",
@@ -311,8 +359,7 @@ export function createRuntime(
 				},
 				async chat(turn, signal) {
 					try {
-						const { createClaudeRuntime } = await import("./claude.ts");
-						return await createClaudeRuntime(claudeDeps).chat(turn, signal);
+						return await (await claude()).chat(turn, signal);
 					} catch (error) {
 						return {
 							kind: "failed",
@@ -325,15 +372,22 @@ export function createRuntime(
 				},
 				async curate(session, signal) {
 					try {
-						const { createClaudeRuntime } = await import("./claude.ts");
-						return await createClaudeRuntime(claudeDeps).curate(
-							session,
-							signal,
-						);
+						return await (await claude()).curate(session, signal);
 					} catch (error) {
 						return {
 							kind: "failed",
 							message: error instanceof Error ? error.message : String(error),
+						};
+					}
+				},
+				async listModels(signal) {
+					try {
+						return await (await claude()).listModels(signal);
+					} catch (error) {
+						return {
+							models: [],
+							available: false,
+							error: error instanceof Error ? error.message : String(error),
 						};
 					}
 				},

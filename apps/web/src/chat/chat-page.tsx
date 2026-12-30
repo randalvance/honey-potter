@@ -505,6 +505,11 @@ function ChatMessageRow({
 						notes={notes}
 					/>
 				)}
+				{message.model && (
+					<p className="font-mono text-xs text-muted-foreground">
+						{message.model}
+					</p>
+				)}
 				{message.status === "stopped" && (
 					<p className="text-xs text-muted-foreground">Stopped</p>
 				)}

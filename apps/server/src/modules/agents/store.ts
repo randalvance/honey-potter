@@ -126,6 +126,7 @@ export function createAgents(deps: {
 		return {
 			id,
 			name: row.name,
+			...(row.model === null ? {} : { model: row.model }),
 			profile: AgentProfile.parse(row.profile),
 			memory: db.read
 				.select({
@@ -162,7 +163,11 @@ export function createAgents(deps: {
 					.orderBy(asc(sql`lower(${memoryNotes.name})`))
 					.all();
 				return {
-					agent: { id: agentRow.id, name: agentRow.name },
+					agent: {
+						id: agentRow.id,
+						name: agentRow.name,
+						...(agentRow.model === null ? {} : { model: agentRow.model }),
+					},
 					profile: AgentProfile.parse(agentRow.profile),
 					memory,
 				};
@@ -227,10 +232,15 @@ export function createAgents(deps: {
 
 		listAgents() {
 			return db.read
-				.select({ id: agents.id, name: agents.name })
+				.select({ id: agents.id, name: agents.name, model: agents.model })
 				.from(agents)
 				.orderBy(asc(sql`lower(${agents.name})`))
-				.all();
+				.all()
+				.map((row) => ({
+					id: row.id,
+					name: row.name,
+					...(row.model === null ? {} : { model: row.model }),
+				}));
 		},
 
 		getAgent,
@@ -238,10 +248,11 @@ export function createAgents(deps: {
 		async createAgent(input) {
 			await requireSkills(input.profile);
 			const id = AgentId.parse(randomUUID());
+			const model = input.model ?? null;
 			db.commit((tx) => {
 				requireFreeName(tx, input.name);
 				tx.insert(agents)
-					.values({ id, ...input })
+					.values({ id, name: input.name, model, profile: input.profile })
 					.run();
 				return { value: undefined, events: changed(id) };
 			});
@@ -251,13 +262,21 @@ export function createAgents(deps: {
 		async saveAgent(id, input) {
 			requireAgent(db.read, id);
 			await requireSkills(input.profile);
+			const model = input.model ?? null;
 			db.commit((tx) => {
 				const row = requireAgent(tx, id);
-				if (row.name === input.name && sameJson(row.profile, input.profile)) {
+				if (
+					row.name === input.name &&
+					row.model === model &&
+					sameJson(row.profile, input.profile)
+				) {
 					return { value: undefined, events: [] };
 				}
 				requireFreeName(tx, input.name, id);
-				tx.update(agents).set(input).where(eq(agents.id, id)).run();
+				tx.update(agents)
+					.set({ name: input.name, model, profile: input.profile })
+					.where(eq(agents.id, id))
+					.run();
 				return { value: undefined, events: changed(id) };
 			});
 			return getAgent(id);

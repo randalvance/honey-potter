@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ModelId } from "../settings/model.ts";
 
 export const AgentId = z.uuid().brand<"AgentId">();
 export type AgentId = z.infer<typeof AgentId>;
@@ -104,6 +105,7 @@ export const emptyProfile: AgentProfile = {
 
 export const AgentInput = z.strictObject({
 	name: z.string().trim().min(1).max(80),
+	model: ModelId.nullable().optional(),
 	profile: AgentProfile,
 });
 export type AgentInput = z.infer<typeof AgentInput>;
@@ -156,9 +158,11 @@ export interface MemoryNote {
 export interface Agent {
 	readonly id: AgentId;
 	readonly name: string;
+	/** Optional Claude model alias or id. Unset uses the app-wide default model (or the SDK default). */
+	readonly model?: string;
 	readonly profile: AgentProfile;
 	/** Ordered by name. */
 	readonly memory: readonly MemoryNote[];
 }
 
-export type AgentSummary = Pick<Agent, "id" | "name">;
+export type AgentSummary = Pick<Agent, "id" | "name" | "model">;
