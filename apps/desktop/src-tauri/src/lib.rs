@@ -227,7 +227,7 @@ pub fn run() {
                 .item(&quit_item)
                 .build()?;
 
-            let tray_icon = Image::from_bytes(include_bytes!("../icons/tray-template.png"))?;
+            let tray_icon = Image::from_bytes(include_bytes!("../icons/tray-template@2x.png"))?;
             TrayIconBuilder::with_id(TRAY_ID)
                 .icon_templated(tray_icon)
                 .tooltip("Honeypot")
