@@ -8,6 +8,8 @@
 	},
 	"scripts": {
 		"dev": "nx run-many -t dev --projects=@honeypot/server,@honeypot/web",
+		"desktop:dev": "pnpm --filter @honeypot/desktop dev",
+		"desktop:build": "pnpm --filter @honeypot/desktop build",
 		"prototype": "nx run @primepaw/prototype:dev",
 		"storybook": "nx run @primepaw/ui:storybook",
 		"design-system": "nx run @primepaw/ui:design-system",

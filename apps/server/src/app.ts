@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { ApplyGlobalResponse } from "hono/client";
+import { cors } from "hono/cors";
 import type { Database } from "./db.ts";
 import { eventsRoute } from "./events-route.ts";
 import {
@@ -57,6 +58,14 @@ export function createApp(
 	models: ModelService,
 ) {
 	const app = new Hono().basePath("/api");
+	app.use(
+		"*",
+		cors({
+			origin: ["tauri://localhost", "http://tauri.localhost"],
+			allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+			allowHeaders: ["Content-Type"],
+		}),
+	);
 	app.notFound((c) => c.json(notFound("route"), errorStatus.not_found));
 	app.onError((error, c) => {
 		if (error instanceof ApiError) return c.json(error.body, error.status);

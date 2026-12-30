@@ -2,7 +2,29 @@ import type { ApiErrorBody, AppType } from "@honeypot/server/api";
 import { type ClientResponse, hc } from "hono/client";
 import type { SuccessStatusCode } from "hono/utils/http-status";
 
-export const client = hc<AppType>("/");
+let apiOrigin: string | undefined;
+
+export function setApiOrigin(origin: string | undefined): void {
+	apiOrigin = origin;
+}
+
+export function getApiOrigin(): string {
+	return apiOrigin ?? window.location.origin;
+}
+
+export function resolveApiUrl(input: string): string {
+	if (apiOrigin === undefined || !input.startsWith("/")) return input;
+	return new URL(input, apiOrigin).href;
+}
+
+export const client = hc<AppType>("/", {
+	fetch: (input: RequestInfo | URL, init?: RequestInit) => {
+		if (typeof input === "string") {
+			return fetch(resolveApiUrl(input), init);
+		}
+		return fetch(input, init);
+	},
+});
 
 export class ApiRequestError extends Error {
 	readonly status: number;

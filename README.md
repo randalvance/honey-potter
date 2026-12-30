@@ -61,6 +61,8 @@ The server keeps the token in memory only. It never writes it to the database, a
 | `pnpm test` | Vitest server tests, including the restart test. The run tests need `git`. Also every Storybook story of `libs/ui` and the prototype's Playwright tests, both in five themes. Those two need Chromium. The story tests run first, in their own Nx run ([ADR 0004](docs/adr/0004-ui-library.md) says why) |
 | `pnpm db:check` | Fails if a schema change has no migration |
 | `pnpm smoke` | The Playwright browser tests. Playwright runs Vite on port 5273, and each test starts its own server on port 4417 with a fresh database and a local GitHub stub |
+| `pnpm desktop:dev` | Runs the macOS Tauri desktop app against the Vite dev server (starts Vite if it is not already listening on `HONEYPOT_WEB_PORT`) |
+| `pnpm desktop:build` | Builds `apps/web` and bundles an unsigned local `Honeypot.app` at `apps/desktop/src-tauri/target/release/bundle/macos/Honeypot.app` |
 | `pnpm storybook` | Storybook for `libs/ui` on `http://localhost:6006` |
 | `pnpm prototype` | The prototype on `http://localhost:5190` |
 | `pnpm probe:agent-access` | Runs a real agent as one run and one chat against harmless bait files, and fails when the agent reaches a file outside its folders. A third run stops on two commands and a question and resumes after each, and fails when a call does not run again or Honeypot's tools are gone. It needs a Claude login and is not part of CI |
@@ -69,6 +71,36 @@ The server keeps the token in memory only. It never writes it to the database, a
 [Nx](https://nx.dev) runs each project's `package.json` scripts as tasks. The projects are the two apps, `@primepaw/ui`, and `@primepaw/prototype`. Nx caches `typecheck`, `test`, `db:check`, `build`, and `build-storybook`, so a rerun with no file changes replays the stored result. Nx hides the output of a task that passes. Add `--output-style=static` to see it. To run one project's script, use `pnpm nx run <project>:<script>`, such as `pnpm nx run @honeypot/server:test`. [ADR 0002](docs/adr/0002-nx.md) says why.
 
 After you change a table in a `schema.ts` file, run `pnpm nx run @honeypot/server:db:generate` and commit the new migration.
+
+### macOS desktop app (optional)
+
+You can also run Honeypot as a native macOS app built with Tauri 2 ([ADR 0022](docs/adr/0022-macos-desktop-app.md)). The web app and server stay usable on their own without Rust or Tauri.
+
+Building the macOS app requires Rust (`rustup`, stable toolchain) and Xcode Command Line Tools on your Mac, in addition to Node 22.22 or later and pnpm. CI runs on Linux without Rust and does not build the `.app` bundle.
+
+Run the desktop app against the local dev server:
+
+```sh
+pnpm desktop:dev
+```
+
+Build an unsigned local `.app` bundle:
+
+```sh
+pnpm desktop:build
+```
+
+The built app lands at `apps/desktop/src-tauri/target/release/bundle/macos/Honeypot.app`. Open it with `open apps/desktop/src-tauri/target/release/bundle/macos/Honeypot.app` or copy it to `/Applications`.
+
+When `Honeypot.app` opens, it checks `127.0.0.1:<HONEYPOT_PORT>` (4317 by default). If a Honeypot server is already running there (for example from `pnpm dev`), the app attaches to it, displays **Using running server** in the top bar, and leaves that server running when you quit. Otherwise it starts `apps/server/src/main.ts` using your installed Node.js and stops that exact process when you quit or if the app crashes.
+
+The desktop app uses the same database (`apps/server/.data/honeypot.db`) and `.env` settings as `pnpm dev` by default. Set `HONEYPOT_PORT` and `HONEYPOT_DB_PATH` before launching to isolate a test copy, `HONEYPOT_NODE_PATH` to pick a specific Node binary, or `HONEYPOT_APP_DIR` if you move the checkout after building.
+
+Native macOS features in this version:
+
+- macOS notifications when an agent asks a question or requests permission (clicking the notification opens the chat or run).
+- Dock icon badge showing the Inbox waiting count.
+- Menu bar icon with **Open Honeypot**, **Pause all factories**, and **Quit**. Closing the window hides it so notifications and the Dock badge keep running until you choose **Quit** or press `Cmd+Q`.
 
 ### Dev container (optional)
 

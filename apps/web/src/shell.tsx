@@ -5,6 +5,7 @@ import { SettingsIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router";
 import { CompanionPanel } from "@/companion/companion-panel";
+import { DesktopAttachedNotice, DesktopShellBridge } from "@/desktop-bridge";
 import { chatQueries, permissionQueries, questionQueries } from "@/lib/queries";
 import { useStreamStatus } from "@/lib/server-events";
 import { sections } from "@/sections";
@@ -18,8 +19,10 @@ const statusLabel: Record<StreamStatus, string> = {
 export function Shell() {
 	const status = useStreamStatus();
 	const [panelOpen, setPanelOpen] = useState(false);
-	const requests = useQuery(permissionQueries.waiting()).data ?? [];
-	const questions = useQuery(questionQueries.waiting()).data ?? [];
+	const requestsQuery = useQuery(permissionQueries.waiting());
+	const questionsQuery = useQuery(questionQueries.waiting());
+	const requests = requestsQuery.data ?? [];
+	const questions = questionsQuery.data ?? [];
 	const chats = useQuery(chatQueries.list()).data ?? [];
 	const waiting = requests.length + questions.length;
 	const companionWaiting = chats.filter(
@@ -113,6 +116,7 @@ export function Shell() {
 							<Kbd>K</Kbd>
 						</KbdGroup>
 					</Button>
+					<DesktopAttachedNotice />
 					<Badge
 						role="status"
 						aria-label="Event stream"
@@ -126,6 +130,11 @@ export function Shell() {
 				</main>
 			</div>
 			<CompanionPanel open={panelOpen} onOpenChange={setPanelOpen} />
+			<DesktopShellBridge
+				waitingCount={waiting}
+				questions={questionsQuery.data}
+				requests={requestsQuery.data}
+			/>
 		</div>
 	);
 }

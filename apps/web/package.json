@@ -4,7 +4,9 @@
 	"type": "module",
 	"scripts": {
 		"dev": "vite",
-		"typecheck": "tsc"
+		"build": "vite build",
+		"typecheck": "tsc",
+		"test": "vitest run"
 	},
 	"dependencies": {
 		"@honeypot/server": "workspace:*",
@@ -24,6 +26,7 @@
 		"@vitejs/plugin-react": "catalog:",
 		"tailwindcss": "catalog:",
 		"typescript": "catalog:",
-		"vite": "catalog:"
+		"vite": "catalog:",
+		"vitest": "catalog:"
 	}
 }
