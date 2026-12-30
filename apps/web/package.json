@@ -12,6 +12,7 @@
 		"@honeypot/server": "workspace:*",
 		"@primepaw/ui": "workspace:*",
 		"@tanstack/react-query": "5.105.0",
+		"@tauri-apps/plugin-dialog": "2.9.0",
 		"hono": "catalog:",
 		"lucide-react": "catalog:",
 		"react": "catalog:",

@@ -34,6 +34,10 @@ test("a project with two repos and context survives a server restart", async ({
 
 	await page.getByRole("button", { name: "New project" }).click();
 	const dialog = newProjectDialog(page);
+	await expect(
+		dialog.getByRole("button", { name: "Browse" }),
+		"plain browser mode hides the native folder picker button",
+	).toBeHidden();
 	const create = dialog.getByRole("button", { name: "Create project" });
 	await dialog.getByLabel("GitHub repo or folder path").fill("acme");
 	await expect(

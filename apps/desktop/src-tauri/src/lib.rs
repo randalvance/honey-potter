@@ -200,6 +200,7 @@ pub fn run() {
     let port = resolve_port(resolve_repo_root().as_deref());
 
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .manage(DesktopState::new(port))
         .invoke_handler(tauri::generate_handler![
