@@ -10,6 +10,7 @@ import type {
 import { AgentAvatar, Badge, Shimmer } from "@primepaw/ui";
 import { useQuery } from "@tanstack/react-query";
 import { TranscriptParts } from "@/components/transcript-parts";
+import { formatTokens, formatUsd } from "@/factory/parts";
 import { outcomeWord, stepName } from "@/factory/step-track";
 import {
 	permissionQueries,
@@ -66,6 +67,11 @@ export function RunTranscript({
 			<FormError error={parts.error} />
 			{activityEntries.length > 0 && (
 				<RunActivitySection entries={activityEntries} />
+			)}
+			{visits.length === 0 && run.model && (
+				<p className="font-mono text-xs text-muted-foreground">
+					Model: {run.model}
+				</p>
 			)}
 			{visits.length > 0 ? (
 				visits.map((visit, index) => (
@@ -129,11 +135,11 @@ function RunActivitySection({
 }) {
 	return (
 		<section
-			aria-label="Setup and package activity"
+			aria-label="Run activity"
 			className="flex flex-col gap-2 rounded-lg border bg-muted/30 p-3"
 		>
 			<h3 className="text-xs font-medium text-muted-foreground">
-				Setup and package activity
+				Run activity
 			</h3>
 			<ul className="flex flex-col gap-2 text-xs">
 				{entries.map((entry) => (
@@ -174,6 +180,15 @@ function RunActivitySection({
 								{entry.detail && (
 									<span className="text-muted-foreground">{entry.detail}</span>
 								)}
+							</div>
+						) : entry.kind === "model_fallback" ? (
+							<div className="flex flex-wrap items-center gap-2">
+								<Badge variant="secondary">Model fallback</Badge>
+								<code className="font-mono">{entry.requestedModel}</code>
+								<span className="text-muted-foreground">
+									unavailable, used{" "}
+									<code className="font-mono">{entry.fallbackModel}</code>
+								</span>
 							</div>
 						) : (
 							<div className="flex flex-wrap items-center gap-2">
@@ -225,10 +240,16 @@ function StepSection({
 			aria-label={`Step ${visit.visit + 1}: ${label}`}
 			className="flex flex-col gap-3 border-l-2 pl-3"
 		>
-			<h3 className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+			<h3 className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-muted-foreground">
 				<AgentAvatar name={visit.agent.name} size="sm" />
 				<span className="text-foreground">{label}</span>
 				<span>· {visit.agent.name}</span>
+				{visit.model && <span className="font-mono">· {visit.model}</span>}
+				{visit.usage && (
+					<span className="tabular-nums">
+						· {formatUsd(visit.usage.costUsd)} · {formatTokens(visit.usage)}
+					</span>
+				)}
 			</h3>
 			{visit.brief && (
 				<details className="text-xs text-muted-foreground">

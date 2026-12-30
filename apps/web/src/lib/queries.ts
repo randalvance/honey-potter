@@ -53,6 +53,11 @@ export const agentKeys = {
 	},
 };
 
+export const settingsKeys = {
+	settings: ["settings"] as const,
+	models: ["models"] as const,
+};
+
 export const chatKeys = {
 	list: ["chats", "list"] as const,
 	detail: (id: ChatId) => ["chats", "detail", id] as const,
@@ -261,6 +266,20 @@ export const agentQueries = {
 				retry: retryUnlessNotFound,
 			}),
 	},
+};
+
+export const settingsQueries = {
+	settings: () =>
+		queryOptions({
+			queryKey: settingsKeys.settings,
+			queryFn: async () => (await unwrap(client.api.settings.$get())).settings,
+		}),
+	models: () =>
+		queryOptions({
+			queryKey: settingsKeys.models,
+			queryFn: async () => await unwrap(client.api.models.$get({ query: {} })),
+			staleTime: 60_000,
+		}),
 };
 
 export const chatQueries = {
@@ -540,6 +559,7 @@ export const staleAfter: {
 	[T in ServerEventType]: (event: EventOf<T>) => QueryKey[];
 } = {
 	"server.started": () => [],
+	"settings.changed": () => [settingsKeys.settings],
 	"project.changed": (event) => [
 		projectKeys.list,
 		projectKeys.detail(event.projectId),
@@ -577,6 +597,10 @@ export const staleAfter: {
 	],
 	"run.install": (event) => [runKeys.activity(event.runId)],
 	"run.network.refused": (event) => [runKeys.activity(event.runId)],
+	"run.model.fallback": (event) => [
+		runKeys.activity(event.runId),
+		runKeys.detail(event.runId),
+	],
 	"playbook.changed": (event) => [
 		playbookKeys.list,
 		playbookKeys.detail(event.playbookId),

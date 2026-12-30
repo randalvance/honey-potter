@@ -15,7 +15,6 @@ import {
 import { BotIcon, LockIcon } from "lucide-react";
 import { useEffect } from "react";
 
-import { AgentPhotoEditor } from "@/components/manage/agent-photo-editor";
 import { CapabilitySections } from "@/components/manage/capabilities";
 import { ConfirmDelete } from "@/components/manage/confirm-delete";
 import {
@@ -40,14 +39,12 @@ export function AgentsPage({ id }: { id?: string }) {
 	const create = () => {
 		const color = accentColors[agents.items.length % accentColors.length];
 		if (!color) throw new Error("No accent colors to give an agent");
-		const model = models[1];
-		if (!model) throw new Error("The mock data has no second model");
 		const agent: Agent = {
 			id: `ag-${uid()}`,
 			name: "New agent",
 			description: "",
 			color,
-			modelId: model.id,
+			modelId: "",
 			systemPrompt: "",
 			skillIds: [],
 			mcpServerIds: [],
@@ -96,10 +93,10 @@ function AgentEditor({ agent }: { agent: Agent }) {
 	return (
 		<EditorColumn>
 			<div className="flex flex-wrap items-center justify-between gap-4">
-				<AgentPhotoEditor
-					agent={agent}
-					onChange={(photo) => patch({ photo })}
-				/>
+				<div className="flex items-center gap-3">
+					<AgentAvatar name={agent.name} size="lg" />
+					<h2 className="font-heading text-lg font-semibold">{agent.name}</h2>
+				</div>
 				{agent.builtIn ? (
 					<Badge variant="outline" className="gap-1">
 						<LockIcon className="size-3" /> Built-in
@@ -127,15 +124,18 @@ function AgentEditor({ agent }: { agent: Agent }) {
 						/>
 					</div>
 					<div className="space-y-1.5">
-						<FieldLabel>Default model</FieldLabel>
+						<FieldLabel>Model</FieldLabel>
 						<Select
-							value={agent.modelId}
-							onValueChange={(modelId) => patch({ modelId })}
+							value={agent.modelId || "__default__"}
+							onValueChange={(value) =>
+								patch({ modelId: value === "__default__" ? "" : value })
+							}
 						>
-							<SelectTrigger className="w-full" aria-label="Default model">
+							<SelectTrigger className="w-full" aria-label="Model">
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>
+								<SelectItem value="__default__">Default</SelectItem>
 								{models.map((m) => (
 									<SelectItem key={m.id} value={m.id}>
 										{m.name}
@@ -143,15 +143,6 @@ function AgentEditor({ agent }: { agent: Agent }) {
 								))}
 							</SelectContent>
 						</Select>
-					</div>
-					<div className="space-y-1.5 sm:col-span-2">
-						<FieldLabel htmlFor="agent-description">Description</FieldLabel>
-						<Input
-							id="agent-description"
-							value={agent.description}
-							placeholder="What this agent does — Triage reads this when routing"
-							onChange={(e) => patch({ description: e.target.value })}
-						/>
 					</div>
 				</div>
 			</Section>

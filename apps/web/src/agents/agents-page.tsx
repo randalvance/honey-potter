@@ -1,13 +1,15 @@
 import type { AgentProfile } from "@honeypot/server/api";
-import { Button } from "@primepaw/ui";
+import { Badge, Button } from "@primepaw/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link, NavLink, Outlet } from "react-router";
-import { agentQueries } from "@/lib/queries";
+import { modelLabel } from "@/agents/model-picker";
+import { agentQueries, settingsQueries } from "@/lib/queries";
 import { FormError } from "@/projects/form-error";
 
 export function AgentsPage() {
 	const companion = useQuery(agentQueries.companion());
 	const agents = useQuery(agentQueries.agents.list());
+	const models = useQuery(settingsQueries.models());
 	return (
 		<div className="flex gap-8">
 			<div className="flex w-80 shrink-0 flex-col gap-6">
@@ -53,9 +55,19 @@ export function AgentsPage() {
 								<Button
 									asChild
 									variant="ghost"
-									className="w-full justify-start aria-[current=page]:bg-muted"
+									className="w-full justify-between aria-[current=page]:bg-muted"
 								>
-									<NavLink to={agent.id}>{agent.name}</NavLink>
+									<NavLink to={agent.id}>
+										<span className="truncate">{agent.name}</span>
+										{agent.model && (
+											<Badge
+												variant="outline"
+												className="ml-2 shrink-0 text-[10px]"
+											>
+												{modelLabel(agent.model, models.data)}
+											</Badge>
+										)}
+									</NavLink>
 								</Button>
 							</li>
 						))}

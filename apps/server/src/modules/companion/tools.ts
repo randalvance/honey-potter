@@ -17,6 +17,7 @@ import {
 	agentTool,
 } from "../runs/runtime.ts";
 import type { Runs } from "../runs/store.ts";
+import type { Settings } from "../settings/store.ts";
 import type { Workflows } from "../workflows/store.ts";
 import {
 	type CompanionActionTool,
@@ -32,6 +33,7 @@ export interface CompanionToolDeps {
 	readonly playbooks: Playbooks;
 	readonly workflows: Workflows;
 	readonly agents: Agents;
+	readonly settings: Settings;
 }
 
 export interface CompanionToolContext {
@@ -117,6 +119,7 @@ export function companionTools(
 		playbooks,
 		workflows,
 		agents,
+		settings,
 	} = deps;
 
 	const recordAction = (
@@ -613,6 +616,7 @@ export function companionTools(
 							project: names.get(run.projectId) ?? run.projectId,
 							repo: repoKey(run.repo),
 							agent: run.agent,
+							model: run.model ?? null,
 							branch: run.branch,
 							state: run.state,
 							started_at: run.startedAt,
@@ -648,6 +652,7 @@ export function companionTools(
 							project_id: run.projectId,
 							repo: repoKey(run.repo),
 							agent: run.agent,
+							model: run.model ?? null,
 							branch: run.branch,
 							state: run.state,
 							started_at: run.startedAt,
@@ -765,13 +770,24 @@ export function companionTools(
 			agentTool({
 				name: "list_agents",
 				description:
-					"Lists every agent in Honeypot and which agent (if any) is picked as the companion.",
+					"Lists every agent in Honeypot (with each agent's configured model), the app-wide default model, and which agent (if any) is picked as the companion.",
 				input: {},
 				run: () => {
 					const companion = agents.companion();
 					return answer({
-						companion_agent: companion.agent ?? null,
-						agents: agents.listAgents(),
+						default_model: settings.get().defaultModel ?? null,
+						companion_agent: companion.agent
+							? {
+									id: companion.agent.id,
+									name: companion.agent.name,
+									model: companion.agent.model ?? null,
+								}
+							: null,
+						agents: agents.listAgents().map((agent) => ({
+							id: agent.id,
+							name: agent.name,
+							model: agent.model ?? null,
+						})),
 					});
 				},
 			}),

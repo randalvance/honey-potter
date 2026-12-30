@@ -23,6 +23,8 @@ export type Seq = z.infer<typeof Seq>;
 
 export const ServerEvent = z.discriminatedUnion("type", [
 	z.object({ type: z.literal("server.started") }),
+	/** App-wide settings changed, such as the default model. */
+	z.object({ type: z.literal("settings.changed") }),
 	z.object({ type: z.literal("project.changed"), projectId: ProjectId }),
 	z.object({ type: z.literal("companion.changed") }),
 	z.object({ type: z.literal("agent.changed"), agentId: AgentId }),
@@ -82,6 +84,15 @@ export const ServerEvent = z.discriminatedUnion("type", [
 		method: z.string().optional(),
 		reason: z.string(),
 		source: z.enum(["proxy", "tool"]),
+	}),
+	/** A run's requested model was unavailable when the session started, so Honeypot fell back to another model. */
+	z.object({
+		type: z.literal("run.model.fallback"),
+		runId: RunId,
+		visit: z.number().int().nonnegative().optional(),
+		requestedModel: z.string().min(1),
+		fallbackModel: z.string().min(1),
+		reason: z.string().min(1),
 	}),
 	/** A playbook was created, updated, or deleted. */
 	z.object({ type: z.literal("playbook.changed"), playbookId: PlaybookId }),

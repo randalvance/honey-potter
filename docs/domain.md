@@ -8,7 +8,8 @@ This page defines the words Honeypot uses and the data shape behind each one. Co
 | --- | --- |
 | Dark factory | The whole Honeypot system. It turns tasks into software work that agents do. |
 | Companion | One agent the owner picks in settings to serve as the command entry point (using that agent's profile and memory, or a fallback profile when none is picked). It reads Honeypot state without asking, proposes actions through confirm cards, picks a playbook with a reason, and starts tasks through the factory claim path. |
-| Agent | A worker that the companion or a factory delegates to. Each agent has its own system prompt, skills, MCP servers, and memory. |
+| Agent | A worker that the companion or a factory delegates to. Each agent has its own optional model, system prompt, skills, MCP servers, and memory. |
+| Default model | An app-wide setting used by any agent whose own model is unset. Starts unset, which keeps the Claude Agent SDK's default model. |
 | Agent profile | The configuration an agent (or the fallback companion) runs with. It holds a system prompt, skills, and MCP servers. |
 | Skills library | The folder on the server's disk that holds the skills a profile can list. Each skill is an Agent Skills folder with a `SKILL.md`, and a profile names it by its folder name. |
 | Memory note | One markdown note in an agent's memory. An agent reads its notes at the start of a run or companion conversation and can append to them. |
@@ -239,9 +240,30 @@ type StartTaskResult =
 			reason: string;
 			playbook: TaskPlaybook;
 	  };
+interface AppSettings {
+	/** App-wide default model used by any agent without its own model. Unset keeps the SDK default. */
+	defaultModel?: string;
+}
+
+interface AvailableModel {
+	value: string;
+	displayName: string;
+	description: string;
+	resolvedModel?: string;
+}
+
+interface ModelCatalog {
+	models: AvailableModel[];
+	sdkDefault?: { displayName: string; resolvedModel?: string };
+	available: boolean;
+	error?: string;
+}
+
 interface Agent {
 	id: AgentId;
 	name: string;
+	/** Optional Claude model alias or id. Unset uses `AppSettings.defaultModel` or the SDK default. */
+	model?: string;
 	profile: AgentProfile;
 	memory: MemoryNote[];
 }
@@ -351,7 +373,8 @@ type PackageManager = "npm" | "pnpm" | "yarn" | "bun";
 type RunActivityEntry =
 	| { seq: number; at: string; kind: "setup"; command: string; status: "started" | "succeeded" | "failed"; exitCode?: number; output?: string }
 	| { seq: number; at: string; kind: "install"; manager: PackageManager; command: string; source: "setup" | "agent"; outcome: "started" | "succeeded" | "failed" | "refused"; detail?: string }
-	| { seq: number; at: string; kind: "network_refused"; host: string; port?: number; method?: string; reason: string; source: "proxy" | "tool" };
+	| { seq: number; at: string; kind: "network_refused"; host: string; port?: number; method?: string; reason: string; source: "proxy" | "tool" }
+	| { seq: number; at: string; kind: "model_fallback"; visit?: number; requestedModel: string; fallbackModel: string; reason: string };
 
 type TranscriptPart =
 	| { kind: "text"; text: string }
@@ -392,6 +415,8 @@ interface Run {
 	playbook?: { id: PlaybookId; name: string };
 	/** The blocked run whose work a retried run carries on. */
 	resumedFrom?: RunId;
+	/** The model actually used for a hand-started run, as reported by the runtime. */
+	model?: string;
 }
 
 interface Usage {
@@ -413,6 +438,8 @@ interface RunStep {
 	report?: { outcome: Outcome; note: string };
 	handoff?: Handoff;
 	usage?: Usage;
+	/** The model actually used for this step visit, as reported by the runtime. */
+	model?: string;
 }
 
 interface Handoff {
@@ -470,6 +497,8 @@ interface CuratorPass {
 	startedAt: string;
 	endedAt?: string;
 	failure?: string;
+	/** The model actually used for this curator pass, as reported by the runtime. */
+	model?: string;
 }
 
 type TaskSize = "S" | "M" | "L" | "XL";
@@ -585,6 +614,8 @@ interface ReportStep {
 	endedAt: string;
 	outcome?: Outcome;
 	usage?: Usage;
+	/** The model actually used for this step visit, as reported by the runtime. */
+	model?: string;
 }
 
 /** A step agent's note from report_outcome: its own words, never a fact. */
@@ -615,6 +646,7 @@ interface FinishReport {
 	steps: ReportStep[];
 	fixRounds: number;
 	usage?: Usage;
+	model?: string;
 	questions: Question[];
 	requests: PermissionRequest[];
 	resumedFrom?: RunId;
@@ -781,6 +813,8 @@ interface ChatMessage {
 	role: "user" | "assistant";
 	parts: TranscriptPart[];
 	status: ChatMessageStatus;
+	/** The model actually used for an assistant turn, as reported by the runtime. */
+	model?: string;
 	createdAt: string;
 }
 
@@ -895,3 +929,6 @@ A `SkillRef` is the name of a folder directly under the skills library. `mcpServ
 - Every companion confirm, decline, withdrawal, execution, and failure is recorded in the event log as `companion.action` and shown in the companion's action history.
 - Creating a task through the companion (or `POST /api/tasks`) opens a GitHub issue on the project's GitHub repo through Honeypot's server write path (the agent never holds the token) and syncs it into Honeypot.
 - Starting a task through the companion (or `POST /api/factories/:factoryId/tasks/:taskId/start`) counts as the owner's own act so it does not need the `ready` label, preserves an existing owner playbook override, places the task at the front of its factory's queue, and claims a run through pickup's single-commit claim path so factory limits, global limits, pause all, and the daily budget still apply.
+- Every agent session (hand-started run, factory workflow step visit, chat turn, companion chat turn, and curator pass) resolves its requested model in order: the agent's `model`, then `AppSettings.defaultModel`, then unset (the Claude Agent SDK default). Companion chats use the picked companion agent's `model` when one is chosen.
+- When a saved model is unavailable at session start, the runtime falls back to the app-wide default (if available) or the SDK default instead of failing the session. For runs, Honeypot records a `run.model.fallback` event in the event log and shows it on the run.
+- Each run, step visit, assistant chat message, and curator pass records the actual model reported by the runtime. Companion read tools (`list_agents`, `get_run`) report models; no companion action changes an agent's model or `AppSettings.defaultModel`.

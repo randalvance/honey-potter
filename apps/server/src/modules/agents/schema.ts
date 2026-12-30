@@ -26,6 +26,8 @@ export const agents = sqliteTable(
 	{
 		id: text("id").$type<AgentId>().primaryKey(),
 		name: text("name").notNull(),
+		/** Optional model alias or id. Null uses the app-wide default (or SDK default). */
+		model: text("model"),
 		profile: text("profile", { mode: "json" }).$type<AgentProfile>().notNull(),
 	},
 	(t) => [uniqueIndex("agents_name").on(sql`lower(${t.name})`)],

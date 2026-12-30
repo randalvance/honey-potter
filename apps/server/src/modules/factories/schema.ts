@@ -168,6 +168,8 @@ export const curatorPasses = sqliteTable("curator_passes", {
 	outputTokens: integer("output_tokens"),
 	cacheReadTokens: integer("cache_read_tokens"),
 	cacheCreationTokens: integer("cache_creation_tokens"),
+	/** The model actually used for this curator pass, as reported by the runtime. */
+	model: text("model"),
 });
 
 /** The size the curator gave a task in one factory, and why. */

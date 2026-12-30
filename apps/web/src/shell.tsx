@@ -1,6 +1,7 @@
 import type { StreamStatus } from "@honeypot/server/events";
 import { Badge, Button, Kbd, KbdGroup } from "@primepaw/ui";
 import { useQuery } from "@tanstack/react-query";
+import { SettingsIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router";
 import { CompanionPanel } from "@/companion/companion-panel";
@@ -78,6 +79,18 @@ export function Shell() {
 						</Button>
 					))}
 				</nav>
+				<div className="mt-auto border-t pt-3">
+					<Button
+						asChild
+						variant="ghost"
+						className="w-full justify-start aria-[current=page]:bg-muted"
+					>
+						<NavLink to="settings">
+							<SettingsIcon className="size-4" aria-hidden />
+							Settings
+						</NavLink>
+					</Button>
+				</div>
 			</aside>
 			<div className="flex min-w-0 flex-1 flex-col">
 				<header className="flex h-12 items-center justify-end gap-3 border-b px-6">

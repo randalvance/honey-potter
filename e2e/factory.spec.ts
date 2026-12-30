@@ -796,7 +796,7 @@ test("the owner picks a factory's curator agent and how often it wakes in Settin
 	await expect(settings).toBeHidden();
 
 	await page.reload();
-	await page.getByRole("link", { name: "Settings" }).click();
+	await page.getByRole("main").getByRole("link", { name: "Settings" }).click();
 	await expect(agent).toHaveValue(clerkId);
 	await expect(every).toHaveValue("45");
 	await agent.selectOption({ label: "Off" });
@@ -804,7 +804,7 @@ test("the owner picks a factory's curator agent and how often it wakes in Settin
 	await expect(settings).toBeHidden();
 
 	await page.reload();
-	await page.getByRole("link", { name: "Settings" }).click();
+	await page.getByRole("main").getByRole("link", { name: "Settings" }).click();
 	await expect(agent).toHaveValue("");
 	await expect(every).toHaveValue("30");
 });
@@ -901,7 +901,7 @@ test("a failed curator pass changes nothing, and the ledger and Settings say why
 	await page.getByRole("link", { name: "Tasks" }).click();
 	await expect(section(page, "Queue")).toContainText("Fix the typo");
 	await expect(section(page, "Held")).toHaveCount(0);
-	await page.getByRole("link", { name: "Settings" }).click();
+	await page.getByRole("main").getByRole("link", { name: "Settings" }).click();
 	await expect(
 		page.getByRole("dialog", { name: "Factory settings" }),
 	).toContainText(

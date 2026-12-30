@@ -61,6 +61,8 @@ export const runs = sqliteTable(
 		playbookBriefs: text("playbook_briefs", { mode: "json" }).$type<
 			Record<StepId, string>
 		>(),
+		/** The model actually used for a run started without workflow steps, as reported by the runtime. */
+		model: text("model"),
 	},
 	(t) => [
 		check(
@@ -127,6 +129,8 @@ export const runSteps = sqliteTable(
 		cacheReadTokens: integer("cache_read_tokens"),
 		cacheCreationTokens: integer("cache_creation_tokens"),
 		usageAt: text("usage_at"),
+		/** The model actually used for this step visit, as reported by the runtime. */
+		model: text("model"),
 	},
 	(t) => [
 		primaryKey({ columns: [t.runId, t.visit] }),

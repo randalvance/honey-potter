@@ -55,6 +55,8 @@ export interface ChatMessage {
 	readonly role: "user" | "assistant";
 	readonly parts: readonly TranscriptPart[];
 	readonly status: ChatMessageStatus;
+	/** The model actually used for an assistant turn, as reported by the runtime. */
+	readonly model?: string;
 	readonly createdAt: string;
 }
 

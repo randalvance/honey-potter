@@ -151,6 +151,13 @@ export type {
 	Usage,
 } from "./modules/runs/model.ts";
 export type {
+	AppSettings,
+	AppSettingsInput,
+	AvailableModel,
+	ModelCatalog,
+	ModelFallback,
+} from "./modules/settings/model.ts";
+export type {
 	End,
 	Outcome,
 	Staff,

@@ -34,6 +34,8 @@ import { questionsRoute } from "./modules/questions/routes.ts";
 import type { QuestionsStore } from "./modules/questions/store.ts";
 import { runsRoute } from "./modules/runs/routes.ts";
 import type { Runs } from "./modules/runs/store.ts";
+import { modelsRoute, settingsRoute } from "./modules/settings/routes.ts";
+import type { ModelService, Settings } from "./modules/settings/store.ts";
 import { workflowsRoute } from "./modules/workflows/routes.ts";
 import type { Workflows } from "./modules/workflows/store.ts";
 
@@ -51,6 +53,8 @@ export function createApp(
 	pullRequests: PullRequests,
 	workflows: Workflows,
 	playbooks: Playbooks,
+	settings: Settings,
+	models: ModelService,
 ) {
 	const app = new Hono().basePath("/api");
 	app.notFound((c) => c.json(notFound("route"), errorStatus.not_found));
@@ -77,7 +81,9 @@ export function createApp(
 		.route("/factories", factoriesRoute(factories))
 		.route("/pull-requests", pullRequestsRoute(pullRequests))
 		.route("/workflows", workflowsRoute(workflows))
-		.route("/playbooks", playbooksRoute(playbooks));
+		.route("/playbooks", playbooksRoute(playbooks))
+		.route("/settings", settingsRoute(settings))
+		.route("/models", modelsRoute(models));
 }
 
 type ErrorResponses = {

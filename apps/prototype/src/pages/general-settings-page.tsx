@@ -15,11 +15,12 @@ import {
 	useTheme,
 } from "@primepaw/ui";
 import { CheckIcon, SlidersHorizontalIcon } from "lucide-react";
+import { useState } from "react";
 
 import { EditorColumn } from "@/components/manage/manager-layout";
 import { SettingsHeader } from "@/components/settings-header";
 import { useFiles } from "@/data/files-store";
-import { editors } from "@/data/mock";
+import { editors, models } from "@/data/mock";
 
 const shortcuts: { keys: string[]; label: string }[] = [
 	{ keys: ["⌘", "N"], label: "New thread" },
@@ -36,6 +37,7 @@ const shortcuts: { keys: string[]; label: string }[] = [
 export function GeneralSettingsPage() {
 	const { theme, setTheme } = useTheme();
 	const { editor, setEditor } = useFiles();
+	const [defaultModel, setDefaultModel] = useState("__default__");
 
 	return (
 		<div className="flex h-svh flex-col overflow-hidden">
@@ -59,6 +61,28 @@ export function GeneralSettingsPage() {
 									onSelect={() => setTheme(t.id as ThemeId)}
 								/>
 							))}
+						</div>
+					</Section>
+
+					<Section
+						title="Default model"
+						description="Used by any agent whose own model is set to Default."
+					>
+						<div className="max-w-xs space-y-1.5">
+							<FieldLabel htmlFor="default-model">Default model</FieldLabel>
+							<Select value={defaultModel} onValueChange={setDefaultModel}>
+								<SelectTrigger id="default-model" className="w-full">
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="__default__">Default</SelectItem>
+									{models.map((m) => (
+										<SelectItem key={m.id} value={m.id}>
+											{m.name}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
 						</div>
 					</Section>
 

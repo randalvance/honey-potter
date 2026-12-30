@@ -97,6 +97,7 @@ test("a client connected across a restart receives what was written while it was
 
 /** The columns that the workflows and playbooks migrations add to old tables, with the value they give every old row. */
 const workflowColumns: Record<string, Record<string, unknown>> = {
+	agents: { model: null },
 	projects: {
 		runs_can_install_packages: 1,
 		allow_npm_install_scripts: 0,
@@ -108,8 +109,12 @@ const workflowColumns: Record<string, Record<string, unknown>> = {
 		playbook_id: null,
 		playbook_name: null,
 		playbook_briefs: null,
+		model: null,
 	},
+	run_steps: { model: null },
 	run_parts: { visit: null },
+	chat_messages: { model: null },
+	curator_passes: { model: null },
 	factories: {
 		fix_rounds: 2,
 		trust_profile: "agent",
@@ -132,13 +137,30 @@ function withoutWorkflowColumns(table: string, rows: unknown[]): unknown[] {
 	});
 }
 
-/** Strips `0024_run_packages` project columns once each holds the default an old row gets. */
+/** Strips columns added by `0024_run_packages` and `0025_agent_models` once each holds the default an old row gets. */
 function withoutProjectPackageColumns(
 	table: string,
 	rows: unknown[],
 ): unknown[] {
-	if (table !== "projects") return rows;
-	return withoutWorkflowColumns(table, rows);
+	const addedByTable: Record<string, Record<string, unknown>> = {
+		projects: workflowColumns.projects ?? {},
+		agents: { model: null },
+		runs: { model: null },
+		run_steps: { model: null },
+		chat_messages: { model: null },
+		curator_passes: { model: null },
+	};
+	const added = addedByTable[table];
+	if (added === undefined) return rows;
+	return rows.map((row) => {
+		const rest = { ...(row as Record<string, unknown>) };
+		for (const [column, value] of Object.entries(added)) {
+			if (!(column in rest)) continue;
+			expect(rest[column], `${table}.${column} of an old row`).toEqual(value);
+			delete rest[column];
+		}
+		return rest;
+	});
 }
 
 /** Opens a database at `dbPath` with the migrations up to and including `lastTag` applied, as a server of that version left it. */
@@ -2388,4 +2410,187 @@ test("every row stored before playbook selection existed is still there after 00
 		name: "Feature",
 		source: "owner",
 	});
+});
+
+test("every row stored before 0025_agent_models survives the upgrade with Default model and new models persist", async () => {
+	const github = await startGitHubStub({
+		"acme/api": { defaultBranch: "main" },
+	});
+	onTestFinished(() => github.close());
+	const dbPath = tempDbPath();
+	const old = databaseAt(dbPath, "0024_run_packages");
+	const at = "2026-12-29T12:00:00.000Z";
+	const ids = {
+		project: "11111111-1111-4111-8111-111111111111",
+		agent: "22222222-2222-4222-8222-222222222222",
+		board: "33333333-3333-4333-8333-333333333333",
+		factory: "44444444-4444-4444-8444-444444444444",
+		run: "55555555-5555-4555-8555-555555555555",
+		chat: "66666666-6666-4666-8666-666666666666",
+		message: "77777777-7777-4777-8777-777777777777",
+		pass: "88888888-8888-4888-8888-888888888888",
+	};
+	const insert = (sqlText: string, ...values: unknown[]) =>
+		old.prepare(sqlText).run(...values);
+	insert(
+		"insert into projects (id, name, runs_can_install_packages, allow_npm_install_scripts, setup_command) values (?, 'API', 1, 0, null)",
+		ids.project,
+	);
+	insert(
+		"insert into project_repos (project_id, kind, key, default_branch) values (?, 'github', 'acme/api', 'main')",
+		ids.project,
+	);
+	insert(
+		"insert into agents (id, name, profile) values (?, 'Scout', ?)",
+		ids.agent,
+		JSON.stringify({
+			systemPrompt: "Keep it simple.",
+			skills: [],
+			mcpServers: {},
+		}),
+	);
+	insert(
+		"insert into boards (id, name, status_labels, created_at) values (?, 'Launch', ?, ?)",
+		ids.board,
+		JSON.stringify({
+			backlog: [],
+			ready: ["status: ready"],
+			in_progress: [],
+			in_review: [],
+			done: [],
+		}),
+		at,
+	);
+	insert(
+		"insert into board_projects (board_id, project_id) values (?, ?)",
+		ids.board,
+		ids.project,
+	);
+	insert(
+		'insert into factories (id, board_id, "on", run_limit, created_at, fix_rounds, trust_profile, default_playbook_id) values (?, ?, 0, 1, ?, 2, ?, ?)',
+		ids.factory,
+		ids.board,
+		at,
+		"agent",
+		bugFixPlaybook.id,
+	);
+	insert(
+		`insert into runs (id, project_id, repo_kind, repo_key, repo_default_branch, agent_id, agent_name, brief, state, head, started_at, ended_at)
+		values (?, ?, 'github', 'acme/api', 'main', ?, 'Scout', 'Old brief', 'succeeded', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', ?, ?)`,
+		ids.run,
+		ids.project,
+		ids.agent,
+		at,
+		at,
+	);
+	insert(
+		`insert into run_steps (run_id, visit, step_id, agent_id, agent_name, started_at, outcome, note, handoff_to, head, ended_at)
+		values (?, 0, 'implement', ?, 'Scout', ?, 'done', 'Finished.', 'done', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', ?)`,
+		ids.run,
+		ids.agent,
+		at,
+		at,
+	);
+	insert(
+		`insert into chats (id, title, agent_kind, agent_id, agent_name, status, created_at, updated_at)
+		values (?, 'Old chat', 'agent', ?, 'Scout', 'idle', ?, ?)`,
+		ids.chat,
+		ids.agent,
+		at,
+		at,
+	);
+	insert(
+		`insert into chat_messages (id, chat_id, role, parts, status, created_at)
+		values (?, ?, 'assistant', ?, 'done', ?)`,
+		ids.message,
+		ids.chat,
+		JSON.stringify([{ kind: "text", text: "Old reply" }]),
+		at,
+	);
+	insert(
+		`insert into curator_passes (id, factory_id, agent_id, started_at, ended_at, state, fingerprint)
+		values (?, ?, ?, ?, ?, 'finished', 'abc')`,
+		ids.pass,
+		ids.factory,
+		ids.agent,
+		at,
+		at,
+	);
+	const tables = [
+		"agents",
+		"runs",
+		"run_steps",
+		"chats",
+		"chat_messages",
+		"curator_passes",
+	];
+	const rawDump = (db: BetterSqlite3.Database) =>
+		Object.fromEntries(
+			tables.map((table) => [
+				table,
+				db.prepare(`select * from ${table} order by rowid`).all(),
+			]),
+		);
+	const before = rawDump(old);
+	old.close();
+
+	const first = await startFresh(dbPath, {
+		github: github.config,
+		runtime: { kind: "stub" },
+	});
+	const upgraded = new BetterSqlite3(dbPath, { readonly: true });
+	onTestFinished(() => {
+		upgraded.close();
+	});
+	const after = rawDump(upgraded);
+	for (const table of [
+		"agents",
+		"runs",
+		"run_steps",
+		"chat_messages",
+		"curator_passes",
+	]) {
+		expect(
+			after[table],
+			`existing ${table} rows keep data with null model`,
+		).toEqual(
+			(before[table] as object[]).map((row) => ({ ...row, model: null })),
+		);
+	}
+	expect(after.chats).toEqual(before.chats);
+	expect(upgraded.pragma("foreign_key_check")).toEqual([]);
+
+	const api1 = hc<AppType>(first.url.href).api;
+	const agentRes = await api1.agents[":agentId"].$get({
+		param: { agentId: ids.agent },
+	});
+	expect(agentRes.status).toBe(200);
+	if (agentRes.status !== 200) return;
+	const { agent } = await agentRes.json();
+	expect(agent.name).toBe("Scout");
+	expect(agent.model).toBeUndefined();
+
+	const settingsRes = await api1.settings.$get();
+	expect(settingsRes.status).toBe(200);
+	if (settingsRes.status !== 200) return;
+	expect(await settingsRes.json()).toEqual({ settings: {} });
+
+	const updateAgent = await api1.agents[":agentId"].$put({
+		param: { agentId: ids.agent },
+		json: { name: "Scout", model: "sonnet", profile: agent.profile },
+	});
+	expect(updateAgent.status).toBe(200);
+	await first.stop();
+
+	const second = await startFresh(dbPath, {
+		github: github.config,
+		runtime: { kind: "stub" },
+	});
+	const api2 = hc<AppType>(second.url.href).api;
+	const afterRestart = await api2.agents[":agentId"].$get({
+		param: { agentId: ids.agent },
+	});
+	expect(afterRestart.status).toBe(200);
+	if (afterRestart.status !== 200) return;
+	expect((await afterRestart.json()).agent.model).toBe("sonnet");
 });
