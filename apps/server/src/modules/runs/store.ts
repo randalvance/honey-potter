@@ -866,13 +866,10 @@ export function createRuns(deps: {
 					resume === undefined
 						? undefined
 						: (visit?.model ?? requireRun(db.read, run.id).model ?? undefined);
-				const sessionModels =
-					recordedModel !== undefined
-						? { model: recordedModel }
-						: resolveSessionModels(
-								session.agent.model,
-								settings.get().defaultModel,
-							);
+				const sessionModels = resolveSessionModels(
+					recordedModel ?? session.agent.model,
+					settings.get().defaultModel,
+				);
 				const end = await runtime.run(
 					{
 						...session,
