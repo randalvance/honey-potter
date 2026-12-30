@@ -101,6 +101,7 @@ Native macOS features in this version:
 - macOS notifications when an agent asks a question or requests permission (clicking the notification opens the chat or run).
 - Dock icon badge showing the Inbox waiting count.
 - Menu bar icon with **Open Honeypot**, **Pause all factories**, and **Quit**. Closing the window hides it so notifications and the Dock badge keep running until you choose **Quit** or press `Cmd+Q`.
+- **Browse** button on the project folder path field to pick a local repository folder with the native macOS folder picker.
 
 ### Dev container (optional)
 
