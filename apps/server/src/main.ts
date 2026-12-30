@@ -72,6 +72,17 @@ const server = await start({
 		: { syncEveryMs: env.data.HONEYPOT_SYNC_EVERY_MS }),
 });
 console.log(`honeypot server listening on ${server.url.href}`);
+let shuttingDown = false;
+const shutdown = () => {
+	if (shuttingDown) return;
+	shuttingDown = true;
+	void server.stop().then(() => process.exit(0));
+};
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
-	process.once(signal, () => void server.stop().then(() => process.exit(0)));
+	process.once(signal, shutdown);
+}
+if (process.env.HONEYPOT_EXIT_ON_STDIN_EOF === "1") {
+	process.stdin.resume();
+	process.stdin.once("end", shutdown);
+	process.stdin.once("close", shutdown);
 }

@@ -1,6 +1,7 @@
 import type { StoredEvent } from "@honeypot/server/api";
 import { connectEvents, type StreamStatus } from "@honeypot/server/events";
 import { useSyncExternalStore } from "react";
+import { getApiOrigin } from "@/lib/api";
 
 export interface ServerEventListener {
 	onStatus?(status: StreamStatus): void;
@@ -9,12 +10,16 @@ export interface ServerEventListener {
 
 let status: StreamStatus = "connecting";
 let stream: { close(): void } | undefined;
+let streamOrigin: string | undefined;
 const listeners = new Set<ServerEventListener>();
 
 function ensureStream() {
-	if (stream) return;
+	const origin = getApiOrigin();
+	if (stream && streamOrigin === origin) return;
+	stream?.close();
+	streamOrigin = origin;
 	stream = connectEvents({
-		baseUrl: window.location.origin,
+		baseUrl: origin,
 		EventSource,
 		onStatus: (next) => {
 			status = next;

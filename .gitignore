@@ -6,6 +6,8 @@ playwright-report/
 test-results/
 dist/
 storybook-static/
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/
 
 # Claude Code machine-local settings (Impeccable installs its hooks here)
 .claude/settings.local.json
