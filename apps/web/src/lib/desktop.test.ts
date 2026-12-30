@@ -14,6 +14,7 @@ import {
 	getDesktopServerState,
 	isDesktop,
 	ownerRoute,
+	pickDesktopFolder,
 	retryDesktopServer,
 	sendDesktopNotification,
 	setDesktopBadgeCount,
@@ -95,6 +96,9 @@ describe("browser environment (desktop features off)", () => {
 		await expect(
 			syncDesktopFactoriesPaused(true, browserWindow),
 		).resolves.toBeUndefined();
+		const openFolder = vi.fn(async () => "/Users/example/repo");
+		expect(await pickDesktopFolder(browserWindow, openFolder)).toBeNull();
+		expect(openFolder).not.toHaveBeenCalled();
 
 		const onState = vi.fn();
 		const onRoute = vi.fn();
@@ -194,6 +198,30 @@ describe("Tauri desktop environment", () => {
 		expect(invoke).toHaveBeenNthCalledWith(4, "desktop_set_factories_paused", {
 			paused: true,
 		});
+	});
+
+	test("pickDesktopFolder opens single directory picker in desktop mode and normalizes cancel", async () => {
+		const { win } = makeDesktopWindow();
+		const openFolder = vi
+			.fn<
+				(options: {
+					readonly directory: true;
+					readonly multiple: false;
+				}) => Promise<string | string[] | null>
+			>()
+			.mockResolvedValueOnce("/Users/example/project")
+			.mockResolvedValueOnce(null)
+			.mockResolvedValueOnce("");
+
+		expect(await pickDesktopFolder(win, openFolder)).toBe(
+			"/Users/example/project",
+		);
+		expect(openFolder).toHaveBeenCalledWith({
+			directory: true,
+			multiple: false,
+		});
+		expect(await pickDesktopFolder(win, openFolder)).toBeNull();
+		expect(await pickDesktopFolder(win, openFolder)).toBeNull();
 	});
 
 	test("navigation listener accepts only local app routes and cleans up on unsubscribe", async () => {

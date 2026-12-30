@@ -5,6 +5,7 @@ import type {
 	QuestionId,
 	RequestOwner,
 } from "@honeypot/server/api";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 
 export type DesktopServerState =
 	| { readonly kind: "starting"; readonly port: number }
@@ -124,6 +125,20 @@ export async function sendDesktopNotification(
 		},
 		win,
 	);
+}
+
+export type FolderDialogOpener = (options: {
+	readonly directory: true;
+	readonly multiple: false;
+}) => Promise<string | string[] | null>;
+
+export async function pickDesktopFolder(
+	win: DesktopWindowLike | undefined = defaultWindow(),
+	openFolder: FolderDialogOpener = openDialog,
+): Promise<string | null> {
+	if (!isDesktop(win)) return null;
+	const selected = await openFolder({ directory: true, multiple: false });
+	return typeof selected === "string" && selected !== "" ? selected : null;
 }
 
 export async function syncDesktopFactoriesPaused(

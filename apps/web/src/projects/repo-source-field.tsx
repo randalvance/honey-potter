@@ -1,9 +1,10 @@
 import type { RepoInspection } from "@honeypot/server/api";
-import { BranchRef, Icon, Input, Spinner } from "@primepaw/ui";
+import { BranchRef, Button, Icon, Input, Spinner } from "@primepaw/ui";
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { Field } from "@/components/field";
+import { isDesktop, pickDesktopFolder } from "@/lib/desktop";
 import { repoSourceQueries } from "@/lib/queries";
 import { FormError } from "@/projects/form-error";
 import { repoKey } from "@/projects/repos";
@@ -14,9 +15,31 @@ type Preview =
 	| { readonly kind: "failed"; readonly error: Error }
 	| { readonly kind: "found"; readonly inspection: RepoInspection };
 
+export interface RepoSourceBrowseOptions {
+	readonly canBrowse?: boolean;
+	readonly pickFolder?: () => Promise<string | null>;
+}
+
+export async function browseRepoFolder(
+	pickFolder: () => Promise<string | null>,
+	setText: (value: string) => void,
+): Promise<boolean> {
+	try {
+		const picked = await pickFolder();
+		if (picked === null || picked === "") return false;
+		setText(picked);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 /** The text of one repo source field and what the server reads it as, checked once typing pauses. */
-export function useRepoSource() {
+export function useRepoSource(options?: RepoSourceBrowseOptions) {
 	const [text, setText] = useState("");
+	const [browsing, setBrowsing] = useState(false);
+	const canBrowse = options?.canBrowse ?? isDesktop();
+	const pickFolder = options?.pickFolder ?? pickDesktopFolder;
 	const source = text.trim();
 	const settled = useSettled(source, 300);
 	const query = useQuery({
@@ -24,9 +47,21 @@ export function useRepoSource() {
 		enabled: settled !== "",
 	});
 	const preview = previewOf(source, settled, query);
+	const browse = async () => {
+		if (!canBrowse || browsing) return;
+		setBrowsing(true);
+		try {
+			await browseRepoFolder(pickFolder, setText);
+		} finally {
+			setBrowsing(false);
+		}
+	};
 	return {
 		text,
 		setText,
+		canBrowse,
+		browsing,
+		browse,
 		preview,
 		found: preview.kind === "found" ? preview.inspection : undefined,
 	};
@@ -67,18 +102,37 @@ export function RepoSourceField({
 	id: string;
 	source: RepoSourceState;
 }) {
+	const input = (
+		<Input
+			id={id}
+			value={source.text}
+			onChange={(e) => source.setText(e.target.value)}
+			placeholder="owner/name, a GitHub URL, or /path/to/folder"
+			className="font-mono"
+			spellCheck={false}
+			autoComplete="off"
+		/>
+	);
 	return (
 		<div className="flex flex-col gap-2">
 			<Field id={id} label="GitHub repo or folder path">
-				<Input
-					id={id}
-					value={source.text}
-					onChange={(e) => source.setText(e.target.value)}
-					placeholder="owner/name, a GitHub URL, or /path/to/folder"
-					className="font-mono"
-					spellCheck={false}
-					autoComplete="off"
-				/>
+				{source.canBrowse ? (
+					<div className="flex gap-2">
+						{input}
+						<Button
+							type="button"
+							variant="outline"
+							disabled={source.browsing}
+							onClick={() => {
+								void source.browse();
+							}}
+						>
+							Browse
+						</Button>
+					</div>
+				) : (
+					input
+				)}
 			</Field>
 			<RepoPreview preview={source.preview} />
 		</div>
