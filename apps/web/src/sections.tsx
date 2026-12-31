@@ -2,6 +2,7 @@ import type { RouteObject } from "react-router";
 import { BoardPage } from "@/boards/board-page";
 import { BoardsPage } from "@/boards/boards-page";
 import { BotPage } from "@/bots/bot-page";
+import { BotThreadNewPage, BotThreadPage } from "@/bots/bot-thread-page";
 import { BotsIndex, BotsPage } from "@/bots/bots-page";
 import { CompanionPage as CompanionSettingsPage } from "@/bots/companion-page";
 import { ChatNew, ChatPage, ChatThread } from "@/chat/chat-page";
@@ -48,6 +49,8 @@ const sectionPages: Partial<Record<SectionPath, RouteObject[]>> = {
 				{ path: "companion", element: <CompanionSettingsPage /> },
 				{ path: "new", element: <BotPage /> },
 				{ path: ":botId", element: <BotPage /> },
+				{ path: ":botId/threads/new", element: <BotThreadNewPage /> },
+				{ path: ":botId/threads/:threadId", element: <BotThreadPage /> },
 			],
 		},
 	],

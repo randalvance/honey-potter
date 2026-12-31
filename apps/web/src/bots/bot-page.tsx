@@ -1,5 +1,12 @@
-import type { ApiErrorBody, Bot, BotId, ProjectId } from "@honeypot/server/api";
+import type {
+	ApiErrorBody,
+	Bot,
+	BotId,
+	ChatStatus,
+	ProjectId,
+} from "@honeypot/server/api";
 import {
+	Badge,
 	Button,
 	Input,
 	NativeSelect,
@@ -28,6 +35,7 @@ import { ApiRequestError, client, resolveApiUrl, unwrap } from "@/lib/api";
 import {
 	botKeys,
 	botQueries,
+	chatQueries,
 	projectQueries,
 	settingsQueries,
 } from "@/lib/queries";
@@ -38,7 +46,7 @@ export function BotPage() {
 	const botId = useParams().botId as BotId | undefined;
 	if (!botId) {
 		return (
-			<div className="flex flex-col gap-8">
+			<div className="flex max-w-2xl flex-col gap-8">
 				<BotEditor />
 				<MemoryNotes />
 			</div>
@@ -55,12 +63,76 @@ function SavedBot({ botId }: { botId: BotId }) {
 	if (bot.error) return <FormError error={bot.error} />;
 	if (!bot.data) return <p className="text-muted-foreground">Loading…</p>;
 	return (
-		<div className="flex flex-col gap-8">
+		<div className="flex max-w-2xl flex-col gap-8">
+			<BotThreadsSection bot={bot.data} />
 			<BotAvatarEditor bot={bot.data} />
 			<BotEditor bot={bot.data} />
 			<BotPermissions subject={bot.data.id} name={bot.data.name} />
 			<MemoryNotes bot={bot.data} />
 		</div>
+	);
+}
+
+const threadStatusLabel: Record<ChatStatus, string> = {
+	idle: "Idle",
+	running: "Running",
+	waiting: "Waiting",
+	failed: "Failed",
+};
+
+function BotThreadsSection({ bot }: { bot: Bot }) {
+	const chats = useQuery(chatQueries.list());
+	const threads = (chats.data ?? []).filter(
+		(chat) =>
+			chat.kind === "thread" &&
+			chat.bot.kind === "bot" &&
+			chat.bot.botId === bot.id,
+	);
+	return (
+		<section
+			aria-label="Bot threads"
+			className="flex flex-col gap-3 rounded-lg border p-4"
+		>
+			<div className="flex items-center justify-between gap-3">
+				<div>
+					<h3 className="font-heading text-base font-semibold">Threads</h3>
+					<p className="text-xs text-muted-foreground">
+						Talk with {bot.name} and let it start worker chats in your projects.
+					</p>
+				</div>
+				<Button asChild size="sm">
+					<Link to={`/bots/${bot.id}/threads/new`}>Start thread</Link>
+				</Button>
+			</div>
+			{threads.length === 0 ? (
+				<p className="text-sm text-muted-foreground">
+					No threads with {bot.name} yet.
+				</p>
+			) : (
+				<ul aria-label={`${bot.name} threads`} className="flex flex-col gap-1">
+					{threads.map((thread) => (
+						<li key={thread.id}>
+							<Link
+								to={`/bots/${bot.id}/threads/${thread.id}`}
+								className="flex items-center justify-between gap-2 rounded-md px-2.5 py-2 text-sm transition-colors hover:bg-muted"
+							>
+								<span className="truncate font-medium">{thread.title}</span>
+								{thread.status !== "idle" && (
+									<Badge
+										variant={
+											thread.status === "failed" ? "destructive" : "default"
+										}
+										className="h-4 shrink-0 px-1.5 text-[10px]"
+									>
+										{threadStatusLabel[thread.status]}
+									</Badge>
+								)}
+							</Link>
+						</li>
+					))}
+				</ul>
+			)}
+		</section>
 	);
 }
 

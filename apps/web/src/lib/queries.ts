@@ -28,6 +28,7 @@ import { subscribeServerEvents } from "@/lib/server-events";
 export interface ChatDetail {
 	readonly chat: Chat;
 	readonly messages: ChatMessage[];
+	readonly workers: Chat[];
 }
 
 function retryUnlessNotFound(failures: number, error: Error): boolean {
@@ -573,6 +574,7 @@ export const staleAfter: {
 	"bot.changed": (event) => [
 		botKeys.bots.list,
 		botKeys.bots.detail(event.botId),
+		chatKeys.list,
 		// A task shows its bot's name, and deleting the bot leaves the task unassigned.
 		boardKeys.all,
 		taskKeys.all,

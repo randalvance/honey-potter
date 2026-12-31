@@ -9,12 +9,16 @@ export type ChatId = z.infer<typeof ChatId>;
 export const ChatMessageId = z.uuid().brand<"ChatMessageId">();
 export type ChatMessageId = z.infer<typeof ChatMessageId>;
 
+export const ChatKind = z.enum(["chat", "thread", "worker"]);
+export type ChatKind = z.infer<typeof ChatKind>;
+
 export const ChatBot = z.discriminatedUnion("kind", [
 	z.strictObject({ kind: z.literal("companion") }),
 	z.strictObject({
 		kind: z.literal("bot"),
 		botId: BotId,
 		name: z.string().min(1),
+		avatarUrl: z.string().min(1).optional(),
 	}),
 ]);
 export type ChatBot = z.infer<typeof ChatBot>;
@@ -38,10 +42,13 @@ export type ChatMessageStatus = z.infer<typeof ChatMessageStatus>;
 
 export interface Chat {
 	readonly id: ChatId;
+	readonly kind: ChatKind;
 	readonly title: string;
 	readonly bot: ChatBot;
 	readonly projectId?: ProjectId;
 	readonly repo?: RepoRef;
+	readonly parentThreadId?: ChatId;
+	readonly parentThreadTitle?: string;
 	readonly claudeSessionId?: string;
 	readonly status: ChatStatus;
 	readonly error?: string;
@@ -61,6 +68,7 @@ export interface ChatMessage {
 }
 
 export const NewChat = z.strictObject({
+	kind: z.enum(["chat", "thread"]).default("chat"),
 	bot: ChatBotInput.default({ kind: "companion" }),
 	projectId: ProjectId.optional(),
 	repo: RepoKey.optional(),

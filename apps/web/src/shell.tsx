@@ -1,3 +1,4 @@
+import type { Chat } from "@honeypot/server/api";
 import type { StreamStatus } from "@honeypot/server/events";
 import { Badge, Button, Kbd, KbdGroup } from "@primepaw/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -5,8 +6,14 @@ import { SettingsIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router";
 import { CompanionPanel } from "@/companion/companion-panel";
+import { BotAvatar } from "@/components/bot-avatar";
 import { DesktopAttachedNotice, DesktopShellBridge } from "@/desktop-bridge";
-import { chatQueries, permissionQueries, questionQueries } from "@/lib/queries";
+import {
+	chatQueries,
+	permissionQueries,
+	projectQueries,
+	questionQueries,
+} from "@/lib/queries";
 import { useStreamStatus } from "@/lib/server-events";
 import { sections } from "@/sections";
 
@@ -24,10 +31,23 @@ export function Shell() {
 	const requests = requestsQuery.data ?? [];
 	const questions = questionsQuery.data ?? [];
 	const chats = useQuery(chatQueries.list()).data ?? [];
+	const projects = useQuery(projectQueries.list()).data ?? [];
 	const waiting = requests.length + questions.length;
 	const companionWaiting = chats.filter(
 		(chat) => chat.bot.kind === "companion" && chat.status === "waiting",
 	).length;
+	const workerChats = chats.filter((chat) => chat.kind === "worker");
+	const projectNameById = new Map(projects.map((p) => [p.id, p.name]));
+	const workersByProject = new Map<string, { label: string; items: Chat[] }>();
+	for (const worker of workerChats) {
+		const key = worker.projectId ?? "unassigned";
+		const label =
+			(worker.projectId ? projectNameById.get(worker.projectId) : undefined) ??
+			"Project";
+		const group = workersByProject.get(key) ?? { label, items: [] };
+		group.items.push(worker);
+		workersByProject.set(key, group);
+	}
 
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent) => {
@@ -82,6 +102,71 @@ export function Shell() {
 						</Button>
 					))}
 				</nav>
+				{workersByProject.size > 0 && (
+					<section
+						aria-label="Project worker chats"
+						className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto border-t pt-3"
+					>
+						{[...workersByProject.entries()].map(([key, group]) => (
+							<div key={key} className="flex flex-col gap-1">
+								<p className="px-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+									{group.label}
+								</p>
+								<ul
+									aria-label={`${group.label} workers`}
+									className="flex flex-col gap-0.5"
+								>
+									{group.items.map((worker) => (
+										<li key={worker.id}>
+											<NavLink
+												to={`/chat/${worker.id}`}
+												className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs transition-colors hover:bg-muted/60 aria-[current=page]:bg-muted"
+											>
+												{worker.bot.kind === "bot" && (
+													<span
+														title={`Started by ${worker.bot.name}`}
+														data-bot-badge={worker.bot.name}
+														className="inline-flex shrink-0"
+													>
+														<span aria-hidden="true" className="inline-flex">
+															<BotAvatar
+																name={worker.bot.name}
+																avatarUrl={worker.bot.avatarUrl}
+																size="sm"
+															/>
+														</span>
+														<span className="sr-only">
+															Started by {worker.bot.name}
+														</span>
+													</span>
+												)}
+												<span className="min-w-0 flex-1 truncate font-medium">
+													{worker.title}
+												</span>
+												{worker.status !== "idle" && (
+													<Badge
+														variant={
+															worker.status === "failed"
+																? "destructive"
+																: "default"
+														}
+														className="h-4 shrink-0 px-1 text-[9px]"
+													>
+														{worker.status === "running"
+															? "Run"
+															: worker.status === "waiting"
+																? "Wait"
+																: "Err"}
+													</Badge>
+												)}
+											</NavLink>
+										</li>
+									))}
+								</ul>
+							</div>
+						))}
+					</section>
+				)}
 				<div className="mt-auto border-t pt-3">
 					<Button
 						asChild

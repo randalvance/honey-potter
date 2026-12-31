@@ -43,6 +43,7 @@ export type {
 	Chat,
 	ChatBot,
 	ChatId,
+	ChatKind,
 	ChatMessage,
 	ChatMessageId,
 	ChatMessageStatus,

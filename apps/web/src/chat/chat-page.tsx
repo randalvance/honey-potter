@@ -41,6 +41,7 @@ import {
 	useNavigate,
 	useParams,
 } from "react-router";
+import { BotAvatar } from "@/components/bot-avatar";
 import { TranscriptParts } from "@/components/transcript-parts";
 import { ApiRequestError, client, unwrap } from "@/lib/api";
 import {
@@ -91,6 +92,7 @@ export function ChatPage() {
 	const queryClient = useQueryClient();
 	const activeChatId = useParams().chatId as ChatId | undefined;
 	const chats = useQuery(chatQueries.list());
+	const projects = useQuery(projectQueries.list());
 	const removeChat = useMutation({
 		mutationFn: (id: ChatId) =>
 			unwrap(client.api.chats[":chatId"].$delete({ param: { chatId: id } })),
@@ -103,6 +105,25 @@ export function ChatPage() {
 		},
 	});
 
+	const visibleChats = (chats.data ?? []).filter(
+		(chat) => chat.kind !== "thread",
+	);
+	const normalChats = visibleChats.filter((chat) => chat.kind === "chat");
+	const workerChats = visibleChats.filter((chat) => chat.kind === "worker");
+	const projectNameById = new Map(
+		(projects.data ?? []).map((p) => [p.id, p.name]),
+	);
+	const workersByProject = new Map<string, { label: string; items: Chat[] }>();
+	for (const worker of workerChats) {
+		const key = worker.projectId ?? "unassigned";
+		const label =
+			(worker.projectId ? projectNameById.get(worker.projectId) : undefined) ??
+			"Project";
+		const group = workersByProject.get(key) ?? { label, items: [] };
+		group.items.push(worker);
+		workersByProject.set(key, group);
+	}
+
 	return (
 		<div className="flex h-[calc(100svh-6rem)] gap-6">
 			<aside className="flex w-72 shrink-0 flex-col gap-4 border-r pr-4">
@@ -113,22 +134,46 @@ export function ChatPage() {
 					</Button>
 				</div>
 				<FormError error={chats.error ?? removeChat.error} />
-				<div className="min-h-0 flex-1 overflow-y-auto">
-					{chats.data?.length === 0 && (
+				<div className="min-h-0 flex-1 space-y-4 overflow-y-auto">
+					{visibleChats.length === 0 && (
 						<p className="text-sm text-muted-foreground">No chats yet.</p>
 					)}
-					<ul aria-label="Chats" className="flex flex-col gap-1">
-						{chats.data?.map((chat) => (
-							<ChatListItem
-								key={chat.id}
-								chat={chat}
-								deleting={
-									removeChat.isPending && removeChat.variables === chat.id
-								}
-								onDelete={() => removeChat.mutate(chat.id)}
-							/>
-						))}
-					</ul>
+					{normalChats.length > 0 && (
+						<ul aria-label="Chats" className="flex flex-col gap-1">
+							{normalChats.map((chat) => (
+								<ChatListItem
+									key={chat.id}
+									chat={chat}
+									deleting={
+										removeChat.isPending && removeChat.variables === chat.id
+									}
+									onDelete={() => removeChat.mutate(chat.id)}
+								/>
+							))}
+						</ul>
+					)}
+					{[...workersByProject.entries()].map(([key, group]) => (
+						<div key={key} className="flex flex-col gap-1">
+							<p className="px-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+								{group.label}
+							</p>
+							<ul
+								aria-label={`${group.label} worker chats`}
+								className="flex flex-col gap-1"
+							>
+								{group.items.map((chat) => (
+									<ChatListItem
+										key={chat.id}
+										chat={chat}
+										deleting={
+											removeChat.isPending && removeChat.variables === chat.id
+										}
+										onDelete={() => removeChat.mutate(chat.id)}
+									/>
+								))}
+							</ul>
+						</div>
+					))}
 				</div>
 			</aside>
 			<div className="flex min-w-0 flex-1 flex-col">
@@ -153,7 +198,25 @@ function ChatListItem({
 				to={`/chat/${chat.id}`}
 				className="flex min-w-0 flex-1 flex-col gap-1 rounded-md px-2.5 py-2 text-sm transition-colors hover:bg-muted/60 aria-[current=page]:bg-muted"
 			>
-				<span className="truncate font-medium">{chat.title}</span>
+				<span className="flex min-w-0 items-center gap-2">
+					{chat.kind === "worker" && chat.bot.kind === "bot" && (
+						<span
+							title={`Started by ${chat.bot.name}`}
+							data-bot-badge={chat.bot.name}
+							className="inline-flex shrink-0"
+						>
+							<span aria-hidden="true" className="inline-flex">
+								<BotAvatar
+									name={chat.bot.name}
+									avatarUrl={chat.bot.avatarUrl}
+									size="sm"
+								/>
+							</span>
+							<span className="sr-only">Started by {chat.bot.name}</span>
+						</span>
+					)}
+					<span className="truncate font-medium">{chat.title}</span>
+				</span>
 				<span className="flex items-center gap-1.5 text-xs text-muted-foreground">
 					<span className="truncate">{botLabel(chat.bot)}</span>
 					{chat.status !== "idle" && (
@@ -358,6 +421,11 @@ function ChatThreadView({ chatId }: { chatId: ChatId }) {
 	if (!detail.data) return <p className="text-muted-foreground">Loading…</p>;
 
 	const { chat, messages } = detail.data;
+	if (chat.kind === "thread" && chat.bot.kind === "bot") {
+		return (
+			<Navigate to={`/bots/${chat.bot.botId}/threads/${chat.id}`} replace />
+		);
+	}
 	const isWaiting = chat.status === "waiting";
 	const isRunning = chat.status === "running" || isWaiting;
 	const waiting = (requests.data as PermissionRequest[] | undefined)?.find(
@@ -372,8 +440,31 @@ function ChatThreadView({ chatId }: { chatId: ChatId }) {
 		<div className="flex min-h-0 flex-1 flex-col gap-4">
 			<header className="flex flex-col gap-2 border-b pb-3">
 				<div className="flex flex-wrap items-center justify-between gap-2">
-					<h2 className="font-heading text-lg font-semibold">{chat.title}</h2>
+					<div className="flex min-w-0 items-center gap-2.5">
+						{chat.kind === "worker" && chat.bot.kind === "bot" && (
+							<span
+								title={`Started by ${chat.bot.name}`}
+								data-bot-badge={chat.bot.name}
+								className="inline-flex shrink-0"
+							>
+								<span aria-hidden="true" className="inline-flex">
+									<BotAvatar
+										name={chat.bot.name}
+										avatarUrl={chat.bot.avatarUrl}
+										size="sm"
+									/>
+								</span>
+								<span className="sr-only">Started by {chat.bot.name}</span>
+							</span>
+						)}
+						<h2 className="truncate font-heading text-lg font-semibold">
+							{chat.title}
+						</h2>
+					</div>
 					<div className="flex flex-wrap items-center gap-2">
+						{chat.kind === "worker" && (
+							<Badge variant="secondary">Worker chat</Badge>
+						)}
 						<Badge variant="outline">{botLabel(chat.bot)}</Badge>
 						{chat.repo && (
 							<Badge variant="outline" className="font-mono">
@@ -385,6 +476,19 @@ function ChatThreadView({ chatId }: { chatId: ChatId }) {
 						</Badge>
 					</div>
 				</div>
+				{chat.kind === "worker" &&
+					chat.parentThreadId &&
+					chat.bot.kind === "bot" && (
+						<p className="text-xs text-muted-foreground">
+							Started from thread{" "}
+							<Link
+								to={`/bots/${chat.bot.botId}/threads/${chat.parentThreadId}`}
+								className="text-link underline underline-offset-2"
+							>
+								{chat.parentThreadTitle ?? "Bot thread"}
+							</Link>
+						</p>
+					)}
 				{chat.error && (
 					<p role="alert" className="text-sm text-destructive">
 						{chat.error}
