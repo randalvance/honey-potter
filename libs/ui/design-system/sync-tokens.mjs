@@ -166,7 +166,7 @@ for (const [file, from] of Object.entries(fonts))
 
 tokens.meta = {
 	source: "github",
-	repo: "honeypot",
+	repo: "honey-potter",
 	package: "libs/ui",
 	paths: {
 		tokens: ["libs/ui/src/themes/*.css", "libs/ui/src/base.css"],

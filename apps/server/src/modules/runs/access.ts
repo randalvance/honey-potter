@@ -86,14 +86,14 @@ export function describeAccess(
 	const network =
 		registries && registries.length > 0
 			? `Commands may reach only these package registries: ${registries.map((host) => `\`${host}\``).join(", ")}, with an enforced 7-day minimum package age. Every other host (including GitHub) and local port binding (127.0.0.1 or 0.0.0.0) are denied by the sandbox, so tests that start a local server or download external tools/browsers will fail with \`Operation not permitted\`.`
-			: "Honeypot closes every other folder on this machine to your file tools and to the commands you run. A command that reaches outside fails with `Operation not permitted`, and it has no network.";
+			: "Honey Potter closes every other folder on this machine to your file tools and to the commands you run. A command that reaches outside fails with `Operation not permitted`, and it has no network.";
 	return [
 		`You read and write only in ${list(access.write)}.`,
 		access.read.length > 0
 			? `You read and never write ${list(access.read)}.`
 			: "",
 		registries && registries.length > 0
-			? `Honeypot closes every other folder on this machine to your file tools and to the commands you run. A command that reaches outside fails with \`Operation not permitted\`. ${network}`
+			? `Honey Potter closes every other folder on this machine to your file tools and to the commands you run. A command that reaches outside fails with \`Operation not permitted\`. ${network}`
 			: network,
 		"When a limit refuses something, do not look for another way. Say what you could not reach.",
 	]
@@ -110,7 +110,7 @@ function deny(
 	const allowed = writes ? access.write : [...access.write, ...access.read];
 	return {
 		kind: "deny",
-		reason: `Honeypot blocked ${tool} on ${path}. This agent ${writes ? "writes" : "reads"} only in ${allowed.join(", ")}. Do not look for another way to reach it.`,
+		reason: `Honey Potter blocked ${tool} on ${path}. This agent ${writes ? "writes" : "reads"} only in ${allowed.join(", ")}. Do not look for another way to reach it.`,
 	};
 }
 

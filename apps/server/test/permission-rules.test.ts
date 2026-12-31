@@ -131,7 +131,7 @@ test("changing folder before a commit does not ask, and does not carry a command
 });
 
 test("a file's target is the same whichever way a symlink spells the agent's folder", () => {
-	const dir = mkdtempSync(join(tmpdir(), "honeypot-target-"));
+	const dir = mkdtempSync(join(tmpdir(), "honey-potter-target-"));
 	onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
 	mkdirSync(join(dir, "folder"));
 	symlinkSync(join(dir, "folder"), join(dir, "link"));

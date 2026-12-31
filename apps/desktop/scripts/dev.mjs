@@ -3,11 +3,15 @@ import { readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
 
 const rootDir = new URL("../../..", import.meta.url);
-const env = {
-	...parseEnv(readFileSync(new URL(".env", rootDir), "utf8")),
-	...process.env,
-};
-const webPort = Number(env.HONEYPOT_WEB_PORT ?? 5173);
+const dotenv = parseEnv(readFileSync(new URL(".env", rootDir), "utf8"));
+const pick = (primary, legacy) =>
+	process.env[primary] ||
+	process.env[legacy] ||
+	dotenv[primary] ||
+	dotenv[legacy];
+const webPort = Number(
+	pick("HONEY_POTTER_WEB_PORT", "HONEYPOT_WEB_PORT") ?? 5173,
+);
 const webUrl = `http://127.0.0.1:${webPort}`;
 
 async function isReachable(url) {
@@ -30,10 +34,10 @@ async function waitForUrl(url, timeoutMs) {
 
 let viteChild;
 if (!(await isReachable(webUrl))) {
-	viteChild = spawn("pnpm", ["--filter", "@honeypot/web", "dev"], {
+	viteChild = spawn("pnpm", ["--filter", "@honey-potter/web", "dev"], {
 		cwd: rootDir,
 		stdio: "inherit",
-		env: { ...process.env, HONEYPOT_WEB_PORT: String(webPort) },
+		env: { ...process.env, HONEY_POTTER_WEB_PORT: String(webPort) },
 	});
 	const ready = await waitForUrl(webUrl, 30_000);
 	if (!ready) {

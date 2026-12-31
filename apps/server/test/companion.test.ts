@@ -100,7 +100,7 @@ async function runCompanionTurn(api: Api, message: string, chatId?: string) {
 	}, wait);
 }
 
-function honeypotCalls(parts: readonly TranscriptPart[]) {
+function builtInCalls(parts: readonly TranscriptPart[]) {
 	return parts.flatMap((part) => {
 		if (part.kind !== "tool_call" || !part.name.startsWith("mcp__honeypot__")) {
 			return [];
@@ -298,7 +298,7 @@ test("companion read tools inspect projects, boards, tasks, factories, runs, pla
 	if (waitingRes.status !== 200) throw new Error(`reqs ${waitingRes.status}`);
 	expect((await waitingRes.json()).requests).toEqual([]);
 
-	const calls = honeypotCalls(turn.messages.at(-1)?.parts ?? []);
+	const calls = builtInCalls(turn.messages.at(-1)?.parts ?? []);
 	expect(calls.map((c) => [c.name, c.isError])).toEqual([
 		["list_projects", false],
 		["get_project", false],
@@ -330,14 +330,14 @@ test("companion read tools inspect projects, boards, tasks, factories, runs, pla
 		boards: [{ id: board.id, name: "Launch" }],
 	});
 	expect(byName.get("get_board")).toMatchObject({
-		note: expect.stringContaining("outside Honeypot"),
+		note: expect.stringContaining("outside Honey Potter"),
 		board: { id: board.id, name: "Launch" },
 	});
 	expect(byName.get("list_tasks")).toMatchObject({
-		note: expect.stringContaining("outside Honeypot"),
+		note: expect.stringContaining("outside Honey Potter"),
 	});
 	expect(byName.get("get_task")).toMatchObject({
-		note: expect.stringContaining("outside Honeypot"),
+		note: expect.stringContaining("outside Honey Potter"),
 		task: {
 			task: "acme/api#1",
 			title: "Fix typo in README",
@@ -349,7 +349,7 @@ test("companion read tools inspect projects, boards, tasks, factories, runs, pla
 		budget: { limitUsd: 25 },
 	});
 	expect(byName.get("get_factory")).toMatchObject({
-		note: expect.stringContaining("outside Honeypot"),
+		note: expect.stringContaining("outside Honey Potter"),
 		factory: { id: factory.id },
 	});
 	expect(byName.get("list_runs")).toMatchObject({
@@ -368,7 +368,7 @@ test("companion read tools inspect projects, boards, tasks, factories, runs, pla
 		playbook: { name: "Bug fix" },
 	});
 	expect(byName.get("list_finish_reports")).toMatchObject({
-		note: expect.stringContaining("outside Honeypot"),
+		note: expect.stringContaining("outside Honey Potter"),
 		reports: [{ runId: finishedRunId, outcome: { kind: "finished" } }],
 	});
 	expect(byName.get("get_budget")).toMatchObject({
@@ -505,13 +505,13 @@ test("all eight companion action tools default to Ask in permission settings and
 		param: { subject: "companion" },
 	});
 	if (permsRes.status !== 200) throw new Error(`perms ${permsRes.status}`);
-	const honeypotRow = (await permsRes.json()).levels.find(
+	const builtInRow = (await permsRes.json()).levels.find(
 		(row) => row.kind === "mcp:honeypot",
 	);
-	expect(honeypotRow?.level).toBe("allow");
+	expect(builtInRow?.level).toBe("allow");
 	for (const tool of companionActionTools) {
-		expect(honeypotRow?.tools[tool], `${tool} starts at ask`).toBe("ask");
-		expect(honeypotRow?.toolStarts?.[tool]).toBe("ask");
+		expect(builtInRow?.tools[tool], `${tool} starts at ask`).toBe("ask");
+		expect(builtInRow?.toolStarts?.[tool]).toBe("ask");
 	}
 
 	// Change set_pause_all to allow -> runs without asking and still records companion.action.
@@ -1009,7 +1009,7 @@ test("create_task and start_task run end to end without needing the ready label,
 	// Decline create_task -> GitHub issue is NOT opened.
 	const declineCreate = await runCompanionTurn(
 		api,
-		'tool create_task {"project":"DocsApp","repo":"acme/api","title":"Fix typo in README","body":"Fix spelling of Honeypot in README.md"}',
+		'tool create_task {"project":"DocsApp","repo":"acme/api","title":"Fix typo in README","body":"Fix spelling of Honey Potter in README.md"}',
 	);
 	expect(declineCreate.chat.status).toBe("waiting");
 	const { request: createReq } = await answerCompanionWaiting(
@@ -1020,14 +1020,14 @@ test("create_task and start_task run end to end without needing the ready label,
 	expect(createReq.input).toMatchObject({
 		repo: "acme/api",
 		title: "Fix typo in README",
-		body: "Fix spelling of Honeypot in README.md",
+		body: "Fix spelling of Honey Potter in README.md",
 	});
 	expect(github.issues("acme/api")).toHaveLength(countBefore);
 
 	// Confirm create_task -> GitHub issue opens and sync imports it (with NO ready label).
 	const confirmCreate = await runCompanionTurn(
 		api,
-		'tool create_task {"project":"DocsApp","repo":"acme/api","title":"Fix typo in README","body":"Fix spelling of Honeypot in README.md"}',
+		'tool create_task {"project":"DocsApp","repo":"acme/api","title":"Fix typo in README","body":"Fix spelling of Honey Potter in README.md"}',
 	);
 	await answerCompanionWaiting(api, confirmCreate.chat.id, "allow");
 	expect(github.issues("acme/api")).toHaveLength(countBefore + 1);
@@ -1197,7 +1197,7 @@ test("start_task respects factory run limits (queuing at front) and daily budget
 		undefined,
 		gateDir,
 	);
-	const calls = honeypotCalls(settled.messages.at(-1)?.parts ?? []);
+	const calls = builtInCalls(settled.messages.at(-1)?.parts ?? []);
 	const startOutput = JSON.parse(
 		calls.find((c) => c.name === "start_task")?.output ?? "null",
 	) as Record<string, unknown>;
@@ -1245,7 +1245,7 @@ test("start_task respects factory run limits (queuing at front) and daily budget
 		undefined,
 		gateDir,
 	);
-	const budgetCalls = honeypotCalls(budgetSettled.messages.at(-1)?.parts ?? []);
+	const budgetCalls = builtInCalls(budgetSettled.messages.at(-1)?.parts ?? []);
 	const budgetOut = JSON.parse(
 		budgetCalls.find((c) => c.name === "start_task")?.output ?? "null",
 	) as Record<string, unknown>;

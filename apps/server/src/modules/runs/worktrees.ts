@@ -12,10 +12,10 @@ export interface Worktree {
 	readonly path: string;
 	readonly branch: string;
 	readonly scratch: string;
-	/** The worktree, plus the parts of Honeypot's clone that git writes for a commit on the run's branch. */
+	/** The worktree, plus the parts of Honey Potter's clone that git writes for a commit on the run's branch. */
 	readonly access: FolderAccess;
 	/**
-	 * The bot as author and committer, with the email `<botId>@bots.honeypot.invalid`,
+	 * The bot as author and committer, with the email `<botId>@bots.honey-potter.invalid`,
 	 * and `commit.gpgsign=false`. Git prefers these variables over the developer's own git identity.
 	 */
 	readonly env: Readonly<Record<string, string>>;
@@ -33,7 +33,7 @@ export interface Worktree {
 export interface Worktrees {
 	locate(runId: RunId): { readonly path: string; readonly branch: string };
 	/**
-	 * Fetches the repo's default branch into Honeypot's bare clone, then adds the run's worktree on a new branch cut from it.
+	 * Fetches the repo's default branch into Honey Potter's bare clone, then adds the run's worktree on a new branch cut from it.
 	 * A GitHub repo fetches from GitHub and a local repo from its folder, so a run starts from the last commit and
 	 * never sees uncommitted changes. Opens on one repo run one at a time, and a failed open does not block the next.
 	 * With `base`, a commit already in the clone, the branch starts there instead, to carry on a blocked run's work.
@@ -103,7 +103,7 @@ export function createWorktrees(deps: {
 		const env = { ...identity(bot), ...agentGitEnv(commitConfig) };
 		const adminDir = join(bare, "worktrees", basename(path));
 		// The bot can write every file in the worktree, its `.git` link included. Naming the repo here keeps
-		// Honeypot's own git on Honeypot's clone and its config, whatever that link says.
+		// Honey Potter's own git on Honey Potter's clone and its config, whatever that link says.
 		const sealed = {
 			...identity(bot),
 			...gitConfig(commitConfig),
@@ -238,7 +238,7 @@ export function createWorktrees(deps: {
 	};
 }
 
-/** Honeypot's bare clone of the repo under the workspace folder `dir`, which every run of the repo shares. */
+/** Honey Potter's bare clone of the repo under the workspace folder `dir`, which every run of the repo shares. */
 export function clonePath(dir: string, repo: RepoRef): string {
 	switch (repo.kind) {
 		case "github":
@@ -258,7 +258,7 @@ export function clonePath(dir: string, repo: RepoRef): string {
 const commitConfig = { "commit.gpgsign": "false", "core.hooksPath": devNull };
 
 function identity(bot: BotSummary): Record<string, string> {
-	const email = `${bot.id}@bots.honeypot.invalid`;
+	const email = `${bot.id}@bots.honey-potter.invalid`;
 	return {
 		GIT_AUTHOR_NAME: bot.name,
 		GIT_AUTHOR_EMAIL: email,

@@ -21,7 +21,7 @@ import { git, initRepo } from "./git.ts";
 
 async function folders() {
 	const root = await realpath(
-		await mkdtemp(join(tmpdir(), "honeypot-access-")),
+		await mkdtemp(join(tmpdir(), "honey-potter-access-")),
 	);
 	onTestFinished(() => rm(root, { recursive: true, force: true }));
 	const own = join(root, "own");
@@ -122,7 +122,9 @@ test("a file tool reaches nothing outside the folders, by absolute path, `..`, `
 	expect(denied, "the reason names the real path and the folders").toEqual({
 		kind: "deny",
 		reason: expect.stringMatching(
-			new RegExp(`^Honeypot blocked Read on ${secret}\\..*${own}, ${project}`),
+			new RegExp(
+				`^Honey Potter blocked Read on ${secret}\\..*${own}, ${project}`,
+			),
 		),
 	});
 });
@@ -135,7 +137,7 @@ test("a tool that names no file passes, so the runtime's own rules decide it", a
 
 async function openWorktree() {
 	const root = await realpath(
-		await mkdtemp(join(tmpdir(), "honeypot-worktree-")),
+		await mkdtemp(join(tmpdir(), "honey-potter-worktree-")),
 	);
 	onTestFinished(() => rm(root, { recursive: true, force: true }));
 	const source = join(root, "source");
@@ -175,7 +177,7 @@ test("a run's agent writes its worktree, and its commands write only what git ne
 	);
 });
 
-test("Honeypot's commit uses its own clone and runs nothing from a git folder planted in the worktree", async () => {
+test("Honey Potter's commit uses its own clone and runs nothing from a git folder planted in the worktree", async () => {
 	const { root, worktree } = await openWorktree();
 	const marker = join(root, "planted-program-ran");
 	const program = join(worktree.path, "program.sh");
@@ -194,7 +196,7 @@ test("Honeypot's commit uses its own clone and runs nothing from a git folder pl
 	const [clone] = worktree.access.commands.read;
 	expect(
 		await git(clone ?? "", "rev-parse", `refs/heads/${worktree.branch}`),
-		"the commit is on the run's branch in Honeypot's clone",
+		"the commit is on the run's branch in Honey Potter's clone",
 	).toBe(head);
 	expect(await git(clone ?? "", "show", `${head}:new.txt`)).toBe("new");
 });

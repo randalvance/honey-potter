@@ -81,7 +81,7 @@ export type Unsettled =
 	| { readonly kind: "waiting" }
 	/** Answered, and the agent has not been told. Carrying on tells it with `prompt` when there is one, and applies a permission answer once. A question's answer has no prompt: it is the result of the call made again. */
 	| { readonly kind: "answered"; readonly prompt?: string }
-	/** Allowed, and Honeypot stopped while the action ran. Nobody knows whether it finished. */
+	/** Allowed, and Honey Potter stopped while the action ran. Nobody knows whether it finished. */
 	| { readonly kind: "unknown"; readonly request: PermissionRequest };
 
 export interface DecisionFilter {
@@ -137,7 +137,7 @@ export interface PermissionsStore {
 	endTurn(owner: RequestOwner): void;
 	/** What the owner's newest request or question still needs, if anything. */
 	unsettled(owner: RequestOwner): Unsettled | undefined;
-	/** Marks an action that was running when Honeypot stopped as unknown. */
+	/** Marks an action that was running when Honey Potter stopped as unknown. */
 	lostTrack(id: PermissionRequestId): void;
 	/** Who carries a chat or run on after an answer to a request or a question, and who stops it. Set once, by the server. */
 	attach(owners: OwnerHooks): void;
@@ -199,13 +199,13 @@ export function createPermissions(deps: {
 					.filter(([key]) => key.startsWith(`${kind}/`))
 					.map(([key, level]) => [key.slice(kind.length + 1), level]),
 			);
-			const isCompanionHoneypot = subject === "companion" && kind === boardKind;
-			const toolStarts = isCompanionHoneypot
+			const isCompanionBuiltIn = subject === "companion" && kind === boardKind;
+			const toolStarts = isCompanionBuiltIn
 				? Object.fromEntries(
 						companionActionTools.map((tool) => [tool, "ask" as const]),
 					)
 				: undefined;
-			const tools = isCompanionHoneypot
+			const tools = isCompanionBuiltIn
 				? {
 						...toolStarts,
 						...storedTools,
@@ -503,7 +503,7 @@ export function createPermissions(deps: {
 						message:
 							state.kind === "withdrawn"
 								? `Cancelled: ${state.reason}`
-								: "Honeypot already handled this call once and does not run it again. If you still need it, make the call again.",
+								: "Honey Potter already handled this call once and does not run it again. If you still need it, make the call again.",
 					},
 					events: [],
 				};

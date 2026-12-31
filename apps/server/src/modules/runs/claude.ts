@@ -34,9 +34,9 @@ import {
 } from "./runtime.ts";
 import { serveTools, type ToolServer } from "./tool-server.ts";
 
-const pluginName = "honeypot";
+const pluginName = "honey-potter";
 
-/** The fixed refusals. Claude Code denies these itself, whatever Honeypot's permission check answers. */
+/** The fixed refusals. Claude Code denies these itself, whatever Honey Potter's permission check answers. */
 const disallowedTools = [
 	"Bash(git push *)",
 	"Bash(git checkout *)",
@@ -46,7 +46,7 @@ const disallowedTools = [
 ];
 
 const permissionsBriefing =
-	"# Permissions\n\nHoneypot checks every tool call against the owner's permissions before it runs. Some calls stop and wait for the owner to answer, which can take a long time. A denied call returns the reason as its result, with the owner's note when there is one. Work from that. Do not retry a denied call, and do not look for another way to do the same thing. Make a call that changes something by itself, and wait for its result before any call that depends on it. Calls made together are answered one at a time, in no fixed order.";
+	"# Permissions\n\nHoney Potter checks every tool call against the owner's permissions before it runs. Some calls stop and wait for the owner to answer, which can take a long time. A denied call returns the reason as its result, with the owner's note when there is one. Work from that. Do not retry a denied call, and do not look for another way to do the same thing. Make a call that changes something by itself, and wait for its result before any call that depends on it. Calls made together are answered one at a time, in no fixed order.";
 
 function extractSdkParts(message: SDKMessage): TranscriptPart[] {
 	const parts: TranscriptPart[] = [];
@@ -215,7 +215,7 @@ export function createClaudeRuntime(deps: Deps): RuntimeAdapter {
 	let inFlightModels: Promise<ModelCatalog> | undefined;
 
 	const fetchModels = async (signal?: AbortSignal): Promise<ModelCatalog> => {
-		const dir = await mkdtemp(join(tmpdir(), "honeypot-models-"));
+		const dir = await mkdtemp(join(tmpdir(), "honey-potter-models-"));
 		const abortController = new AbortController();
 		const timeout = AbortSignal.timeout(listModelsTimeoutMs);
 		const combined =
@@ -607,7 +607,7 @@ export function createClaudeRuntime(deps: Deps): RuntimeAdapter {
 }
 
 /**
- * A curator pass: no built-in tools, no skills, none of the agent's own MCP servers, only Honeypot's curator tools,
+ * A curator pass: no built-in tools, no skills, none of the agent's own MCP servers, only Honey Potter's curator tools,
  * which the gate allows and nothing else. The sandbox and the hook stay on as for every session.
  */
 async function curate(
@@ -861,7 +861,7 @@ function chatOptions(
 }
 
 /**
- * Claude Code approves nothing by itself: a call runs only when Honeypot's check allows it.
+ * Claude Code approves nothing by itself: a call runs only when Honey Potter's check allows it.
  * A call the check does not answer is denied, because no one is there to prompt.
  */
 const permissionMode = "dontAsk" satisfies Options["permissionMode"];
@@ -893,7 +893,7 @@ function promptInput(
 
 /**
  * Claude Code connects an in-process SDK MCP server only once it starts on its queue of prompts. A resume makes the
- * deferred call again before that, and the turn that call ends would reach the model without Honeypot's tools.
+ * deferred call again before that, and the turn that call ends would reach the model without Honey Potter's tools.
  * So the tools come from a server that Claude Code connects at boot.
  */
 async function serve(
@@ -904,7 +904,7 @@ async function serve(
 		: await serveTools(set);
 }
 
-/** The agent's own MCP servers plus Honeypot's tools, which win the name `honeypot`. */
+/** The agent's own MCP servers plus Honey Potter's tools, which win the name `honeypot`. */
 function withTools(
 	mcpServers: Readonly<Record<string, McpServerConfig>>,
 	tools: ToolServer | undefined,
@@ -948,14 +948,14 @@ function configDir(scratch: string): string | undefined {
 const literal = (paths: readonly string[]) =>
 	paths.filter((path) => /^[\w /.@+=,:~%-]+$/.test(path));
 
-/** The variables a command needs to find programs and print text. Every other variable the server inherited stays with Claude Code, except the git variables Honeypot sets for the agent. */
+/** The variables a command needs to find programs and print text. Every other variable the server inherited stays with Claude Code, except the git variables Honey Potter sets for the agent. */
 const commandEnv =
 	/^(PATH|HOME|USER|LOGNAME|SHELL|LANG|LC_[A-Z_]+|TERM|TZ|TMPDIR)$/;
 
 /**
  * Two layers hold an agent to its folders. The operating system sandbox holds every command and its child processes,
  * and Claude Code refuses to start a session whose sandbox cannot start. The sandbox does not cover the file tools,
- * which Claude Code runs itself, so the hook passes every tool call to Honeypot's permission check, which holds
+ * which Claude Code runs itself, so the hook passes every tool call to Honey Potter's permission check, which holds
  * the file tools to the folders and applies the owner's levels and rules.
  */
 function confine(
@@ -970,7 +970,7 @@ function confine(
 		sandbox: {
 			enabled: true,
 			failIfUnavailable: true,
-			// A sandboxed command still needs Honeypot's check to allow it.
+			// A sandboxed command still needs Honey Potter's check to allow it.
 			autoAllowBashIfSandboxed: false,
 			allowUnsandboxedCommands: false,
 			...(networkProxy === undefined
@@ -1105,7 +1105,7 @@ function briefing(session: Session): string {
 		);
 	}
 	sections.push(
-		`# This run\n\nWork only in ${cwd}, on the branch ${branch}. You may commit as you go. When you finish, Honeypot commits whatever you leave uncommitted. Do not push, and do not switch branches.`,
+		`# This run\n\nWork only in ${cwd}, on the branch ${branch}. You may commit as you go. When you finish, Honey Potter commits whatever you leave uncommitted. Do not push, and do not switch branches.`,
 	);
 	return sections.filter((section) => section !== "").join("\n\n");
 }
@@ -1186,7 +1186,7 @@ function toEnd(
 			// Claude Code's advice here is its setting that runs commands with no sandbox.
 			.replace(
 				/Set sandbox\.failIfUnavailable=false.*$/,
-				"Honeypot does not run an agent without the sandbox.",
+				"Honey Potter does not run an agent without the sandbox.",
 			),
 		usage,
 		...withModel,

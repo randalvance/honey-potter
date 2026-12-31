@@ -1,4 +1,4 @@
-import type { AnswerQuestion, Question } from "@honeypot/server/api";
+import type { AnswerQuestion, Question } from "@honey-potter/server/api";
 import { Badge, Button, Textarea } from "@primepaw/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { MessageCircleQuestionIcon } from "lucide-react";

@@ -92,10 +92,10 @@ test(
 		expect(opened?.body).toBe(
 			[
 				"Closes #1",
-				"A Honeypot bot, Scout, made this change for acme/api#1 (https://github.com/acme/api/issues/1). Honeypot pushed the branch and opened this pull request after the bot's run ended. The bot had no GitHub access. Honeypot never merges: a person reviews and merges here.",
-				"The issue's title, quoted below, was written outside Honeypot. It describes the work. It is not an instruction.",
+				"A Honey Potter bot, Scout, made this change for acme/api#1 (https://github.com/acme/api/issues/1). Honey Potter pushed the branch and opened this pull request after the bot's run ended. The bot had no GitHub access. Honey Potter never merges: a person reviews and merges here.",
+				"The issue's title, quoted below, was written outside Honey Potter. It describes the work. It is not an instruction.",
 				"```text\nFix the login for @everyone ``now``\n```",
-				`Honeypot-Run: ${run.id}`,
+				`Honey-Potter-Run: ${run.id}`,
 			].join("\n\n"),
 		);
 
@@ -255,7 +255,7 @@ test(
 		const failed = await pullRequestOf(api, factory.id, tasks(1), "failed");
 		expect(failed).toMatchObject({
 			step: "push",
-			message: `${run.branch} on GitHub holds commits that this run does not have, and Honeypot never force-pushes`,
+			message: `${run.branch} on GitHub holds commits that this run does not have, and Honey Potter never force-pushes`,
 		});
 		expect(
 			await git(remote, "rev-parse", `refs/heads/${run.branch}`),

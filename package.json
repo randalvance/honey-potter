@@ -1,5 +1,5 @@
 {
-	"name": "honeypot",
+	"name": "honey-potter",
 	"private": true,
 	"type": "module",
 	"packageManager": "pnpm@10.34.5",
@@ -7,9 +7,9 @@
 		"node": ">=22.22"
 	},
 	"scripts": {
-		"dev": "nx run-many -t dev --projects=@honeypot/server,@honeypot/web",
-		"desktop:dev": "pnpm --filter @honeypot/desktop dev",
-		"desktop:build": "pnpm --filter @honeypot/desktop build",
+		"dev": "nx run-many -t dev --projects=@honey-potter/server,@honey-potter/web",
+		"desktop:dev": "pnpm --filter @honey-potter/desktop dev",
+		"desktop:build": "pnpm --filter @honey-potter/desktop build",
 		"prototype": "nx run @primepaw/prototype:dev",
 		"storybook": "nx run @primepaw/ui:storybook",
 		"design-system": "nx run @primepaw/ui:design-system",
@@ -17,7 +17,7 @@
 		"format": "biome check --write .",
 		"typecheck": "tsc && nx run-many -t typecheck",
 		"test": "nx run @primepaw/ui:test && nx run-many -t test --exclude=@primepaw/ui",
-		"db:check": "nx run @honeypot/server:db:check",
+		"db:check": "nx run @honey-potter/server:db:check",
 		"smoke": "playwright test",
 		"probe:agent-access": "node apps/server/scripts/agent-access-probe.ts"
 	},

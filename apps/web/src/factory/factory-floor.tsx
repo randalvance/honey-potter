@@ -3,7 +3,7 @@ import type {
 	FactoryDetail,
 	FactoryTask,
 	Workflow,
-} from "@honeypot/server/api";
+} from "@honey-potter/server/api";
 import { AgentAvatar, Badge, cn } from "@primepaw/ui";
 import {
 	ArmchairIcon,

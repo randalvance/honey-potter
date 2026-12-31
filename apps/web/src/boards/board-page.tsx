@@ -7,7 +7,7 @@ import type {
 	ProjectSummary,
 	SyncResult,
 	TaskId,
-} from "@honeypot/server/api";
+} from "@honey-potter/server/api";
 import {
 	AgentAvatar,
 	Badge,
@@ -367,7 +367,7 @@ function BoardView({
 						Columns come from GitHub. A closed issue is in Done, and an open
 						issue is in the column its labels name. To move a ticket, change its
 						labels or close it on GitHub, then sync. Assigning a bot stays in
-						Honeypot.
+						Honey Potter.
 					</p>
 					<Button
 						variant="ghost"

@@ -47,9 +47,9 @@ export interface Task {
 	readonly title: string;
 	readonly body: string;
 	readonly labels: readonly string[];
-	/** GitHub logins, copied from the issue. They are not Honeypot bots. */
+	/** GitHub logins, copied from the issue. They are not Honey Potter bots. */
 	readonly assignees: readonly string[];
-	/** The Honeypot bot a person assigned the task to. It is never written to GitHub, and no sync changes it. */
+	/** The Honey Potter bot a person assigned the task to. It is never written to GitHub, and no sync changes it. */
 	readonly bot?: TaskBot;
 	/** What the last sync of its repo did to it. Unset when that sync left it as it was. */
 	readonly synced?: "new" | "updated";
@@ -59,7 +59,7 @@ export interface Task {
 
 const activityBase = { id: z.number().int().positive(), at: z.iso.datetime() };
 
-/** Who assigned a task. Honeypot has no accounts, so a person is the only one. */
+/** Who assigned a task. Honey Potter has no accounts, so a person is the only one. */
 export const TaskActor = z.object({ kind: z.literal("person") });
 export type TaskActor = z.infer<typeof TaskActor>;
 
@@ -119,7 +119,7 @@ export type BoardSync =
 			readonly failures: readonly [SyncFailure, ...SyncFailure[]];
 	  };
 
-/** A GitHub label's name. GitHub compares label names ignoring case, and so does Honeypot. */
+/** A GitHub label's name. GitHub compares label names ignoring case, and so does Honey Potter. */
 export const LabelName = z.string().trim().min(1).max(50);
 
 const Labels = z.array(LabelName).max(20);

@@ -10,7 +10,7 @@ import type {
 	ProjectSummary,
 	RunFailure,
 	Usage,
-} from "@honeypot/server/api";
+} from "@honey-potter/server/api";
 import { Badge, Button, cn, toast } from "@primepaw/ui";
 import { useMutation } from "@tanstack/react-query";
 import { CircleAlertIcon, PauseIcon, ShieldAlertIcon } from "lucide-react";

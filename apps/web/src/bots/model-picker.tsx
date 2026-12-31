@@ -1,4 +1,4 @@
-import type { AvailableModel, ModelCatalog } from "@honeypot/server/api";
+import type { AvailableModel, ModelCatalog } from "@honey-potter/server/api";
 import { Button, NativeSelect, NativeSelectOption } from "@primepaw/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Field } from "@/components/field";

@@ -5,7 +5,7 @@ import type {
 	Question,
 	QuestionId,
 	RunId,
-} from "@honeypot/server/api";
+} from "@honey-potter/server/api";
 import { describe, expect, test, vi } from "vitest";
 import { resolveApiUrl, setApiOrigin } from "./api";
 import {

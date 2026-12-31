@@ -1,5 +1,5 @@
 {
-	"name": "honeypot",
+	"name": "honey-potter",
 	"image": "mcr.microsoft.com/devcontainers/typescript-node:22-bookworm",
 	"features": {
 		"ghcr.io/devcontainers/features/github-cli:1": {}
@@ -15,14 +15,14 @@
 		"127.0.0.1:6006-6015:6006"
 	],
 	"mounts": [
-		"source=honeypot-${devcontainerId}-node-modules,target=${localWorkspaceFolder}/node_modules,type=volume",
-		"source=honeypot-${devcontainerId}-server-node-modules,target=${localWorkspaceFolder}/apps/server/node_modules,type=volume",
-		"source=honeypot-${devcontainerId}-web-node-modules,target=${localWorkspaceFolder}/apps/web/node_modules,type=volume",
-		"source=honeypot-${devcontainerId}-prototype-node-modules,target=${localWorkspaceFolder}/apps/prototype/node_modules,type=volume",
-		"source=honeypot-${devcontainerId}-ui-node-modules,target=${localWorkspaceFolder}/libs/ui/node_modules,type=volume"
+		"source=honey-potter-${devcontainerId}-node-modules,target=${localWorkspaceFolder}/node_modules,type=volume",
+		"source=honey-potter-${devcontainerId}-server-node-modules,target=${localWorkspaceFolder}/apps/server/node_modules,type=volume",
+		"source=honey-potter-${devcontainerId}-web-node-modules,target=${localWorkspaceFolder}/apps/web/node_modules,type=volume",
+		"source=honey-potter-${devcontainerId}-prototype-node-modules,target=${localWorkspaceFolder}/apps/prototype/node_modules,type=volume",
+		"source=honey-potter-${devcontainerId}-ui-node-modules,target=${localWorkspaceFolder}/libs/ui/node_modules,type=volume"
 	],
 	"containerEnv": {
-		"HONEYPOT_DEV_HOST": "0.0.0.0",
+		"HONEY_POTTER_DEV_HOST": "0.0.0.0",
 		"npm_config_store_dir": "${localWorkspaceFolder}/node_modules/.pnpm-store"
 	},
 	"remoteEnv": {

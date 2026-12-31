@@ -41,7 +41,7 @@ export const bots = sqliteTable(
 		homeProjectId: text("home_project_id")
 			.$type<ProjectId>()
 			.references(() => projects.id, { onDelete: "set null" }),
-		/** Stored avatar image filename inside Honeypot's avatars folder. */
+		/** Stored avatar image filename inside Honey Potter's avatars folder. */
 		avatarFile: text("avatar_file"),
 		avatarMediaType: text("avatar_media_type"),
 		profile: text("profile", { mode: "json" }).$type<BotProfile>().notNull(),

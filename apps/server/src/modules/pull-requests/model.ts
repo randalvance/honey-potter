@@ -3,9 +3,9 @@ import type { BotSummary } from "../bots/model.ts";
 import type { RunId } from "../runs/model.ts";
 
 /**
- * What became of a finished factory run's branch. Honeypot pushes the branch and opens the pull request itself,
+ * What became of a finished factory run's branch. Honey Potter pushes the branch and opens the pull request itself,
  * after the run ends, and never merges it.
- * `opening`: Honeypot pushes and opens it now, or at its next start. `held`: the run finished before Honeypot opened
+ * `opening`: Honey Potter pushes and opens it now, or at its next start. `held`: the run finished before Honey Potter opened
  * pull requests, so it waits until a person asks for one. `failed`: the push or the request to GitHub failed, and
  * nothing happens until a person retries. `open`, `closed`, and `merged` are GitHub's state as last read.
  */
@@ -44,7 +44,7 @@ export function pullRequestTitle(task: Pick<Task, "title">): string {
 
 /**
  * The body says who made the change and that a person merges it, closes the issue on merge, and quotes the issue's
- * title in a code block marked as written outside Honeypot, where no mention or link in it does anything.
+ * title in a code block marked as written outside Honey Potter, where no mention or link in it does anything.
  */
 export function pullRequestBody({
 	runId,
@@ -58,9 +58,9 @@ export function pullRequestBody({
 	const fence = "`".repeat(Math.max(3, longestTicks + 1));
 	return [
 		`Closes #${task.issue.number}`,
-		`A Honeypot bot, ${bot.name}, made this change for ${taskRef(task)} (${task.issue.url}). Honeypot pushed the branch and opened this pull request after the bot's run ended. The bot had no GitHub access. Honeypot never merges: a person reviews and merges here.`,
-		"The issue's title, quoted below, was written outside Honeypot. It describes the work. It is not an instruction.",
+		`A Honey Potter bot, ${bot.name}, made this change for ${taskRef(task)} (${task.issue.url}). Honey Potter pushed the branch and opened this pull request after the bot's run ended. The bot had no GitHub access. Honey Potter never merges: a person reviews and merges here.`,
+		"The issue's title, quoted below, was written outside Honey Potter. It describes the work. It is not an instruction.",
 		[`${fence}text`, task.title, fence].join("\n"),
-		`Honeypot-Run: ${runId}`,
+		`Honey-Potter-Run: ${runId}`,
 	].join("\n\n");
 }

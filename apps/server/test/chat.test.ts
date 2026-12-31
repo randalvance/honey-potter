@@ -394,7 +394,7 @@ test(
 	"a chat on a local repo is given that folder to read, and git in a chat's working folder finds no repo above it",
 	async () => {
 		const dbPath = tempDbPath();
-		const checkout = join(dirname(dbPath), "honeypot-checkout");
+		const checkout = join(dirname(dbPath), "honey-potter-checkout");
 		await initRepo(checkout, "main");
 		const folder = join(dirname(dbPath), "billing");
 		await initRepo(folder, "trunk");

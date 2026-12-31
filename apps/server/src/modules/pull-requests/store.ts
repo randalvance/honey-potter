@@ -22,7 +22,7 @@ export interface PullRequests {
 	/** The pull request of each finished factory run. Pass only finished factory runs: one with no row reads `opening`. */
 	of(read: Reader, runIds: readonly RunId[]): Map<RunId, PullRequest>;
 	/**
-	 * Asks Honeypot to push the run's branch and open its pull request again: for a `held` run, or after a `failed`
+	 * Asks Honey Potter to push the run's branch and open its pull request again: for a `held` run, or after a `failed`
 	 * one. It never starts the agent again. A run that is not a finished factory run, or whose pull request is
 	 * `opening` or already exists, is a `conflict`.
 	 */
@@ -130,7 +130,7 @@ export function createPullRequests(deps: {
 			return fail(
 				runId,
 				"push",
-				`Honeypot's clone could not be read: ${messageOf(error)}`,
+				`Honey Potter's clone could not be read: ${messageOf(error)}`,
 			);
 		}
 		const pushed = await github.push({
@@ -190,7 +190,7 @@ export function createPullRequests(deps: {
 		});
 	};
 
-	/** Finished factory runs with no row: the ones Honeypot still has to open. */
+	/** Finished factory runs with no row: the ones Honey Potter still has to open. */
 	const due = (read: Reader): RunId[] =>
 		read
 			.select({ id: runRows.id })
@@ -326,7 +326,7 @@ export function createPullRequests(deps: {
 				if (row === undefined) {
 					throw new ApiError({
 						code: "conflict",
-						message: "Honeypot is opening this pull request already",
+						message: "Honey Potter is opening this pull request already",
 					});
 				}
 				if (row.state !== "held" && row.state !== "failed") {

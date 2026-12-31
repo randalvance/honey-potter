@@ -4,7 +4,7 @@ import type {
 	ProjectSummary,
 	StatusLabels,
 	TaskStatus,
-} from "@honeypot/server/api";
+} from "@honey-potter/server/api";
 import {
 	Button,
 	Checkbox,
@@ -272,8 +272,8 @@ function StatusLabelsField({
 			<p className="text-xs text-muted-foreground">
 				A GitHub label names a column. An open issue goes to the column of its
 				label, and to the one furthest along when it has several. With none it
-				is in Backlog. A closed issue is always in Done. Honeypot never creates
-				or changes a label on GitHub.
+				is in Backlog. A closed issue is always in Done. Honey Potter never
+				creates or changes a label on GitHub.
 			</p>
 			<datalist id={`${id}-known`}>
 				{offered.map((label) => (

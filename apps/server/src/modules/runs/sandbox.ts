@@ -74,8 +74,8 @@ export async function runSandboxedCommand(
 	if (options.requireSandbox) {
 		throw new Error(
 			os === "darwin"
-				? "Honeypot cannot run the setup command because /usr/bin/sandbox-exec is unavailable."
-				: "Honeypot cannot run the setup command without bubblewrap (bwrap). Install bubblewrap to run setup commands safely.",
+				? "Honey Potter cannot run the setup command because /usr/bin/sandbox-exec is unavailable."
+				: "Honey Potter cannot run the setup command without bubblewrap (bwrap). Install bubblewrap to run setup commands safely.",
 		);
 	}
 	return execCaptured("/bin/sh", ["-c", options.command], options, env, false);
@@ -202,7 +202,7 @@ export function buildSeatbeltProfile(
 /**
  * Builds bubblewrap arguments for Linux. Always passes `--unshare-net` so the command cannot
  * bypass the proxy to reach external hosts or host loopback services. When `proxyBridge` is set,
- * only the single Unix domain socket bridged to Honeypot's loopback proxy crosses into the sandbox.
+ * only the single Unix domain socket bridged to Honey Potter's loopback proxy crosses into the sandbox.
  */
 export function buildBwrapArgs(
 	options: Pick<
@@ -232,7 +232,7 @@ export function buildBwrapArgs(
 		"--tmpfs",
 		"/tmp",
 	];
-	// Hide home and Honeypot folders with empty tmpfs mounts before binding allowed paths back.
+	// Hide home and Honey Potter folders with empty tmpfs mounts before binding allowed paths back.
 	const hidden = new Set([
 		resolve(homedir()),
 		...options.hiddenDirs.map((d) => resolve(d)),
@@ -345,7 +345,7 @@ async function runLinuxBwrap(
 	if (probe.status !== 0) {
 		if (options.requireSandbox) {
 			throw new Error(
-				"Honeypot cannot start bubblewrap (--unshare-net) in this environment.",
+				"Honey Potter cannot start bubblewrap (--unshare-net) in this environment.",
 			);
 		}
 		return execCaptured(
@@ -360,7 +360,7 @@ async function runLinuxBwrap(
 		const args = buildBwrapArgs(options);
 		return execCaptured(bwrap, args, options, env, true);
 	}
-	const bridgeDir = mkdtempSync(join(tmpdir(), "honeypot-bwrap-"));
+	const bridgeDir = mkdtempSync(join(tmpdir(), "honey-potter-bwrap-"));
 	const httpSock = join(bridgeDir, "http.sock");
 	const socksSock =
 		options.socksProxyPort === undefined

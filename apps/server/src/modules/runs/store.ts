@@ -261,7 +261,7 @@ export function createRuns(deps: {
 		outcomes: readonly Outcome[],
 	): AgentToolSet => ({
 		instructions:
-			"Honeypot runs this task through steps. report_outcome tells it how your step ended, which picks the next step. It is the only way to report, so call it once, as your last action, before you end your turn.",
+			"Honey Potter runs this task through steps. report_outcome tells it how your step ended, which picks the next step. It is the only way to report, so call it once, as your last action, before you end your turn.",
 		tools: [
 			agentTool({
 				name: "report_outcome",
@@ -1448,7 +1448,7 @@ function firstLine(text: string): string {
 }
 
 function commitMessage(run: Run, step?: string): string {
-	return `${firstLine(run.brief)}\n\nHoneypot-Run: ${run.id}${step === undefined ? "" : `\nHoneypot-Step: ${step}`}`;
+	return `${firstLine(run.brief)}\n\nHoney-Potter-Run: ${run.id}${step === undefined ? "" : `\nHoney-Potter-Step: ${step}`}`;
 }
 
 function stepUsage(row: StepRow): Usage | undefined {

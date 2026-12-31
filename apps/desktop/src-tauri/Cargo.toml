@@ -1,11 +1,11 @@
 [package]
-name = "honeypot-desktop"
+name = "honey-potter-desktop"
 version = "0.1.0"
-description = "Honeypot native macOS app"
+description = "Honey Potter native macOS app"
 edition = "2021"
 
 [lib]
-name = "honeypot_desktop_lib"
+name = "honey_potter_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

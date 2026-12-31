@@ -1,4 +1,4 @@
-import type { PermissionRequest, RuleScope } from "@honeypot/server/api";
+import type { PermissionRequest, RuleScope } from "@honey-potter/server/api";
 import { Button, Checkbox, Input, Label } from "@primepaw/ui";
 import { useId, useState } from "react";
 import { kindWords, matches, ruleSentence } from "@/permissions/words";

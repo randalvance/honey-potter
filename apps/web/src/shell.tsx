@@ -1,5 +1,5 @@
-import type { Chat } from "@honeypot/server/api";
-import type { StreamStatus } from "@honeypot/server/events";
+import type { Chat } from "@honey-potter/server/api";
+import type { StreamStatus } from "@honey-potter/server/events";
 import { Badge, Button, Kbd, KbdGroup } from "@primepaw/ui";
 import { useQuery } from "@tanstack/react-query";
 import { SettingsIcon } from "lucide-react";
@@ -71,7 +71,9 @@ export function Shell() {
 				aria-label="Navigation"
 				className="flex w-56 flex-col gap-4 border-r p-3"
 			>
-				<div className="px-2.5 pt-1 font-heading font-semibold">Honeypot</div>
+				<div className="px-2.5 pt-1 font-heading font-semibold">
+					Honey Potter
+				</div>
 				<nav aria-label="Sections" className="flex flex-col gap-1">
 					{sections.map(({ path, label }) => (
 						<Button

@@ -1,4 +1,4 @@
-import type { Bot, MemoryNote } from "@honeypot/server/api";
+import type { Bot, MemoryNote } from "@honey-potter/server/api";
 import { Badge, Button, Input, Textarea } from "@primepaw/ui";
 import { useMutation } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";

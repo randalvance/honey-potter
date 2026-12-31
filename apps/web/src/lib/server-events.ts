@@ -1,5 +1,5 @@
-import type { StoredEvent } from "@honeypot/server/api";
-import { connectEvents, type StreamStatus } from "@honeypot/server/events";
+import type { StoredEvent } from "@honey-potter/server/api";
+import { connectEvents, type StreamStatus } from "@honey-potter/server/events";
 import { useSyncExternalStore } from "react";
 import { getApiOrigin } from "@/lib/api";
 

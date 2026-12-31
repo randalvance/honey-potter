@@ -15,10 +15,10 @@ use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
 
-const TRAY_ID: &str = "honeypot-tray";
-const MENU_OPEN_ID: &str = "open-honeypot";
+const TRAY_ID: &str = "honey-potter-tray";
+const MENU_OPEN_ID: &str = "open-honey-potter";
 const MENU_PAUSE_ALL_ID: &str = "pause-all-factories";
-const MENU_QUIT_ID: &str = "quit-honeypot";
+const MENU_QUIT_ID: &str = "quit-honey-potter";
 const MAX_TRACKED_NOTIFICATIONS: usize = 200;
 
 struct DesktopState {
@@ -72,7 +72,7 @@ impl DesktopState {
         if let Ok(mut guard) = self.managed_child.lock() {
             if let Some(mut child) = guard.take() {
                 let pid = child.pid();
-                eprintln!("[honeypot-desktop] stopping managed server pid={pid}");
+                eprintln!("[honey-potter-desktop] stopping managed server pid={pid}");
                 child.stop();
             }
         }
@@ -108,7 +108,7 @@ fn launch_server_async(app: AppHandle, port: u16) {
             }
             *guard = maybe_child;
         }
-        eprintln!("[honeypot-desktop] server state={next_state:?}");
+        eprintln!("[honey-potter-desktop] server state={next_state:?}");
         if let Some(ready_port) = next_state.ready_port() {
             if let Ok(paused) = read_factories_paused(ready_port) {
                 desktop.set_factories_paused_ui(paused);
@@ -138,7 +138,7 @@ fn desktop_set_badge_count(app: AppHandle, count: Option<i64>) -> Result<(), Str
         window
             .set_badge_count(normalized)
             .map_err(|err| err.to_string())?;
-        eprintln!("[honeypot-desktop] badge={normalized:?}");
+        eprintln!("[honey-potter-desktop] badge={normalized:?}");
     }
     Ok(())
 }
@@ -160,7 +160,7 @@ fn desktop_notify(
         }
         routes.insert(id, safe_route.clone());
     }
-    eprintln!("[honeypot-desktop] notify id={id} route={safe_route} title={title}");
+    eprintln!("[honey-potter-desktop] notify id={id} route={safe_route} title={title}");
     app.notification()
         .builder()
         .id(id)
@@ -186,10 +186,10 @@ fn toggle_pause_all(app: AppHandle) {
         match set_factories_paused(port, !current) {
             Ok(updated) => {
                 desktop.set_factories_paused_ui(updated);
-                eprintln!("[honeypot-desktop] pause_all={updated}");
+                eprintln!("[honey-potter-desktop] pause_all={updated}");
             }
             Err(err) => {
-                eprintln!("[honeypot-desktop] failed to toggle pause all: {err}");
+                eprintln!("[honey-potter-desktop] failed to toggle pause all: {err}");
                 desktop.set_factories_paused_ui(current);
             }
         }
@@ -212,7 +212,7 @@ pub fn run() {
         ])
         .setup(move |app| {
             let open_item =
-                MenuItemBuilder::with_id(MENU_OPEN_ID, "Open Honeypot").build(app)?;
+                MenuItemBuilder::with_id(MENU_OPEN_ID, "Open Honey Potter").build(app)?;
             let pause_item =
                 CheckMenuItem::with_id(app, MENU_PAUSE_ALL_ID, "Pause all factories", true, false, None::<&str>)?;
             let quit_item = MenuItemBuilder::with_id(MENU_QUIT_ID, "Quit").build(app)?;
@@ -231,7 +231,7 @@ pub fn run() {
             let tray_icon = Image::from_bytes(include_bytes!("../icons/tray-template@2x.png"))?;
             TrayIconBuilder::with_id(TRAY_ID)
                 .icon_templated(tray_icon)
-                .tooltip("Honeypot")
+                .tooltip("Honey Potter")
                 .menu(&tray_menu)
                 .show_menu_on_left_click(true)
                 .on_menu_event(|app_handle, event| match event.id().as_ref() {
@@ -274,7 +274,7 @@ pub fn run() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("error while building Honeypot desktop app");
+        .expect("error while building Honey Potter desktop app");
 
     app.run(|app_handle, event| match event {
         RunEvent::Reopen {

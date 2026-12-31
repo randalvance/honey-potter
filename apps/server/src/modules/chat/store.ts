@@ -87,7 +87,7 @@ export interface Chats {
 	remove(id: ChatId): void;
 	/** Carries a waiting chat's turn on once its request has an answer. Does nothing for any other chat. Idempotent. */
 	carryOn(id: ChatId): void;
-	/** Attaches the companion's Honeypot tools provider once the dependent stores exist. */
+	/** Attaches the companion's Honey Potter tools provider once the dependent stores exist. */
 	attachCompanionTools(
 		build: (context: CompanionToolContext) => AgentToolSet,
 	): void;
@@ -602,7 +602,7 @@ export function createChats(deps: {
 						chat.projectId,
 						chat.bot.kind === "bot" ? chat.bot.botId : undefined,
 					);
-		const honeypotTools =
+		const builtInTools =
 			chat.bot.kind === "companion" && buildCompanionTools !== undefined
 				? buildCompanionTools({
 						chatId: chat.id,
@@ -625,7 +625,7 @@ export function createChats(deps: {
 							projectBoardTools,
 						)
 					: projectBoardTools;
-		const tools = joinTools(honeypotTools, questions.tools(scope.owner));
+		const tools = joinTools(builtInTools, questions.tools(scope.owner));
 
 		const failTurn = (message: string, sessionId?: string) => {
 			if (signal.aborted) return;

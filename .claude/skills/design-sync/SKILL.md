@@ -38,7 +38,7 @@ Use the claude-artifacts tools on slug `5H2XcnffC5FCoSaVbk7TEF`. Each `design-sy
    - `"editing": "code"` (keep it: it is what makes the page read-only)
    - `libraries[].version`: the React version the bundle was built with (`node -p "require('./libs/ui/node_modules/react/package.json').version"`)
    - `assetGroups` records for any upload from step 2, and `order` if icons were added or removed
-   - `lastChange`: `by` the git user's name, `at` now (ISO-8601), `via` `"Claude Code · honeypot@<short sha>"`, `note` one line on what changed
+   - `lastChange`: `by` the git user's name, `at` now (ISO-8601), `via` `"Claude Code · honey-potter@<short sha>"`, `note` one line on what changed
 
    Keep every other key as read. Publish it alone with `publish_files` and the version step 3 returned. On a conflict, list and read again, then redo the change once.
 

@@ -35,7 +35,7 @@ function card(page: Page) {
 
 test("a chat stops to ask before a command, Allow once runs it, and the transcript says who decided", async ({
 	page,
-	honeypot,
+	app,
 }) => {
 	const chatId = await startChat(page, "bash make test");
 	const header = page.locator("main header");
@@ -65,7 +65,7 @@ test("a chat stops to ask before a command, Allow once runs it, and the transcri
 	]);
 
 	await request.getByRole("button", { name: "Allow once" }).click();
-	await finishTurn(honeypot.gateDir, chatId);
+	await finishTurn(app.gateDir, chatId);
 	await expect(header).toContainText("Idle");
 	await expect(card(page)).toHaveCount(0);
 	await expect(page.getByText("Allowed · You")).toBeVisible();
@@ -81,7 +81,7 @@ test("a chat stops to ask before a command, Allow once runs it, and the transcri
 
 test("Deny with a note sends the note to the bot, and a risky command offers no Always allow and no shortcut", async ({
 	page,
-	honeypot,
+	app,
 }) => {
 	const chatId = await startChat(page, "bash make deploy\nbash rm -rf dist");
 	const request = card(page);
@@ -117,12 +117,12 @@ test("Deny with a note sends the note to the bot, and a risky command offers no 
 	await card(page).getByRole("button", { name: "Stop task" }).click();
 	await expect(page.locator("main header")).toContainText("Idle");
 	await expect(card(page)).toHaveCount(0);
-	expect(existsSync(stubChatGateFile(honeypot.gateDir, chatId))).toBe(false);
+	expect(existsSync(stubChatGateFile(app.gateDir, chatId))).toBe(false);
 });
 
 test("Always allow shows the exact rule, wants a tick for a broad one, and the rule shows on the companion's permissions", async ({
 	page,
-	honeypot,
+	app,
 }) => {
 	const chatId = await startChat(page, "bash make test unit\nbash make lint");
 	const request = card(page);
@@ -148,7 +148,7 @@ test("Always allow shows the exact rule, wants a tick for a broad one, and the r
 	await request.getByRole("checkbox").check();
 	await save.click();
 
-	await finishTurn(honeypot.gateDir, chatId);
+	await finishTurn(app.gateDir, chatId);
 	await expect(page.locator("main header")).toContainText("Idle");
 	await expect(
 		page.getByText("Allowed without asking · Your rule make *"),
@@ -187,7 +187,7 @@ test("Always allow shows the exact rule, wants a tick for a broad one, and the r
 test("the Inbox lists a request nobody is watching, holds an Allow for five seconds with Undo, and the history shows the answer", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
 	const created = await request.post("/api/chats", {
 		data: { message: "bash make test" },
@@ -213,7 +213,7 @@ test("the Inbox lists a request nobody is watching, holds an Allow for five seco
 	).toBeVisible();
 
 	const log = join(
-		honeypot.workspaceDir,
+		app.workspaceDir,
 		"chats",
 		`chat-${chatId}`,
 		"scratch",
@@ -226,7 +226,7 @@ test("the Inbox lists a request nobody is watching, holds an Allow for five seco
 	);
 	await expect.poll(() => waitingCount(request), { timeout: 10_000 }).toBe(0);
 	await expect(page.getByText("Nothing is waiting for you.")).toBeVisible();
-	await finishTurn(honeypot.gateDir, chatId);
+	await finishTurn(app.gateDir, chatId);
 	expect(readFileSync(log, "utf8")).toBe("make test\n");
 
 	await page.getByRole("link", { name: "Permission history" }).click();
@@ -243,7 +243,7 @@ test("the Inbox lists a request nobody is watching, holds an Allow for five seco
 test("a request answered in another window says so, and a request still asks after the server restarts", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
 	const chatId = await startChat(page, "bash make test\nbash make lint");
 	await expect(card(page)).toContainText("make test");
@@ -267,12 +267,12 @@ test("a request answered in another window says so, and a request still asks aft
 	await page.unroute("**/api/permissions/requests/*/answer");
 
 	await expect.poll(() => waitingCount(request)).toBe(1);
-	await honeypot.restart();
+	await app.restart();
 	await page.reload();
 	await expect(page.locator("main header")).toContainText("Waiting for you");
 	await expect(card(page)).toContainText("make lint");
 	await card(page).getByRole("button", { name: "Allow once" }).click();
-	await finishTurn(honeypot.gateDir, chatId);
+	await finishTurn(app.gateDir, chatId);
 	await expect(page.locator("main header")).toContainText("Idle");
 	await expect(page.getByText("ran make lint (1 time)")).toHaveCount(0);
 	const detail = await (await request.get(`/api/chats/${chatId}`)).json();

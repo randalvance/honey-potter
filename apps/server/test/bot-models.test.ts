@@ -527,9 +527,9 @@ test("companion list_bots includes each agent's model and default_model, and no 
 			param: { subject: "companion" },
 		}),
 	);
-	const honeypotTools =
+	const builtInTools =
 		levels.find((row) => row.kind === "mcp:honeypot")?.toolStarts ?? {};
-	expect(Object.keys(honeypotTools).some((tool) => /model/i.test(tool))).toBe(
+	expect(Object.keys(builtInTools).some((tool) => /model/i.test(tool))).toBe(
 		false,
 	);
 });

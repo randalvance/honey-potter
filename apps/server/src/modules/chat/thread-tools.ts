@@ -37,7 +37,7 @@ export interface ThreadToolsDeps {
 
 export const threadSystemGuidance = `# Thread tools
 
-You are talking with the owner in a bot thread. You have Honeypot tools to inspect projects, start worker chats in a project, check worker chat progress, and save notes to your own memory:
+You are talking with the owner in a bot thread. You have Honey Potter tools to inspect projects, start worker chats in a project, check worker chat progress, and save notes to your own memory:
 - list_projects: list available projects, their repos, and which project is your home project.
 - start_worker_chat: start a separate Claude worker chat in a project (defaults to your home project if omitted). Worker chats run asynchronously with normal project folder limits and report their results back into this thread when they finish.
 - list_worker_chats: list worker chats started from this thread and their current status.
@@ -72,7 +72,7 @@ function resolveProject(
 	}
 	return fail(
 		projects.length === 0
-			? `No project named "${query}", and no projects exist in Honeypot yet.`
+			? `No project named "${query}", and no projects exist in Honey Potter yet.`
 			: `No project named "${query}". Available projects: ${projects.map((p) => `${p.name} (${p.id})`).join(", ")}.`,
 	);
 }
@@ -121,7 +121,7 @@ export function threadTools(deps: ThreadToolsDeps): AgentToolSet {
 			agentTool({
 				name: "list_projects",
 				description:
-					"Lists every project in Honeypot, its repos, and whether it is this bot's home project.",
+					"Lists every project in Honey Potter, its repos, and whether it is this bot's home project.",
 				input: {},
 				run: () => {
 					const homeId = botHomeProjectId();
@@ -184,7 +184,7 @@ export function threadTools(deps: ThreadToolsDeps): AgentToolSet {
 						if (homeId === undefined) {
 							return fail(
 								allProjects.length === 0
-									? "This bot has no home project and no projects exist in Honeypot yet."
+									? "This bot has no home project and no projects exist in Honey Potter yet."
 									: `This bot has no home project set. Pass one of these projects: ${allProjects.map((p) => `${p.name} (${p.id})`).join(", ")}.`,
 							);
 						}

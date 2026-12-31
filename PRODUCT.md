@@ -12,7 +12,7 @@ One developer, working solo, running their own dark factory against their own Gi
 
 ## Product Purpose
 
-Honeypot is an agentic software factory. The developer gives the companion a task, or assigns a ready task to an agent and lets the board's factory start it. The companion picks a playbook for a task, and agents do the work through a workflow, handing it from step to step until the run reaches done or fails. Success is a task turning into committed, reviewed software work with the human only deciding at the start and reviewing at the end.
+Honey Potter is an agentic software factory. The developer gives the companion a task, or assigns a ready task to an agent and lets the board's factory start it. The companion picks a playbook for a task, and agents do the work through a workflow, handing it from step to step until the run reaches done or fails. Success is a task turning into committed, reviewed software work with the human only deciding at the start and reviewing at the end.
 
 ## Positioning
 
@@ -21,7 +21,7 @@ Two doors, both a person's decision. A person commands through the companion and
 ## Operating Context
 
 - Projects own one or more GitHub repos, plus context entries that every agent reads.
-- A task mirrors a GitHub issue. Issue sync copies issues one way from GitHub; when the owner confirms task creation through the companion, Honeypot opens the issue on GitHub through its server write path (the agent never holds the token) and sync brings it in. A board works out a task's status from the issue: closed is done, and the issue's labels name the other columns.
+- A task mirrors a GitHub issue. Issue sync copies issues one way from GitHub; when the owner confirms task creation through the companion, Honey Potter opens the issue on GitHub through its server write path (the agent never holds the token) and sync brings it in. A board works out a task's status from the issue: closed is done, and the issue's labels name the other columns.
 - Agents run on the Claude Agent SDK with their own system prompt, skills (Agent Skills folders), MCP servers and markdown memory.
 - Each run works in its own git worktree and branch. Two runs never share a checkout.
 - Every state change is an appended event in a local SQLite file; the UI's views are replayable from the event log, including after a server restart.
@@ -38,7 +38,7 @@ Two doors, both a person's decision. A person commands through the companion and
 
 ## Brand Commitments
 
-- Name: Honeypot. The product's own metaphor (companion, agents, playbooks, workflows, factories) is the voice, used plainly, without irony.
+- Name: Honey Potter. The product's own metaphor (companion, agents, playbooks, workflows, factories) is the voice, used plainly, without irony.
 - Design system: Primepaw (design-system/README.md, published at https://claude.ai/artifact/5H2XcnffC5FCoSaVbk7TEF) is binding for every surface: its components in libs/ui, its tokens, and its themes.
 - Design goes to the prototype under apps/prototype first, then is applied to the real app under apps/web. Design critique runs against the prototype.
 - Open: the design system and the prototype call the product Primepaw and use their own words (workspace, thread, Triage). Which name and which words the product uses is undecided.

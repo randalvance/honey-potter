@@ -57,8 +57,8 @@ export interface Boards {
 	 */
 	sync(id: BoardId): Promise<SyncResult>;
 	/**
-	 * Opens a GitHub issue on one of the project's GitHub repos (or local repo GitHub origins) using Honeypot's
-	 * server token, then brings the new issue into Honeypot through the board sync path.
+	 * Opens a GitHub issue on one of the project's GitHub repos (or local repo GitHub origins) using Honey Potter's
+	 * server token, then brings the new issue into Honey Potter through the board sync path.
 	 */
 	createTask(input: NewTask): Promise<Task>;
 	/** The task and what each sync did to it, oldest first. */
@@ -486,7 +486,7 @@ export function createBoards(deps: {
 			if (inFlight) {
 				await inFlight.catch(() => undefined);
 			}
-			// Sync the boards linking this project so the newly created issue enters through Honeypot's sync path.
+			// Sync the boards linking this project so the newly created issue enters through Honey Potter's sync path.
 			const linkedBoards = db.read
 				.select({ boardId: boardProjects.boardId })
 				.from(boardProjects)

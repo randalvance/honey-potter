@@ -1,4 +1,4 @@
-import type { Staff, Workflow } from "@honeypot/server/api";
+import type { Staff, Workflow } from "@honey-potter/server/api";
 import { Badge, cn } from "@primepaw/ui";
 import {
 	ArrowRightIcon,

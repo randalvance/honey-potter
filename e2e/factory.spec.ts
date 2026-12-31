@@ -83,12 +83,12 @@ const section = (page: Page, name: string) =>
 test("a person makes a factory, assigns a ready task, and the factory runs it to its branch by itself", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
 	const { task } = await seed(
 		request,
 		[{ number: 1, title: "Fix the login" }],
-		honeypot.github,
+		app.github,
 	);
 
 	await page.goto("/factory");
@@ -119,7 +119,7 @@ test("a person makes a factory, assigns a ready task, and the factory runs it to
 	await page.getByRole("switch", { name: "Launch factory on" }).click();
 	await expect(section(page, "In flight")).toContainText("Fix the login");
 	const run = await runOfTask(request, task(1));
-	const gate = stubGateFile(honeypot.gateDir, run.id);
+	const gate = stubGateFile(app.gateDir, run.id);
 	await expect.poll(() => existsSync(gate)).toBe(true);
 	await rm(gate);
 
@@ -131,7 +131,7 @@ test("a person makes a factory, assigns a ready task, and the factory runs it to
 	const pane = page.getByRole("region", { name: "Task" });
 	await expect(pane.getByRole("heading", { name: "Finished" })).toBeVisible();
 	await expect(pane.getByLabel("Brief")).toContainText(
-		"copied from a GitHub issue that someone outside Honeypot wrote",
+		"copied from a GitHub issue that someone outside Honey Potter wrote",
 	);
 	await pane.getByRole("link", { name: "Open the run" }).click();
 	await expect(page).toHaveURL(new RegExp(`/runs/${run.id}$`));
@@ -148,12 +148,12 @@ test("a person makes a factory, assigns a ready task, and the factory runs it to
 test("a restart mid-run leaves the task blocked, and Retry puts it first in the queue to start again", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
 	const { boardId, botId, task } = await seed(
 		request,
 		[{ number: 1, title: "Fix the login" }],
-		honeypot.github,
+		app.github,
 	);
 	const made = await request.post("/api/factories", { data: { boardId } });
 	const factoryId = (await made.json()).factory.id as string;
@@ -161,10 +161,10 @@ test("a restart mid-run leaves the task blocked, and Retry puts it first in the 
 	await request.put(`/api/tasks/${task(1)}/bot`, { data: { botId } });
 	const run = await runOfTask(request, task(1));
 	await expect
-		.poll(() => existsSync(stubGateFile(honeypot.gateDir, run.id)))
+		.poll(() => existsSync(stubGateFile(app.gateDir, run.id)))
 		.toBe(true);
 
-	await honeypot.restart();
+	await app.restart();
 	await page.goto(`/factory/${factoryId}`);
 	const blocked = section(page, "Blocked");
 	await expect(blocked).toContainText("Interrupted");
@@ -179,12 +179,12 @@ test("a restart mid-run leaves the task blocked, and Retry puts it first in the 
 test("the factory warns that a bot will ask at its first edit, and one click allows its edits in the project", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
 	const { boardId, botId, task } = await seed(
 		request,
 		[{ number: 1, title: "Fix the login" }],
-		honeypot.github,
+		app.github,
 		{ edits: false },
 	);
 	const made = await request.post("/api/factories", { data: { boardId } });
@@ -242,7 +242,7 @@ async function release(gateDir: string, runId: RunId) {
 test("a person moves a queued task to the front with its arrows, pickup starts it first, and Stop takes the running task out until it is assigned again", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
 	const seeded = await seed(
 		request,
@@ -251,7 +251,7 @@ test("a person moves a queued task to the front with its arrows, pickup starts i
 			{ number: 2, title: "Add a footer" },
 			{ number: 3, title: "Rename the button" },
 		],
-		honeypot.github,
+		app.github,
 	);
 	const factoryId = await factoryWith(request, seeded, [1, 2, 3]);
 
@@ -299,12 +299,12 @@ test("a person moves a queued task to the front with its arrows, pickup starts i
 test("a run that asks before an edit waits beside its task, and the owner answers it there", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
 	const seeded = await seed(
 		request,
 		[{ number: 1, title: "Fix the login" }],
-		honeypot.github,
+		app.github,
 		{ edits: false },
 	);
 	const factoryId = await factoryWith(request, seeded, [1], { on: true });
@@ -319,7 +319,7 @@ test("a run that asks before an edit waits beside its task, and the owner answer
 	await expect(card).toContainText("README.md");
 	await expect(pane).toContainText("holds this factory's slot");
 	await card.getByRole("button", { name: "Allow once" }).click();
-	await release(honeypot.gateDir, run.id);
+	await release(app.gateDir, run.id);
 	// Review is a fresh step visit, so with Allow once its edit asks again.
 	await expect(card).toContainText("README.md");
 	await card.getByRole("button", { name: "Allow once" }).click();
@@ -329,7 +329,7 @@ test("a run that asks before an edit waits beside its task, and the owner answer
 test("a bot that asks a question waits beside its task, holds the slot, and the owner answers it there", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
 	const question = {
 		question: "Which wording should the banner use?",
@@ -352,7 +352,7 @@ test("a bot that asks a question waits beside its task, holds the slot, and the 
 			},
 			{ number: 2, title: "Add a footer" },
 		],
-		honeypot.github,
+		app.github,
 	);
 	const factoryId = await factoryWith(request, seeded, [1, 2], { on: true });
 	const run = await runOfTask(request, seeded.task(1));
@@ -374,7 +374,7 @@ test("a bot that asks a question waits beside its task, holds the slot, and the 
 
 	await card.getByRole("radio", { name: /14 days left/ }).check();
 	await card.getByRole("button", { name: "Send answer" }).click();
-	await release(honeypot.gateDir, run.id);
+	await release(app.gateDir, run.id);
 	await expect(pane.getByRole("heading", { name: "Finished" })).toBeVisible();
 	await expect(pane).toContainText("mcp__honeypot__ask_owner");
 	await expect(section(page, "In flight")).toContainText("Add a footer");
@@ -383,12 +383,12 @@ test("a bot that asks a question waits beside its task, holds the slot, and the 
 test("Pause all holds every queue until the owner resumes, and the overview's ledger records it", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
 	const seeded = await seed(
 		request,
 		[{ number: 1, title: "Fix the login" }],
-		honeypot.github,
+		app.github,
 	);
 	const factoryId = await factoryWith(request, seeded, [], { on: true });
 
@@ -410,7 +410,7 @@ test("Pause all holds every queue until the owner resumes, and the overview's le
 	await page.getByRole("link", { name: "Resume on Factory" }).click();
 	await page.getByRole("switch", { name: "Pause all factories" }).click();
 	const run = await runOfTask(request, seeded.task(1));
-	await release(honeypot.gateDir, run.id);
+	await release(app.gateDir, run.id);
 
 	await page.goto(`/factory/${factoryId}/overview`);
 	const ledger = page.getByRole("table", { name: "Factory ledger" });
@@ -433,7 +433,7 @@ test("Pause all holds every queue until the owner resumes, and the overview's le
 test("the Inbox lists blocked factory tasks with Retry, and finished ones with their branch", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
 	await page.goto("/inbox");
 	await expect(page.getByText("Nothing needs you")).toBeVisible();
@@ -444,14 +444,14 @@ test("the Inbox lists blocked factory tasks with Retry, and finished ones with t
 			{ number: 1, title: "Fix the login" },
 			{ number: 2, title: "Add a footer" },
 		],
-		honeypot.github,
+		app.github,
 	);
 	await request.put("/api/factories/limit", { data: { runLimit: 2 } });
 	const factoryId = await factoryWith(request, seeded, [1, 2], { on: true });
 	await request.put(`/api/factories/${factoryId}`, { data: { runLimit: 2 } });
 	const finished = await runOfTask(request, seeded.task(1));
 	const stopped = await runOfTask(request, seeded.task(2));
-	await release(honeypot.gateDir, finished.id);
+	await release(app.gateDir, finished.id);
 	await request.post(`/api/runs/${stopped.id}/cancel`);
 
 	await page.getByRole("tab", { name: /Blocked/ }).click();
@@ -478,7 +478,7 @@ test("the Inbox lists blocked factory tasks with Retry, and finished ones with t
 test("a finished task shows its pull request, the Inbox lists it under PRs to approve with a link to GitHub, a failed one retries, and a merge clears it", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
 	const seeded = await seed(
 		request,
@@ -486,20 +486,20 @@ test("a finished task shows its pull request, the Inbox lists it under PRs to ap
 			{ number: 1, title: "Fix the login" },
 			{ number: 2, title: "Add a footer" },
 		],
-		honeypot.github,
+		app.github,
 	);
-	honeypot.github.failPulls("acme/api", "server_error");
+	app.github.failPulls("acme/api", "server_error");
 	await request.put("/api/factories/limit", { data: { runLimit: 2 } });
 	const factoryId = await factoryWith(request, seeded, [1], { on: true });
 	const first = await runOfTask(request, seeded.task(1));
-	await release(honeypot.gateDir, first.id);
+	await release(app.gateDir, first.id);
 
 	await page.goto(`/factory/${factoryId}/tasks/${seeded.task(1)}`);
 	const pane = page.getByRole("region", { name: "Task" });
 	await expect(pane).toContainText(
 		"Opening the pull request failed: GitHub answered 502 for repos/acme/api/pulls.",
 	);
-	honeypot.github.failPulls("acme/api", undefined);
+	app.github.failPulls("acme/api", undefined);
 	await pane.getByRole("button", { name: "Retry the pull request" }).click();
 	const link = pane.getByRole("link", {
 		name: "Pull request #3, open, on GitHub",
@@ -509,7 +509,7 @@ test("a finished task shows its pull request, the Inbox lists it under PRs to ap
 		"https://github.com/acme/api/pull/3",
 	);
 	expect(
-		honeypot.github.pulls("acme/api").map((pull) => pull.head),
+		app.github.pulls("acme/api").map((pull) => pull.head),
 		"one pull request, from the run's own branch",
 	).toEqual([first.branch]);
 
@@ -524,12 +524,12 @@ test("a finished task shows its pull request, the Inbox lists it under PRs to ap
 		toApprove.getByRole("link", { name: "Open on GitHub" }),
 	).toHaveAttribute("href", "https://github.com/acme/api/pull/3");
 
-	const [pull] = honeypot.github.pulls("acme/api");
+	const [pull] = app.github.pulls("acme/api");
 	if (pull) {
 		pull.state = "closed";
 		pull.merged = true;
 	}
-	const issue = honeypot.github
+	const issue = app.github
 		.issues("acme/api")
 		.find((entry) => "number" in entry && entry.number === 1);
 	if (issue) issue.state = "closed";
@@ -548,7 +548,7 @@ test("a finished task shows its pull request, the Inbox lists it under PRs to ap
 test("a finished task's report shows each step's time and agent, the question and its answer, and the bots' words as text, on the task and from the Inbox", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
 	const question = {
 		question: "Which <i>wording</i> should the banner use?",
@@ -567,7 +567,7 @@ test("a finished task's report shows each step's time and agent, the question an
 				].join("\n"),
 			},
 		],
-		honeypot.github,
+		app.github,
 	);
 	const factoryId = await factoryWith(request, seeded, [1], { on: true });
 	const run = await runOfTask(request, seeded.task(1));
@@ -584,7 +584,7 @@ test("a finished task's report shows each step's time and agent, the question an
 	await request.post(`/api/questions/${questionId}/answer`, {
 		data: { option: "14 days left" },
 	});
-	await release(honeypot.gateDir, run.id);
+	await release(app.gateDir, run.id);
 
 	await page.goto(`/factory/${factoryId}/tasks/${seeded.task(1)}`);
 	const pane = page.getByRole("region", { name: "Task" });
@@ -634,7 +634,7 @@ test("a finished task's report shows each step's time and agent, the question an
 test("the Inbox opens a blocked task's report, and after Retry the report of each attempt", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
 	const seeded = await seed(
 		request,
@@ -645,14 +645,14 @@ test("the Inbox opens a blocked task's report, and after Retry the report of eac
 				body: '@review tool report_outcome {"outcome":"changes_requested","note":"Still wrong."}',
 			},
 		],
-		honeypot.github,
+		app.github,
 	);
 	const factoryId = await factoryWith(request, seeded, [1]);
 	await request.put(`/api/factories/${factoryId}`, {
 		data: { on: true, fixRounds: 0 },
 	});
 	const first = await runOfTask(request, seeded.task(1));
-	await release(honeypot.gateDir, first.id);
+	await release(app.gateDir, first.id);
 
 	await page.goto("/inbox");
 	await page.getByRole("tab", { name: /Blocked/ }).click();
@@ -676,7 +676,7 @@ test("the Inbox opens a blocked task's report, and after Retry the report of eac
 			return second !== undefined;
 		})
 		.toBe(true);
-	await release(honeypot.gateDir, second as RunId);
+	await release(app.gateDir, second as RunId);
 	await blocked.getByRole("button", { name: "Open report" }).click();
 	await expect(report.getByRole("tab")).toHaveText([
 		"Attempt 2 · newest",
@@ -695,7 +695,7 @@ test("the Inbox opens a blocked task's report, and after Retry the report of eac
 test("a task retried twice at review points every later attempt at the implementer's summary in the first", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
 	const seeded = await seed(
 		request,
@@ -709,7 +709,7 @@ test("a task retried twice at review points every later attempt at the implement
 				].join("\n"),
 			},
 		],
-		honeypot.github,
+		app.github,
 	);
 	const factoryId = await factoryWith(request, seeded, [1], { on: true });
 	const taskId = seeded.task(1);
@@ -722,7 +722,7 @@ test("a task retried twice at review points every later attempt at the implement
 	const blockedAfter = async (count: number) => {
 		await expect.poll(async () => (await runIds()).length).toBe(count);
 		const [newest] = await runIds();
-		await release(honeypot.gateDir, newest as RunId);
+		await release(app.gateDir, newest as RunId);
 		await expect
 			.poll(async () => {
 				const { factory } = await (
@@ -759,7 +759,7 @@ test("a task retried twice at review points every later attempt at the implement
 	await expect(done).toContainText("Wrote the change.");
 });
 
-/** A bot whose system prompt the stub runtime's curator plays as a script of Honeypot tool calls. */
+/** A bot whose system prompt the stub runtime's curator plays as a script of Honey Potter tool calls. */
 async function curatorAgent(
 	request: APIRequestContext,
 	name: string,
@@ -778,9 +778,9 @@ async function curatorAgent(
 test("the owner picks a factory's curator agent and how often it wakes in Settings, and turns it off again", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
-	const seeded = await seed(request, [], honeypot.github);
+	const seeded = await seed(request, [], app.github);
 	const factoryId = await factoryWith(request, seeded, []);
 	const clerkId = await curatorAgent(request, "Clerk", []);
 
@@ -812,7 +812,7 @@ test("the owner picks a factory's curator agent and how often it wakes in Settin
 test("the curator sizes, orders, and holds queued tasks, one click releases a held task into the queue, and the ledger lists every decision and override", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
 	const seeded = await seed(
 		request,
@@ -821,7 +821,7 @@ test("the curator sizes, orders, and holds queued tasks, one click releases a he
 			{ number: 2, title: "Add sessions" },
 			{ number: 3, title: "Make it better" },
 		],
-		honeypot.github,
+		app.github,
 	);
 	const factoryId = await factoryWith(request, seeded, [1, 2, 3]);
 	const clerkId = await curatorAgent(request, "Clerk", [
@@ -876,12 +876,12 @@ test("the curator sizes, orders, and holds queued tasks, one click releases a he
 test("a failed curator pass changes nothing, and the ledger and Settings say why", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
 	const seeded = await seed(
 		request,
 		[{ number: 1, title: "Fix the typo" }],
-		honeypot.github,
+		app.github,
 	);
 	const factoryId = await factoryWith(request, seeded, [1]);
 	const grumpId = await curatorAgent(request, "Grump", [
@@ -912,7 +912,7 @@ test("a failed curator pass changes nothing, and the ledger and Settings say why
 test("reaching the daily budget pauses pickup, shows Daily budget reached on Factory and Inbox with spend, shows cost in the finish report, and Keep going today resumes work", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
 	const seeded = await seed(
 		request,
@@ -928,7 +928,7 @@ test("reaching the daily budget pauses pickup, shows Daily budget reached on Fac
 				body: "@implement cost 0.05\n@review cost 0.05",
 			},
 		],
-		honeypot.github,
+		app.github,
 	);
 	const factoryId = await factoryWith(request, seeded, [1, 2]);
 
@@ -940,7 +940,7 @@ test("reaching the daily budget pauses pickup, shows Daily budget reached on Fac
 	await expect(settings).toBeHidden();
 
 	const firstRun = await runOfTask(request, seeded.task(1));
-	await release(honeypot.gateDir, firstRun.id);
+	await release(app.gateDir, firstRun.id);
 
 	await expect(section(page, "Finished")).toContainText("Expensive task");
 	await expect(section(page, "Queue")).toContainText("Waits behind budget");
@@ -977,7 +977,7 @@ test("reaching the daily budget pauses pickup, shows Daily budget reached on Fac
 	).toBeVisible();
 
 	const secondRun = await runOfTask(request, seeded.task(2));
-	await release(honeypot.gateDir, secondRun.id);
+	await release(app.gateDir, secondRun.id);
 	await page.goto(`/factory/${factoryId}`);
 	await expect(section(page, "Finished")).toContainText("Waits behind budget");
 });
@@ -985,12 +985,12 @@ test("reaching the daily budget pauses pickup, shows Daily budget reached on Fac
 test("the owner picks a trust profile in Settings: Standard runs edits without asking while still asking before a command", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
 	const seeded = await seed(
 		request,
 		[{ number: 1, title: "Edit and test", body: "@implement bash echo hi" }],
-		honeypot.github,
+		app.github,
 		{ edits: false },
 	);
 	const factoryId = await factoryWith(request, seeded, [1]);
@@ -1020,14 +1020,14 @@ test("the owner picks a trust profile in Settings: Standard runs edits without a
 	await pane.getByRole("button", { name: "Allow once" }).click();
 
 	const run = await runOfTask(request, seeded.task(1));
-	await release(honeypot.gateDir, run.id);
+	await release(app.gateDir, run.id);
 	await expect(section(page, "Finished")).toContainText("Edit and test");
 });
 
 test("the live floor shows working agents per step, waiting asks, queue, holds, parked tasks, and belt out as events arrive, passes axe in all themes, and respects reduced motion", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
 	const seeded = await seed(
 		request,
@@ -1045,7 +1045,7 @@ test("the live floor shows working agents per step, waiting asks, queue, holds, 
 				body: '@implement tool report_outcome {"outcome":"failed","note":"Broke on purpose"}',
 			},
 		],
-		honeypot.github,
+		app.github,
 	);
 	const factoryId = await factoryWith(request, seeded, [4, 1, 2, 3]);
 	// Hold #3 with a curator pass first.
@@ -1067,7 +1067,7 @@ test("the live floor shows working agents per step, waiting asks, queue, holds, 
 	// Run #4 to blocked first (runLimit 1), then #1 starts and waits on `bash echo verify`.
 	await request.put(`/api/factories/${factoryId}`, { data: { on: true } });
 	const run4 = await runOfTask(request, seeded.task(4));
-	await release(honeypot.gateDir, run4.id);
+	await release(app.gateDir, run4.id);
 	const run1 = await runOfTask(request, seeded.task(1));
 
 	await page.goto(`/factory/${factoryId}/floor`);
@@ -1133,7 +1133,7 @@ test("the live floor shows working agents per step, waiting asks, queue, holds, 
 	await request.post(`/api/permissions/requests/${reqs[0]?.id}/answer`, {
 		data: { decision: "allow" },
 	});
-	await release(honeypot.gateDir, run1.id);
+	await release(app.gateDir, run1.id);
 
 	// Allow review's `bash hold rev` so #1 sits in Review room while we verify live handoff & reduced motion.
 	await expect
@@ -1166,7 +1166,7 @@ test("the live floor shows working agents per step, waiting asks, queue, holds, 
 	expect(runningAnimations).toEqual([]);
 
 	// Release review gate -> #1 finishes and lands on Belt out.
-	const reviewGate = `${honeypot.gateDir}/${run1.id}-rev.held`;
+	const reviewGate = `${app.gateDir}/${run1.id}-rev.held`;
 	await expect.poll(() => existsSync(reviewGate)).toBe(true);
 	await rm(reviewGate);
 	await expect(beltOut).toContainText("api#1");

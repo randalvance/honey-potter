@@ -2,7 +2,7 @@ import type {
 	ChatId,
 	CompanionActionEntry,
 	CompanionActionStatus,
-} from "@honeypot/server/api";
+} from "@honey-potter/server/api";
 import { Badge } from "@primepaw/ui";
 import { useQuery } from "@tanstack/react-query";
 import { botQueries } from "@/lib/queries";

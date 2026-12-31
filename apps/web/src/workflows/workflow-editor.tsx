@@ -1,4 +1,4 @@
-import type { Staff, Workflow, WorkflowInput } from "@honeypot/server/api";
+import type { Staff, Workflow, WorkflowInput } from "@honey-potter/server/api";
 import {
 	Button,
 	Dialog,

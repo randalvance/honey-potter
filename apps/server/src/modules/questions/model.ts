@@ -5,7 +5,7 @@ import type { ProjectId } from "../projects/model.ts";
 export const QuestionId = z.uuid().brand<"QuestionId">();
 export type QuestionId = z.infer<typeof QuestionId>;
 
-/** The Honeypot tool an agent asks with. It appears to the agent as `mcp__honeypot__ask_owner`. */
+/** The Honey Potter tool an agent asks with. It appears to the agent as `mcp__honeypot__ask_owner`. */
 export const askToolName = "ask_owner";
 
 export const QuestionOption = z.strictObject({

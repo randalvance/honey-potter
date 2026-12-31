@@ -1,11 +1,11 @@
 {
 	"$schema": "https://schema.tauri.app/config/2",
-	"productName": "Honeypot",
+	"productName": "Honey Potter",
 	"version": "0.1.0",
 	"identifier": "com.honeypot.desktop",
 	"build": {
 		"devUrl": "http://127.0.0.1:5173",
-		"beforeBuildCommand": "pnpm --filter @honeypot/web build",
+		"beforeBuildCommand": "pnpm --filter @honey-potter/web build",
 		"frontendDist": "../../web/dist"
 	},
 	"app": {
@@ -13,7 +13,7 @@
 		"windows": [
 			{
 				"label": "main",
-				"title": "Honeypot",
+				"title": "Honey Potter",
 				"width": 1280,
 				"height": 840,
 				"minWidth": 900,

@@ -5,7 +5,7 @@ import type {
 	StatusLabels,
 	SyncFailure,
 	TaskStatus,
-} from "@honeypot/server/api";
+} from "@honey-potter/server/api";
 import { Badge, cn } from "@primepaw/ui";
 import {
 	CircleCheckIcon,
@@ -83,13 +83,13 @@ export const failureTitle: Record<SyncFailure["reason"], string> = {
 export function failureBody(failure: SyncFailure): string {
 	switch (failure.reason) {
 		case "auth_expired":
-			return "Honeypot could not read issues because its GitHub sign-in is no longer valid. On the server's machine, run gh auth login or set GITHUB_TOKEN, then sync again.";
+			return "Honey Potter could not read issues because its GitHub sign-in is no longer valid. On the server's machine, run gh auth login or set GITHUB_TOKEN, then sync again.";
 		case "rate_limited":
 			return failure.retryAt
 				? `GitHub stopped answering for now. The limit resets at ${new Date(failure.retryAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`
 				: "GitHub stopped answering for now. Try again in a few minutes.";
 		case "repo_unreadable":
-			return `Honeypot's GitHub sign-in cannot read the issues of ${failure.repo}. The repo may be gone, or the token may lack access to it.`;
+			return `Honey Potter's GitHub sign-in cannot read the issues of ${failure.repo}. The repo may be gone, or the token may lack access to it.`;
 		case "github_unavailable":
 			return `GitHub failed while reading ${failure.repo}. Its tickets are as they were.`;
 		case "folder_unreadable":
@@ -185,7 +185,7 @@ export function GithubMark({ className }: { className?: string }) {
 	);
 }
 
-/** Marks a field Honeypot copies from GitHub and does not let you edit. */
+/** Marks a field Honey Potter copies from GitHub and does not let you edit. */
 export function FromGithub() {
 	return (
 		<Badge

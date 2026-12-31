@@ -567,7 +567,7 @@ test("a second server on the same file leaves a pass the first server runs alone
 	});
 	expect(taken.state).toBe("running");
 	expect(await ledger(second.api, factory.id)).toEqual([
-		"curator_failed: Honeypot stopped during the pass",
+		"curator_failed: Honey Potter stopped during the pass",
 	]);
 	rmSync(gate, { force: true });
 });

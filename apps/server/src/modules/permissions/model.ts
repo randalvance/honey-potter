@@ -79,7 +79,7 @@ export const LevelKey = z.union([
 ]);
 export type LevelKey = z.infer<typeof LevelKey>;
 
-/** The MCP server that carries Honeypot's own tools: the board tools, which only read, and report_outcome, which reports the step's outcome. */
+/** The MCP server that carries Honey Potter's own tools: the board tools, which only read, and report_outcome, which reports the step's outcome. */
 export const boardKind = "mcp:honeypot" satisfies ActionKind;
 
 /** Network access stays closed until ADR 0006 changes, so its level cannot be set. */
@@ -200,8 +200,8 @@ export interface Verdict {
 }
 
 /**
- * A request's life. `allowed.run` follows the action itself: `pending` until Honeypot lets the call through,
- * `started` while it runs, `finished` once its result arrived, `unknown` when Honeypot stopped while it ran,
+ * A request's life. `allowed.run` follows the action itself: `pending` until Honey Potter lets the call through,
+ * `started` while it runs, `finished` once its result arrived, `unknown` when Honey Potter stopped while it ran,
  * and `unused` when the agent never made the call again after a restart.
  */
 export type RequestState =
@@ -354,7 +354,7 @@ function commandAction(segment: string): {
 	if (gitNever.test(segment)) {
 		return {
 			action: { kind: "command", target: segment },
-			refused: "Honeypot never lets an agent push or switch branches.",
+			refused: "Honey Potter never lets an agent push or switch branches.",
 		};
 	}
 	// `--output` makes a reading git command write a file.
@@ -781,14 +781,14 @@ export const subagentMessage =
 	"This needs the owner's approval, and a subagent cannot ask for it. Do not retry it here. Report back to the main agent, which can make the call itself and ask.";
 
 /**
- * What the agent is told when Honeypot restarted after a request was answered and before the agent got the
+ * What the agent is told when Honey Potter restarted after a request was answered and before the agent got the
  * answer. The agent makes the call again, and the stored answer applies to that same call once.
  */
 export function afterRestart(request: PermissionRequest): string {
 	const { state } = request;
 	const what = `your last tool call (${request.tool}: ${request.action.target})`;
 	if (state.kind === "denied") {
-		return `Honeypot restarted before you were told about ${what}. ${denialMessage(state.by)} Do not make that call. Carry on from that.`;
+		return `Honey Potter restarted before you were told about ${what}. ${denialMessage(state.by)} Do not make that call. Carry on from that.`;
 	}
-	return `Honeypot restarted before ${what} ran. It did not run. The owner allowed it once. If you still need it, make exactly the same call again, with the same tool and the same input. Any other call is checked again.`;
+	return `Honey Potter restarted before ${what} ran. It did not run. The owner allowed it once. If you still need it, make exactly the same call again, with the same tool and the same input. Any other call is checked again.`;
 }

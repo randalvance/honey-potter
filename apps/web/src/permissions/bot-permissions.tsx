@@ -5,7 +5,7 @@ import type {
 	LevelRow,
 	PermissionRule,
 	PermissionSubject,
-} from "@honeypot/server/api";
+} from "@honey-potter/server/api";
 import {
 	Badge,
 	Button,

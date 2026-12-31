@@ -4,7 +4,7 @@ import type {
 	Question,
 	QuestionId,
 	RequestOwner,
-} from "@honeypot/server/api";
+} from "@honey-potter/server/api";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 
 export type DesktopServerState =

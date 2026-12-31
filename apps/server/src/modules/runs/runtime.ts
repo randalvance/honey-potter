@@ -28,7 +28,7 @@ export interface AgentToolResult {
 	readonly isError: boolean;
 }
 
-/** One tool that Honeypot gives an agent on top of the runtime's own. */
+/** One tool that Honey Potter gives an agent on top of the runtime's own. */
 export interface AgentTool {
 	readonly name: string;
 	readonly description: string;
@@ -265,7 +265,7 @@ export type ChatTurnEnd =
 	  };
 
 /**
- * One curator pass. It works in an empty folder of its own, its only tools are Honeypot's curator tools, and the
+ * One curator pass. It works in an empty folder of its own, its only tools are Honey Potter's curator tools, and the
  * gate denies every other call, so it reads and writes nothing and reaches no network.
  */
 export interface CuratorSession {
@@ -325,7 +325,7 @@ export function createRuntime(
 	config: RuntimeConfig,
 	deps: {
 		readonly skillsDir: string;
-		/** Folders no agent reads unless its `FolderAccess` names a folder inside: Honeypot's data, workspace, and checkout. */
+		/** Folders no agent reads unless its `FolderAccess` names a folder inside: Honey Potter's data, workspace, and checkout. */
 		readonly hiddenDirs: readonly string[];
 	},
 ): RuntimeAdapter {

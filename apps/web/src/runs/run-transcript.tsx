@@ -6,7 +6,7 @@ import type {
 	RunStep,
 	StoredTranscriptPart,
 	Workflow,
-} from "@honeypot/server/api";
+} from "@honey-potter/server/api";
 import { AgentAvatar, Badge, Shimmer } from "@primepaw/ui";
 import { useQuery } from "@tanstack/react-query";
 import { TranscriptParts } from "@/components/transcript-parts";

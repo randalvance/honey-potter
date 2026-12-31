@@ -16,7 +16,7 @@ pnpm nx run @primepaw/prototype:test         # builds, then runs e2e/ in five th
 
 ## Mock every piece of data
 
-This app is for designing the Primepaw UI, not for building the real product. Don't connect it to the Honeypot server or to real services, APIs, models or databases. When a screen needs data, mock it.
+This app is for designing the Primepaw UI, not for building the real product. Don't connect it to the Honey Potter server or to real services, APIs, models or databases. When a screen needs data, mock it.
 
 - Put mock data in `src/data/`. Make it realistic: plausible names, lengths, counts, timestamps, errors and empty states, so the design holds up against what real data will look like.
 - A backend is allowed when a design needs one, for example to exercise real network requests, latency or server-sent events. It must only serve mock data.

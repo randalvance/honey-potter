@@ -26,7 +26,7 @@ export interface RegistryProxyOptions {
 	readonly allowedRegistries: readonly string[];
 	/**
 	 * Permits forwarding to loopback addresses (127.0.0.1 / ::1 / localhost) when listed in `allowedRegistries`.
-	 * Production runs leave this false so an untrusted `.npmrc` cannot proxy into Honeypot or other local services.
+	 * Production runs leave this false so an untrusted `.npmrc` cannot proxy into Honey Potter or other local services.
 	 */
 	readonly allowLoopback?: boolean;
 	readonly onRefused?: (request: RefusedNetworkRequest) => void;

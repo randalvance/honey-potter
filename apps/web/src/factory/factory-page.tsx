@@ -6,7 +6,7 @@ import type {
 	PlaybookId,
 	TaskId,
 	Workflow,
-} from "@honeypot/server/api";
+} from "@honey-potter/server/api";
 import {
 	AgentAvatar,
 	Badge,
@@ -1072,7 +1072,7 @@ function TaskEnd({
 							</div>
 							<p className="text-xs text-muted-foreground">
 								Head <code className="font-mono">{state.head.slice(0, 7)}</code>
-								. Honeypot made the final commit, then pushes the branch and
+								. Honey Potter made the final commit, then pushes the branch and
 								opens a pull request. The bot never pushes.
 							</p>
 							<PullRequestStatus
