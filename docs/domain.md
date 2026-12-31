@@ -39,7 +39,9 @@ This page defines the words Honeypot uses and the data shape behind each one. Co
 | Runtime adapter | The part of Honeypot that runs a bot for a run or a chat turn. The Claude Agent SDK is the first one. The tests use a stub that appends the brief to the README and echoes chat turns. |
 | Folder access | The folders one run or one chat turn may touch: the ones its bot reads and writes, the ones it only reads, and git's own storage for the run's branch. Every other folder on the machine is closed to the bot. |
 | Transcript part | One structured output item from a bot turn. It is a text block, a reasoning block, a tool call, or a tool result. Both runs and chat messages record transcript parts. |
-| Chat | A multi-turn conversation with the companion or a bot. A chat may attach a project and a repo, and it resumes its Claude session across turns. |
+| Chat | A multi-turn conversation with the companion or a bot. A normal chat (`kind: "chat"`) attaches an optional project and repo and resumes its Claude session one turn at a time. |
+| Thread | A conversation started with a bot (`kind: "thread"`). The bot receives its soul, prompt, and memory, can add or edit its own memory notes, can start worker chats in projects, and always accepts new messages right away without blocking on a running turn or on worker chats. |
+| Worker chat | A chat (`kind: "worker"`) started by a bot from a thread to do work in a project (defaulting to the bot's home project). It runs in its own Claude session with normal chat folder limits, shows under its project in the sidebar with the bot's avatar badge, links back to its parent thread, and reports its result back into the thread when done. |
 | Chat message | One user prompt or assistant reply inside a chat. Each message holds ordered transcript parts and a status. |
 | Permission subject | Whose permissions apply: the companion, or one bot. Levels and rules belong to one subject. |
 | Action kind | What a tool call does, as permissions see it: read, edit, command, commit, network, other, or the tools of one MCP server. |
@@ -793,19 +795,24 @@ interface FolderAccess {
 	commands: { read: string[]; write: string[] };
 }
 
+type ChatKind = "chat" | "thread" | "worker";
+
 type ChatBot =
 	| { kind: "companion" }
-	| { kind: "bot"; botId: BotId; name: string };
+	| { kind: "bot"; botId: BotId; name: string; avatarUrl?: string };
 
 type ChatStatus = "idle" | "running" | "waiting" | "failed";
 type ChatMessageStatus = "streaming" | "done" | "error" | "stopped";
 
 interface Chat {
 	id: ChatId;
+	kind: ChatKind;
 	title: string;
 	bot: ChatBot;
 	projectId?: ProjectId;
 	repo?: RepoRef;
+	parentThreadId?: ChatId;
+	parentThreadTitle?: string;
 	claudeSessionId?: string;
 	status: ChatStatus;
 	error?: string;
@@ -870,7 +877,11 @@ A `SkillRef` is the name of a folder directly under the skills library. `mcpServ
 - A finished factory task has at most one pull request. A restart, a retry, or a second server never opens a second one, and a failed push or pull request never runs the bot again.
 - Honeypot never merges, closes, or comments on a pull request or an issue. Merging the pull request closes the issue on GitHub, and the next sync moves the task to `done`.
 - A run on a local repo fetches the folder's default branch into Honeypot's own clone, so it starts from the last commit and never sees uncommitted changes. Honeypot never writes to the folder.
-- A chat runs at most one turn at a time. Sending a message while the chat is `running` or `waiting` fails with a conflict error.
+- A normal chat (`kind: "chat"`) or worker chat (`kind: "worker"`) runs at most one turn at a time. Sending a message while it is `running` or `waiting` fails with a conflict error.
+- A thread (`kind: "thread"`) belongs to a bot and always accepts new messages. Sending a message while a thread is `running` or `waiting` interrupts the active turn, withdraws any waiting request or question, marks the partial assistant message `stopped`, and resumes the thread session right away with the new message.
+- A bot in a thread can read and write its own named memory notes (marked `source: "bot"`) and start worker chats in any project (defaulting to its `homeProjectId`).
+- A worker chat runs asynchronously with the same folder limits, sandbox, and permission rules as a normal chat. When its turn finishes or fails, Honeypot reports its result back into its parent thread once; if the thread is mid-turn, the report waits until the current turn finishes instead of interrupting the owner.
+- Deleting a thread keeps its worker chats and clears their `parentThreadId`.
 - A chat that names a `repo` also names its `projectId`, and that repo belongs to the project.
 - A chat on a local repo reads the folder and runs `git status`, `git diff`, and `git log` on it. It never writes to the folder.
 - A bot in a chat writes only the chat's own working folder. It reads that folder and its project's local repo folder.

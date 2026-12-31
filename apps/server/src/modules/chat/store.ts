@@ -1,20 +1,23 @@
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Database, Reader } from "../../db.ts";
 import type { ServerEvent } from "../../events.ts";
 import { agentGitEnv } from "../../git.ts";
 import { ApiError, notFound } from "../../http.ts";
 import type { Boards } from "../boards/store.ts";
 import { boardTools } from "../boards/tools.ts";
+import { botAvatarUrl } from "../bots/avatars.ts";
 import { type BotId, emptyProfile, type MemoryNote } from "../bots/model.ts";
+import { bots as botsTable } from "../bots/schema.ts";
 import type { Bots } from "../bots/store.ts";
 import type { RequestOwner } from "../permissions/model.ts";
 import type { GateScope, PermissionsStore } from "../permissions/store.ts";
 import {
 	type Project,
 	type ProjectId,
+	type RepoKey,
 	type RepoRef,
 	repoKey,
 	repoRef,
@@ -42,10 +45,21 @@ import {
 	type SendChatMessage,
 } from "./model.ts";
 import { chatMessages, chats } from "./schema.ts";
+import { threadSystemGuidance, threadTools } from "./thread-tools.ts";
 
 export interface ChatDetail {
 	readonly chat: Chat;
 	readonly messages: ChatMessage[];
+	/** Worker chats started from this thread, newest first. Empty for non-threads. */
+	readonly workers: Chat[];
+}
+
+export interface StartWorkerChat {
+	readonly parentThreadId: ChatId;
+	readonly botId: BotId;
+	readonly projectId: ProjectId;
+	readonly repo?: RepoKey;
+	readonly message: string;
 }
 
 export interface CompanionToolContext {
@@ -57,11 +71,15 @@ export interface CompanionToolContext {
 export interface Chats {
 	/** Ordered newest `updatedAt` first. */
 	list(): Chat[];
+	/** Worker chats started from one thread, newest `updatedAt` first. */
+	listWorkers(parentThreadId: ChatId): Chat[];
 	/** Throws `not_found` for a missing chat. */
 	get(id: ChatId): ChatDetail;
-	/** Creates a chat, appends the first user message and streaming assistant message, and starts the first turn. */
+	/** Creates a chat or bot thread, appends the first user message and streaming assistant message, and starts the first turn. */
 	create(input: NewChat): ChatDetail;
-	/** Appends a follow-up user message and starts a resumed turn. Throws `conflict` if the chat is running or waiting. */
+	/** Starts a worker chat in a project linked back to its parent thread. */
+	startWorker(input: StartWorkerChat): ChatDetail;
+	/** Appends a follow-up user message and starts a resumed turn. Threads always accept messages (interrupting any active turn); normal and worker chats throw `conflict` while running or waiting. */
 	send(id: ChatId, input: SendChatMessage): ChatDetail;
 	/** Stops a running or waiting turn, marks its streaming message `stopped`, and withdraws its request. Throws `not_found` for a missing chat. */
 	stop(id: ChatId): Chat;
@@ -85,6 +103,7 @@ export interface Chats {
 }
 
 const rowid = sql`rowid`;
+const maxWorkerReportChars = 8_000;
 
 export function createChats(deps: {
 	readonly db: Database;
@@ -112,15 +131,93 @@ export function createChats(deps: {
 		ChatId,
 		{ readonly controller: AbortController; readonly settled: Promise<void> }
 	>();
+	const generations = new Map<ChatId, number>();
+	const pendingUserPrompts = new Map<ChatId, string[]>();
+	const pendingWorkerReports = new Map<ChatId, string[]>();
 	const inFlight = new Set<Promise<void>>();
 	let closing: Promise<void> | undefined;
 	let buildCompanionTools:
 		| ((context: CompanionToolContext) => AgentToolSet)
 		| undefined;
 
-	const changed = (chatId: ChatId): ServerEvent[] => [
+	const nextGeneration = (id: ChatId): number => {
+		const next = (generations.get(id) ?? 0) + 1;
+		generations.set(id, next);
+		return next;
+	};
+
+	const changed = (
+		chatId: ChatId,
+		parentThreadId?: ChatId | null,
+	): ServerEvent[] => [
 		{ type: "chat.changed", chatId },
+		...(parentThreadId != null
+			? [{ type: "chat.changed" as const, chatId: parentThreadId }]
+			: []),
 	];
+
+	const hydrateChats = (
+		read: Reader,
+		rows: readonly (typeof chats.$inferSelect)[],
+	): Chat[] => {
+		if (rows.length === 0) return [];
+		const botIds = [
+			...new Set(
+				rows.map((row) => row.botId).filter((id): id is BotId => id !== null),
+			),
+		];
+		const avatarByBot = new Map<BotId, string>();
+		if (botIds.length > 0) {
+			const botRows = read
+				.select({ id: botsTable.id, avatarFile: botsTable.avatarFile })
+				.from(botsTable)
+				.where(inArray(botsTable.id, botIds))
+				.all();
+			for (const botRow of botRows) {
+				const url = botAvatarUrl(botRow.id, botRow.avatarFile);
+				if (url !== undefined) avatarByBot.set(botRow.id, url);
+			}
+		}
+
+		const parentIds = [
+			...new Set(
+				rows
+					.map((row) => row.parentThreadId)
+					.filter((id): id is ChatId => id !== null),
+			),
+		];
+		const titleByParent = new Map<ChatId, string>();
+		if (parentIds.length > 0) {
+			const parentRows = read
+				.select({ id: chats.id, title: chats.title })
+				.from(chats)
+				.where(inArray(chats.id, parentIds))
+				.all();
+			for (const parentRow of parentRows) {
+				titleByParent.set(parentRow.id, parentRow.title);
+			}
+		}
+
+		return rows.map((row) => toChat(row, avatarByBot, titleByParent));
+	};
+
+	const hydrateChat = (read: Reader, row: typeof chats.$inferSelect): Chat => {
+		const [chat] = hydrateChats(read, [row]);
+		if (!chat) throw new Error("expected hydrated chat");
+		return chat;
+	};
+
+	const listWorkers = (parentThreadId: ChatId): Chat[] => {
+		const rows = db.read
+			.select()
+			.from(chats)
+			.where(
+				and(eq(chats.kind, "worker"), eq(chats.parentThreadId, parentThreadId)),
+			)
+			.orderBy(desc(chats.updatedAt), desc(rowid))
+			.all();
+		return hydrateChats(db.read, rows);
+	};
 
 	const get = (id: ChatId): ChatDetail => {
 		const row = requireChat(db.read, id);
@@ -131,7 +228,9 @@ export function createChats(deps: {
 			.orderBy(asc(rowid))
 			.all()
 			.map(toMessage);
-		return { chat: toChat(row), messages };
+		const chat = hydrateChat(db.read, row);
+		const workers = chat.kind === "thread" ? listWorkers(id) : [];
+		return { chat, messages, workers };
 	};
 
 	const buildTurnContext = (chat: Chat) => {
@@ -139,6 +238,7 @@ export function createChats(deps: {
 		let soul = "";
 		let memory: readonly MemoryNote[] = [];
 		let botModel: string | undefined;
+		let homeProjectId: ProjectId | undefined;
 		if (chat.bot.kind === "companion") {
 			const comp = bots.companionRuntime();
 			profile = comp.profile;
@@ -152,6 +252,7 @@ export function createChats(deps: {
 				soul = bot.soul;
 				memory = bot.memory;
 				botModel = bot.model;
+				homeProjectId = bot.homeProjectId;
 			} catch (error) {
 				if (
 					!(error instanceof ApiError && error.body.error.code === "not_found")
@@ -178,6 +279,18 @@ export function createChats(deps: {
 		}
 		if (profile.systemPrompt !== "") {
 			sections.push(profile.systemPrompt);
+		}
+		if (chat.kind === "thread") {
+			let homeNote = "";
+			if (homeProjectId !== undefined) {
+				try {
+					const home = projects.get(homeProjectId);
+					homeNote = `\n\nYour home project is ${home.name} (${home.id}).`;
+				} catch {
+					// Home project was deleted; omit it.
+				}
+			}
+			sections.push(`${threadSystemGuidance}${homeNote}`);
 		}
 		if (project !== undefined && project.context.length > 0) {
 			sections.push(
@@ -222,6 +335,250 @@ export function createChats(deps: {
 		...(chat.projectId === undefined ? {} : { projectId: chat.projectId }),
 	});
 
+	const startWorker = (input: StartWorkerChat): ChatDetail => {
+		if (closing !== undefined) throw new Error("the chats store is closed");
+		const parent = requireChat(db.read, input.parentThreadId);
+		if (parent.kind !== "thread") {
+			throw new ApiError({
+				code: "invalid_request",
+				message: "worker chats can only be started from a bot thread",
+				issues: [{ path: "parentThreadId", message: "must be a thread" }],
+			});
+		}
+		const project = projects.get(input.projectId);
+		let repo: RepoRef | undefined;
+		if (input.repo !== undefined) {
+			const requestedRepo = input.repo;
+			const matched = project.repos.find((r) =>
+				sameRepoKey(repoKey(r), requestedRepo),
+			);
+			if (!matched) {
+				throw new ApiError({
+					code: "not_found",
+					message: `the project has no repo ${input.repo}`,
+				});
+			}
+			repo = matched;
+		} else if (project.repos.length > 0) {
+			repo = project.repos.find((r) => r.kind === "local") ?? project.repos[0];
+		}
+
+		const botRecord = bots.getBot(input.botId);
+		const id = ChatId.parse(randomUUID());
+		const userMessageId = ChatMessageId.parse(randomUUID());
+		const assistantMessageId = ChatMessageId.parse(randomUUID());
+		const now = new Date().toISOString();
+		db.commit((tx) => {
+			tx.insert(chats)
+				.values({
+					id,
+					kind: "worker",
+					title: chatTitle(input.message),
+					botKind: "bot",
+					botId: botRecord.id,
+					botName: botRecord.name,
+					projectId: project.id,
+					parentThreadId: parent.id,
+					workerReportedAt: null,
+					repoKind: repo?.kind ?? null,
+					repoKey: repo ? repoKey(repo) : null,
+					repoDefaultBranch: repo?.defaultBranch ?? null,
+					claudeSessionId: null,
+					status: "running",
+					error: null,
+					createdAt: now,
+					updatedAt: now,
+				})
+				.run();
+			tx.insert(chatMessages)
+				.values([
+					{
+						id: userMessageId,
+						chatId: id,
+						role: "user",
+						parts: [{ kind: "text", text: input.message }],
+						status: "done",
+						createdAt: now,
+					},
+					{
+						id: assistantMessageId,
+						chatId: id,
+						role: "assistant",
+						parts: [],
+						status: "streaming",
+						createdAt: now,
+					},
+				])
+				.run();
+			return { value: undefined, events: changed(id, parent.id) };
+		});
+		const detail = get(id);
+		launchTurn(
+			detail.chat,
+			assistantMessageId,
+			{ prompt: input.message },
+			undefined,
+		);
+		return detail;
+	};
+
+	const flushWorkerReports = (threadId: ChatId) => {
+		if (closing !== undefined || live.has(threadId)) return;
+		const queued = pendingWorkerReports.get(threadId);
+		if (!queued || queued.length === 0) return;
+		const parent = db.read
+			.select()
+			.from(chats)
+			.where(eq(chats.id, threadId))
+			.get();
+		if (
+			parent?.kind !== "thread" ||
+			parent.status === "running" ||
+			parent.status === "waiting"
+		) {
+			return;
+		}
+		pendingWorkerReports.delete(threadId);
+		const reportPrompt = queued.join("\n\n---\n\n");
+		const userMessageId = ChatMessageId.parse(randomUUID());
+		const assistantMessageId = ChatMessageId.parse(randomUUID());
+		const now = new Date().toISOString();
+		const gen = nextGeneration(threadId);
+		const committed = db.commit((tx) => {
+			const row = tx.select().from(chats).where(eq(chats.id, threadId)).get();
+			if (!row || row.status === "running" || row.status === "waiting") {
+				return { value: undefined, events: [] };
+			}
+			tx.update(chats)
+				.set({ status: "running", error: null, updatedAt: now })
+				.where(eq(chats.id, threadId))
+				.run();
+			tx.insert(chatMessages)
+				.values([
+					{
+						id: userMessageId,
+						chatId: threadId,
+						role: "user",
+						parts: [{ kind: "text", text: reportPrompt }],
+						status: "done",
+						createdAt: now,
+					},
+					{
+						id: assistantMessageId,
+						chatId: threadId,
+						role: "assistant",
+						parts: [],
+						status: "streaming",
+						createdAt: now,
+					},
+				])
+				.run();
+			return {
+				value: { resumeSessionId: row.claudeSessionId ?? undefined },
+				events: changed(threadId),
+			};
+		});
+		if (committed === undefined) {
+			const existing = pendingWorkerReports.get(threadId) ?? [];
+			pendingWorkerReports.set(threadId, [reportPrompt, ...existing]);
+			return;
+		}
+		const fresh = db.read
+			.select()
+			.from(chats)
+			.where(eq(chats.id, threadId))
+			.get();
+		if (!fresh) return;
+		launchTurn(
+			hydrateChat(db.read, fresh),
+			assistantMessageId,
+			{ prompt: reportPrompt },
+			committed.resumeSessionId,
+			gen,
+		);
+	};
+
+	const reportWorkerToThread = (workerRow: typeof chats.$inferSelect) => {
+		const parentThreadId = workerRow.parentThreadId;
+		if (
+			closing !== undefined ||
+			workerRow.kind !== "worker" ||
+			parentThreadId === null ||
+			workerRow.workerReportedAt !== null
+		) {
+			return;
+		}
+		const claimed = db.commit((tx) => {
+			const { changes } = tx
+				.update(chats)
+				.set({ workerReportedAt: new Date().toISOString() })
+				.where(and(eq(chats.id, workerRow.id), isNull(chats.workerReportedAt)))
+				.run();
+			return {
+				value: changes > 0,
+				events: changes > 0 ? changed(parentThreadId) : [],
+			};
+		});
+		if (!claimed) return;
+
+		const parent = db.read
+			.select()
+			.from(chats)
+			.where(eq(chats.id, parentThreadId))
+			.get();
+		if (parent?.kind !== "thread") return;
+
+		let projectLabel = "";
+		if (workerRow.projectId !== null) {
+			try {
+				projectLabel = ` in ${projects.get(workerRow.projectId).name}`;
+			} catch {
+				// Project deleted; omit name.
+			}
+		}
+
+		let reportText: string;
+		if (workerRow.status === "failed") {
+			const reason = quoteLines(workerRow.error ?? "Unknown error");
+			reportText = `Worker chat "${workerRow.title}"${projectLabel} failed (${workerRow.id}):\n\n${reason}`;
+		} else {
+			const messages = db.read
+				.select()
+				.from(chatMessages)
+				.where(
+					and(
+						eq(chatMessages.chatId, workerRow.id),
+						eq(chatMessages.role, "assistant"),
+						eq(chatMessages.status, "done"),
+					),
+				)
+				.orderBy(desc(rowid))
+				.all()
+				.map(toMessage);
+			const latest = messages[0];
+			const rawText =
+				latest?.parts
+					.filter(
+						(part): part is Extract<typeof part, { kind: "text" }> =>
+							part.kind === "text",
+					)
+					.map((part) => part.text)
+					.join("\n\n")
+					.trim() ?? "";
+			const trimmed =
+				rawText.length > maxWorkerReportChars
+					? `${rawText.slice(0, maxWorkerReportChars)}\n\n...(truncated)`
+					: rawText;
+			const body = trimmed === "" ? "> (No text output.)" : quoteLines(trimmed);
+			reportText = `Worker chat "${workerRow.title}"${projectLabel} finished (${workerRow.id}):\n\n${body}`;
+		}
+
+		const queue = pendingWorkerReports.get(parentThreadId) ?? [];
+		queue.push(reportText);
+		pendingWorkerReports.set(parentThreadId, queue);
+		flushWorkerReports(parentThreadId);
+	};
+
 	const driveTurn = async (
 		chat: Chat,
 		messageId: ChatMessageId,
@@ -237,6 +594,14 @@ export function createChats(deps: {
 		const repoPath = chat.repo && readablePath(chat.repo);
 		const companionBotId =
 			chat.bot.kind === "companion" ? bots.companion().bot?.id : undefined;
+		const projectBoardTools =
+			chat.projectId === undefined
+				? undefined
+				: boardTools(
+						boards,
+						chat.projectId,
+						chat.bot.kind === "bot" ? chat.bot.botId : undefined,
+					);
 		const honeypotTools =
 			chat.bot.kind === "companion" && buildCompanionTools !== undefined
 				? buildCompanionTools({
@@ -246,13 +611,20 @@ export function createChats(deps: {
 							: { projectId: chat.projectId }),
 						...(companionBotId === undefined ? {} : { companionBotId }),
 					})
-				: chat.projectId === undefined
-					? undefined
-					: boardTools(
-							boards,
-							chat.projectId,
-							chat.bot.kind === "bot" ? chat.bot.botId : undefined,
-						);
+				: chat.kind === "thread" && chat.bot.kind === "bot"
+					? joinTools(
+							threadTools({
+								threadId: chat.id,
+								botId: chat.bot.botId,
+								bots,
+								projects,
+								startWorker,
+								listWorkers,
+								getChat: get,
+							}),
+							projectBoardTools,
+						)
+					: projectBoardTools;
 		const tools = joinTools(honeypotTools, questions.tools(scope.owner));
 
 		const failTurn = (message: string, sessionId?: string) => {
@@ -280,7 +652,7 @@ export function createChats(deps: {
 					.run();
 				return {
 					value: undefined,
-					events: changes > 0 ? changed(chat.id) : [],
+					events: changes > 0 ? changed(chat.id, chat.parentThreadId) : [],
 				};
 			});
 		};
@@ -416,7 +788,7 @@ export function createChats(deps: {
 					.run();
 				return {
 					value: undefined,
-					events: changes > 0 ? changed(chat.id) : [],
+					events: changes > 0 ? changed(chat.id, chat.parentThreadId) : [],
 				};
 			});
 			return "waiting";
@@ -449,7 +821,10 @@ export function createChats(deps: {
 				})
 				.where(and(eq(chats.id, chat.id), eq(chats.status, "running")))
 				.run();
-			return { value: undefined, events: changes > 0 ? changed(chat.id) : [] };
+			return {
+				value: undefined,
+				events: changes > 0 ? changed(chat.id, chat.parentThreadId) : [],
+			};
 		});
 		return undefined;
 	};
@@ -459,7 +834,9 @@ export function createChats(deps: {
 		messageId: ChatMessageId,
 		input: TurnInput,
 		resumeSessionId: string | undefined,
+		generation?: number,
 	) => {
+		const turnGen = generation ?? nextGeneration(chat.id);
 		const controller = new AbortController();
 		const settled: Promise<void> = driveTurn(
 			chat,
@@ -477,8 +854,29 @@ export function createChats(deps: {
 					live.delete(chat.id);
 				}
 				inFlight.delete(settled);
+				if (controller.signal.aborted || generations.get(chat.id) !== turnGen) {
+					return;
+				}
 				// The answer can arrive before the chat says it waits.
-				if (state === "waiting") carryOn(chat.id);
+				if (state === "waiting") {
+					carryOn(chat.id);
+					return;
+				}
+				if (closing !== undefined) return;
+				const latestRow = db.read
+					.select()
+					.from(chats)
+					.where(eq(chats.id, chat.id))
+					.get();
+				if (!latestRow) return;
+				if (
+					latestRow.kind === "worker" &&
+					(latestRow.status === "idle" || latestRow.status === "failed")
+				) {
+					reportWorkerToThread(latestRow);
+				} else if (latestRow.kind === "thread" && latestRow.status === "idle") {
+					flushWorkerReports(latestRow.id);
+				}
 			});
 		live.set(chat.id, { controller, settled });
 		inFlight.add(settled);
@@ -510,11 +908,14 @@ export function createChats(deps: {
 				.set({ status: "running", updatedAt: new Date().toISOString() })
 				.where(and(eq(chats.id, id), eq(chats.status, "waiting")))
 				.run();
-			return { value: changes > 0, events: changes > 0 ? changed(id) : [] };
+			return {
+				value: changes > 0,
+				events: changes > 0 ? changed(id, row.parentThreadId) : [],
+			};
 		});
 		if (!resumed) return;
 		launchTurn(
-			toChat(requireChat(db.read, id)),
+			hydrateChat(db.read, requireChat(db.read, id)),
 			messageId,
 			{ afterRequest: {} },
 			claudeSessionId,
@@ -523,18 +924,28 @@ export function createChats(deps: {
 
 	return {
 		list() {
-			return db.read
+			const rows = db.read
 				.select()
 				.from(chats)
 				.orderBy(desc(chats.updatedAt), desc(rowid))
-				.all()
-				.map(toChat);
+				.all();
+			return hydrateChats(db.read, rows);
 		},
+
+		listWorkers,
 
 		get,
 
 		create(input) {
 			if (closing !== undefined) throw new Error("the chats store is closed");
+			const kind = input.kind ?? "chat";
+			if (kind === "thread" && input.bot.kind !== "bot") {
+				throw new ApiError({
+					code: "invalid_request",
+					message: "a thread must belong to a bot",
+					issues: [{ path: "bot", message: "must be a bot" }],
+				});
+			}
 			if (input.repo !== undefined && input.projectId === undefined) {
 				throw new ApiError({
 					code: "invalid_request",
@@ -561,8 +972,13 @@ export function createChats(deps: {
 			}
 			let bot: ChatBot;
 			if (input.bot.kind === "bot") {
-				const { id, name } = bots.getBot(input.bot.botId);
-				bot = { kind: "bot", botId: id, name };
+				const { id, name, avatarUrl } = bots.getBot(input.bot.botId);
+				bot = {
+					kind: "bot",
+					botId: id,
+					name,
+					...(avatarUrl === undefined ? {} : { avatarUrl }),
+				};
 			} else {
 				bot = { kind: "companion" };
 			}
@@ -575,11 +991,14 @@ export function createChats(deps: {
 				tx.insert(chats)
 					.values({
 						id,
+						kind,
 						title: chatTitle(input.message),
 						botKind: bot.kind,
 						botId: bot.kind === "bot" ? bot.botId : null,
 						botName: bot.kind === "bot" ? bot.name : null,
 						projectId: input.projectId ?? null,
+						parentThreadId: null,
+						workerReportedAt: null,
 						repoKind: repo?.kind ?? null,
 						repoKey: repo ? repoKey(repo) : null,
 						repoDefaultBranch: repo?.defaultBranch ?? null,
@@ -622,25 +1041,93 @@ export function createChats(deps: {
 			return detail;
 		},
 
+		startWorker,
+
 		send(id, input) {
 			if (closing !== undefined) throw new Error("the chats store is closed");
+			const existing = requireChat(db.read, id);
 			const userMessageId = ChatMessageId.parse(randomUUID());
 			const assistantMessageId = ChatMessageId.parse(randomUUID());
-			const { resumeSessionId } = db.commit((tx) => {
-				const row = requireChat(tx, id);
-				if (row.status === "running") {
-					throw new ApiError({
-						code: "conflict",
-						message: "chat already has a running turn",
-					});
-				}
-				if (row.status === "waiting") {
-					throw new ApiError({
-						code: "conflict",
-						message: "the chat is waiting for your answer to a request",
-					});
-				}
+
+			if (existing.kind !== "thread") {
+				const { resumeSessionId, parentThreadId } = db.commit((tx) => {
+					const row = requireChat(tx, id);
+					if (row.status === "running") {
+						throw new ApiError({
+							code: "conflict",
+							message: "chat already has a running turn",
+						});
+					}
+					if (row.status === "waiting") {
+						throw new ApiError({
+							code: "conflict",
+							message: "the chat is waiting for your answer to a request",
+						});
+					}
+					const now = new Date().toISOString();
+					tx.update(chats)
+						.set({ status: "running", error: null, updatedAt: now })
+						.where(eq(chats.id, id))
+						.run();
+					tx.insert(chatMessages)
+						.values([
+							{
+								id: userMessageId,
+								chatId: id,
+								role: "user",
+								parts: [{ kind: "text", text: input.message }],
+								status: "done",
+								createdAt: now,
+							},
+							{
+								id: assistantMessageId,
+								chatId: id,
+								role: "assistant",
+								parts: [],
+								status: "streaming",
+								createdAt: now,
+							},
+						])
+						.run();
+					return {
+						value: {
+							resumeSessionId: row.claudeSessionId ?? undefined,
+							parentThreadId: row.parentThreadId,
+						},
+						events: changed(id, row.parentThreadId),
+					};
+				});
+				const detail = get(id);
+				launchTurn(
+					detail.chat,
+					assistantMessageId,
+					{ prompt: input.message },
+					resumeSessionId,
+				);
+				void parentThreadId;
+				return detail;
+			}
+
+			// Threads always accept new messages: interrupt any active or waiting turn and resume immediately with the new message.
+			const gen = nextGeneration(id);
+			const prev = live.get(id);
+			prev?.controller.abort();
+			permissions.withdraw(
+				ownerOf(id),
+				"Superseded by a new message in the thread.",
+			);
+			db.commit((tx) => {
+				requireChat(tx, id);
 				const now = new Date().toISOString();
+				tx.update(chatMessages)
+					.set({ status: "stopped" })
+					.where(
+						and(
+							eq(chatMessages.chatId, id),
+							eq(chatMessages.status, "streaming"),
+						),
+					)
+					.run();
 				tx.update(chats)
 					.set({ status: "running", error: null, updatedAt: now })
 					.where(eq(chats.id, id))
@@ -665,23 +1152,53 @@ export function createChats(deps: {
 						},
 					])
 					.run();
-				return {
-					value: { resumeSessionId: row.claudeSessionId ?? undefined },
-					events: changed(id),
-				};
+				return { value: undefined, events: changed(id) };
 			});
-			const detail = get(id);
-			launchTurn(
-				detail.chat,
-				assistantMessageId,
-				{ prompt: input.message },
-				resumeSessionId,
-			);
-			return detail;
+
+			const queued = pendingUserPrompts.get(id) ?? [];
+			queued.push(input.message);
+			pendingUserPrompts.set(id, queued);
+
+			const startWhenReady = () => {
+				if (closing !== undefined || generations.get(id) !== gen) return;
+				const fresh = db.read
+					.select()
+					.from(chats)
+					.where(eq(chats.id, id))
+					.get();
+				if (fresh?.status !== "running") return;
+				const prompts = pendingUserPrompts.get(id) ?? [];
+				pendingUserPrompts.delete(id);
+				const prompt = prompts.join("\n\n") || input.message;
+				launchTurn(
+					hydrateChat(db.read, fresh),
+					assistantMessageId,
+					{ prompt },
+					fresh.claudeSessionId ?? undefined,
+					gen,
+				);
+			};
+
+			if (prev !== undefined) {
+				const wait: Promise<void> = prev.settled
+					.catch(() => {})
+					.then(() => {
+						inFlight.delete(wait);
+						startWhenReady();
+					});
+				inFlight.add(wait);
+			} else {
+				startWhenReady();
+			}
+
+			return get(id);
 		},
 
 		stop(id) {
-			requireChat(db.read, id);
+			const existing = requireChat(db.read, id);
+			nextGeneration(id);
+			pendingUserPrompts.delete(id);
+			pendingWorkerReports.delete(id);
 			live.get(id)?.controller.abort();
 			permissions.withdraw(ownerOf(id), "The chat was stopped.");
 			db.commit((tx) => {
@@ -705,17 +1222,32 @@ export function createChats(deps: {
 						),
 					)
 					.run();
-				return { value: undefined, events: changes > 0 ? changed(id) : [] };
+				return {
+					value: undefined,
+					events: changes > 0 ? changed(id, existing.parentThreadId) : [],
+				};
 			});
-			return toChat(requireChat(db.read, id));
+			return hydrateChat(db.read, requireChat(db.read, id));
 		},
 
 		remove(id) {
+			const existing = db.read
+				.select({ parentThreadId: chats.parentThreadId })
+				.from(chats)
+				.where(eq(chats.id, id))
+				.get();
+			nextGeneration(id);
+			pendingUserPrompts.delete(id);
+			pendingWorkerReports.delete(id);
 			live.get(id)?.controller.abort();
 			permissions.withdraw(ownerOf(id), "The chat was deleted.");
 			db.commit((tx) => {
 				const { changes } = tx.delete(chats).where(eq(chats.id, id)).run();
-				return { value: undefined, events: changes > 0 ? changed(id) : [] };
+				return {
+					value: undefined,
+					events:
+						changes > 0 ? changed(id, existing?.parentThreadId ?? null) : [],
+				};
 			});
 		},
 
@@ -744,7 +1276,10 @@ export function createChats(deps: {
 							.set({ status: "waiting" })
 							.where(and(eq(chats.id, row.id), eq(chats.status, "running")))
 							.run();
-						return { value: undefined, events: changed(row.id) };
+						return {
+							value: undefined,
+							events: changed(row.id, row.parentThreadId),
+						};
 					});
 					continue;
 				}
@@ -755,7 +1290,7 @@ export function createChats(deps: {
 					messageId !== undefined
 				) {
 					launchTurn(
-						toChat(row),
+						hydrateChat(db.read, row),
 						messageId,
 						{
 							afterRequest:
@@ -791,7 +1326,10 @@ export function createChats(deps: {
 						})
 						.where(and(eq(chats.id, row.id), eq(chats.status, "running")))
 						.run();
-					return { value: undefined, events: changed(row.id) };
+					return {
+						value: undefined,
+						events: changed(row.id, row.parentThreadId),
+					};
 				});
 			}
 		},
@@ -829,10 +1367,27 @@ function chatTitle(message: string): string {
 	return [...firstLine].slice(0, 80).join("");
 }
 
-function toChat(row: typeof chats.$inferSelect): Chat {
+function quoteLines(text: string): string {
+	return text
+		.split("\n")
+		.map((line) => (line === "" ? ">" : `> ${line}`))
+		.join("\n");
+}
+
+function toChat(
+	row: typeof chats.$inferSelect,
+	avatarByBot: ReadonlyMap<BotId, string>,
+	titleByParent: ReadonlyMap<ChatId, string>,
+): Chat {
+	const avatarUrl = row.botId !== null ? avatarByBot.get(row.botId) : undefined;
 	const bot: ChatBot =
 		row.botKind === "bot" && row.botId !== null && row.botName !== null
-			? { kind: "bot", botId: row.botId, name: row.botName }
+			? {
+					kind: "bot",
+					botId: row.botId,
+					name: row.botName,
+					...(avatarUrl === undefined ? {} : { avatarUrl }),
+				}
 			: { kind: "companion" };
 	const repo =
 		row.repoKind !== null &&
@@ -840,12 +1395,21 @@ function toChat(row: typeof chats.$inferSelect): Chat {
 		row.repoDefaultBranch !== null
 			? repoRef(row.repoKind, row.repoKey, row.repoDefaultBranch)
 			: undefined;
+	const parentThreadTitle =
+		row.parentThreadId !== null
+			? titleByParent.get(row.parentThreadId)
+			: undefined;
 	return {
 		id: row.id,
+		kind: row.kind,
 		title: row.title,
 		bot,
 		...(row.projectId === null ? {} : { projectId: row.projectId }),
 		...(repo === undefined ? {} : { repo }),
+		...(row.parentThreadId === null
+			? {}
+			: { parentThreadId: row.parentThreadId }),
+		...(parentThreadTitle === undefined ? {} : { parentThreadTitle }),
 		...(row.claudeSessionId === null
 			? {}
 			: { claudeSessionId: row.claudeSessionId }),

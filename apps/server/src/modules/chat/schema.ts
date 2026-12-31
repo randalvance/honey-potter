@@ -1,5 +1,11 @@
 import { sql } from "drizzle-orm";
-import { check, index, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import {
+	type AnySQLiteColumn,
+	check,
+	index,
+	sqliteTable,
+	text,
+} from "drizzle-orm/sqlite-core";
 import type { BotId } from "../bots/model.ts";
 import type { ProjectId, RepoKey, RepoRef } from "../projects/model.ts";
 import { projects } from "../projects/schema.ts";
@@ -7,6 +13,7 @@ import type { TranscriptPart } from "../runs/model.ts";
 import type {
 	ChatBot,
 	ChatId,
+	ChatKind,
 	ChatMessageId,
 	ChatMessageStatus,
 	ChatStatus,
@@ -16,6 +23,7 @@ export const chats = sqliteTable(
 	"chats",
 	{
 		id: text("id").$type<ChatId>().primaryKey(),
+		kind: text("kind").$type<ChatKind>().notNull().default("chat"),
 		title: text("title").notNull(),
 		botKind: text("bot_kind").$type<ChatBot["kind"]>().notNull(),
 		botId: text("bot_id").$type<BotId>(),
@@ -23,6 +31,10 @@ export const chats = sqliteTable(
 		projectId: text("project_id")
 			.$type<ProjectId>()
 			.references(() => projects.id, { onDelete: "set null" }),
+		parentThreadId: text("parent_thread_id")
+			.$type<ChatId>()
+			.references((): AnySQLiteColumn => chats.id, { onDelete: "set null" }),
+		workerReportedAt: text("worker_reported_at"),
 		repoKind: text("repo_kind").$type<RepoRef["kind"]>(),
 		repoKey: text("repo_key").$type<RepoKey>(),
 		repoDefaultBranch: text("repo_default_branch"),
@@ -45,6 +57,7 @@ export const chats = sqliteTable(
 		),
 		index("chats_running").on(t.status).where(sql`status = 'running'`),
 		index("chats_updated").on(t.updatedAt),
+		index("chats_parent_thread").on(t.parentThreadId),
 	],
 );
 

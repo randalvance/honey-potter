@@ -179,6 +179,20 @@ function readTableAsPreBots(
 			next.agent_kind = next.bot_kind === "bot" ? "agent" : next.bot_kind;
 			delete next.bot_kind;
 		}
+		if (table === "chats" && "kind" in next) {
+			expect(next.kind, "migrated chats.kind").toBe("chat");
+			expect(
+				next.parent_thread_id,
+				"migrated chats.parent_thread_id",
+			).toBeNull();
+			expect(
+				next.worker_reported_at,
+				"migrated chats.worker_reported_at",
+			).toBeNull();
+			delete next.kind;
+			delete next.parent_thread_id;
+			delete next.worker_reported_at;
+		}
 		if (table === "factories" && next.trust_profile === "bot") {
 			next.trust_profile = "agent";
 		}
@@ -2918,4 +2932,56 @@ test("every row stored at 0025_agent_models survives migration 0026_bots with mo
 			at,
 		},
 	]);
+});
+
+test("chats stored at 0026_bots survive migration to 0027_threads_and_workers as normal chats", async () => {
+	const dbPath = tempDbPath();
+	const old = databaseAt(dbPath, "0026_bots");
+	const at = "2026-12-30T10:00:00.000Z";
+	const botId = "77777777-7777-4777-8777-777777777777";
+	const chatId = "88888888-8888-4888-8888-888888888888";
+	const msgId = "99999999-9999-4999-8999-999999999999";
+
+	old
+		.prepare(
+			"insert into bots (id, name, profile, soul, model, home_project_id, avatar_file, avatar_media_type) values (?, ?, ?, '', 'sonnet', null, null, null)",
+		)
+		.run(
+			botId,
+			"Scout",
+			JSON.stringify({ systemPrompt: "", skills: [], mcpServers: {} }),
+		);
+	old
+		.prepare(
+			"insert into chats (id, title, bot_kind, bot_id, bot_name, project_id, repo_kind, repo_key, repo_default_branch, claude_session_id, status, error, created_at, updated_at) values (?, ?, 'bot', ?, 'Scout', null, null, null, null, 'sess-old', 'idle', null, ?, ?)",
+		)
+		.run(chatId, "Pre-threads chat", botId, at, at);
+	old
+		.prepare(
+			"insert into chat_messages (id, chat_id, role, parts, status, model, created_at) values (?, ?, 'user', ?, 'done', null, ?)",
+		)
+		.run(msgId, chatId, JSON.stringify([{ kind: "text", text: "Hello" }]), at);
+	old.close();
+
+	const server = await startFresh(dbPath);
+	const api = hc<AppType>(server.url.href).api;
+	const res = await api.chats[":chatId"].$get({ param: { chatId } });
+	expect(res.status).toBe(200);
+	if (res.status !== 200) return;
+	expect(await res.json()).toMatchObject({
+		chat: {
+			id: chatId,
+			kind: "chat",
+			title: "Pre-threads chat",
+			bot: { kind: "bot", botId, name: "Scout" },
+		},
+		messages: [{ id: msgId, role: "user" }],
+		workers: [],
+	});
+
+	const upgraded = new BetterSqlite3(dbPath, { readonly: true });
+	onTestFinished(() => {
+		upgraded.close();
+	});
+	expect(upgraded.pragma("foreign_key_check")).toEqual([]);
 });
