@@ -30,12 +30,12 @@ export function createLocalRepos(deps: {
 	const origin = async (path: string): Promise<LocalOrigin> => {
 		await stat(path).catch(() => {
 			throw new Error(
-				`Honeypot can't read the folder ${path}. Put it back or detach it from its project, then sync.`,
+				`Honey Potter can't read the folder ${path}. Put it back or detach it from its project, then sync.`,
 			);
 		});
 		const remotes = await read(path, ["remote"]).catch((error: Error) => {
 			throw new Error(
-				`Honeypot can't read the Git repository at ${path} (${error.message}). Fix what git reports, then sync.`,
+				`Honey Potter can't read the Git repository at ${path} (${error.message}). Fix what git reports, then sync.`,
 			);
 		});
 		if (!remotes.split("\n").includes("origin")) return { kind: "none" };
@@ -57,7 +57,7 @@ export function createLocalRepos(deps: {
 				throw unavailable(
 					isCode(error, "ENOENT") || isCode(error, "ENOTDIR")
 						? `There's no folder at ${path}. Check the path, then add it.`
-						: `Honeypot can't read ${path}. Give the server's user access to it, then add it.`,
+						: `Honey Potter can't read ${path}. Give the server's user access to it, then add it.`,
 				);
 			});
 			if (!found.isDirectory()) {
@@ -71,7 +71,7 @@ export function createLocalRepos(deps: {
 					throw unavailable(
 						/not a git repository/i.test(error.message)
 							? `${path} isn't a Git repository. Run git init and commit, then add it.`
-							: `Honeypot can't read the Git repository at ${path} (${error.message}). Fix what git reports, then add it.`,
+							: `Honey Potter can't read the Git repository at ${path} (${error.message}). Fix what git reports, then add it.`,
 					);
 				},
 			);

@@ -69,7 +69,7 @@ type Settled = Extract<QuestionState, { kind: "answered" | "cancelled" }>;
 
 export const askToolCall = agentToolName({ name: askToolName });
 
-const instructions = `Use ${askToolName} to ask the owner a question when you need a decision you cannot make from your brief, the code, or a sensible default, such as a choice between approaches that changes what you build. Do not ask for something you can find out yourself, and do not ask for permission to run a tool, because Honeypot asks about that by itself.
+const instructions = `Use ${askToolName} to ask the owner a question when you need a decision you cannot make from your brief, the code, or a sensible default, such as a choice between approaches that changes what you build. Do not ask for something you can find out yourself, and do not ask for permission to run a tool, because Honey Potter asks about that by itself.
 
 The call waits until the owner answers, which can take hours, and returns their answer as its result. Ask one question per call and wait for its answer before you ask the next. When the answer is one of a few known choices, list them as options, describe each in one sentence, and mark the one you recommend. Put what the owner needs to decide in context, since they may not have the code open.
 
@@ -148,7 +148,7 @@ export function createQuestions(deps: {
 			if (row === undefined || !undelivered(row)) {
 				return {
 					value: {
-						output: `Honeypot has no answer for this call. Make the ${askToolName} call again to ask.`,
+						output: `Honey Potter has no answer for this call. Make the ${askToolName} call again to ask.`,
 						isError: true,
 					},
 					events: [],

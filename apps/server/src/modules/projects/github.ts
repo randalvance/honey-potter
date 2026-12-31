@@ -19,7 +19,7 @@ export interface GitHubConfig {
 	readonly reloadToken?: () => Promise<string | undefined>;
 }
 
-/** What Honeypot copies from one GitHub issue. */
+/** What Honey Potter copies from one GitHub issue. */
 export interface GitHubIssue {
 	readonly number: number;
 	readonly title: string;
@@ -34,7 +34,7 @@ export interface GitHubIssue {
 	readonly updatedAt: string;
 }
 
-/** A pull request as Honeypot reads it. `merged` is a closed pull request that GitHub merged. */
+/** A pull request as Honey Potter reads it. `merged` is a closed pull request that GitHub merged. */
 export interface GitHubPullRequest {
 	readonly number: number;
 	/** The pull request's page on GitHub. */
@@ -42,14 +42,14 @@ export interface GitHubPullRequest {
 	readonly state: "open" | "closed" | "merged";
 }
 
-/** What Honeypot sends to open a GitHub issue on a repo. */
+/** What Honey Potter sends to open a GitHub issue on a repo. */
 export interface NewGitHubIssue {
 	readonly title: string;
 	readonly body?: string;
 	readonly labels?: readonly string[];
 }
 
-/** What Honeypot sends to open a pull request from a branch of the same repo. */
+/** What Honey Potter sends to open a pull request from a branch of the same repo. */
 export interface NewPullRequest {
 	readonly head: string;
 	readonly base: string;
@@ -103,7 +103,7 @@ export interface GitHub {
 		number: number,
 		signal?: AbortSignal,
 	): Promise<GitHubRead<GitHubIssue | undefined>>;
-	/** Opens an issue on the repo with Honeypot's server token. Agents never hold the token. */
+	/** Opens an issue on the repo with Honey Potter's server token. Agents never hold the token. */
 	openIssue(
 		repo: RepoName,
 		input: NewGitHubIssue,
@@ -229,7 +229,7 @@ export function createGitHub(config: GitHubConfig): GitHub {
 				headers: {
 					accept: "application/vnd.github+json",
 					authorization: `Bearer ${bearer}`,
-					"user-agent": "honeypot",
+					"user-agent": "honey-potter",
 					"x-github-api-version": "2022-11-28",
 				},
 				signal: AbortSignal.any([
@@ -414,7 +414,7 @@ export function createGitHub(config: GitHubConfig): GitHub {
 						ok: false,
 						failure: {
 							reason: "github_unavailable",
-							message: `${repo} has more than ${maxIssuePages * issuesPerPage} open issues, which is more than Honeypot syncs`,
+							message: `${repo} has more than ${maxIssuePages * issuesPerPage} open issues, which is more than Honey Potter syncs`,
 						},
 					};
 				}
@@ -512,7 +512,7 @@ export function createGitHub(config: GitHubConfig): GitHub {
 		async push({ gitDir, commit, repo, branch, signal }) {
 			const url = new URL(`${repo}.git`, serverRoot);
 			const pushed = async (): Promise<GitHubWrite<undefined>> => {
-				// The sign-in goes in an environment variable of Honeypot's own git, scoped to the GitHub host, and never
+				// The sign-in goes in an environment variable of Honey Potter's own git, scoped to the GitHub host, and never
 				// on a command line, in a remote URL, or in a file. No credential helper runs, so a failed sign-in fails.
 				const auth: Record<string, string> =
 					url.protocol === "file:"
@@ -559,12 +559,12 @@ export function createGitHub(config: GitHubConfig): GitHub {
 						)
 							? {
 									reason: "auth_expired",
-									message: `GitHub refused Honeypot's sign-in for the push: ${message}`,
+									message: `GitHub refused Honey Potter's sign-in for the push: ${message}`,
 								}
 							: /\[rejected\]|non-fast-forward|fetch first/i.test(message)
 								? {
 										reason: "rejected",
-										message: `${branch} on GitHub holds commits that this run does not have, and Honeypot never force-pushes`,
+										message: `${branch} on GitHub holds commits that this run does not have, and Honey Potter never force-pushes`,
 									}
 								: {
 										reason: "github_unavailable",

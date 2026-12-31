@@ -1,4 +1,4 @@
-import type { Workflow } from "@honeypot/server/api";
+import type { Workflow } from "@honey-potter/server/api";
 import { Badge, Button, PageHeader, Skeleton } from "@primepaw/ui";
 import { useQuery } from "@tanstack/react-query";
 import { PencilIcon, PlusIcon } from "lucide-react";

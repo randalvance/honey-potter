@@ -11,7 +11,7 @@ import {
 } from "../apps/server/test/github-stub.ts";
 import { e2ePorts } from "./ports.ts";
 
-interface Honeypot {
+interface AppServer {
 	readonly github: GitHubStub;
 	/** The stub runtime's gate folder. Each run holds after its edit until a test deletes its file there. */
 	readonly gateDir: string;
@@ -21,8 +21,8 @@ interface Honeypot {
 	restart(): Promise<void>;
 }
 
-export const test = base.extend<{ honeypot: Honeypot }>({
-	honeypot: [
+export const test = base.extend<{ app: AppServer }>({
+	app: [
 		// biome-ignore lint/correctness/noEmptyPattern: Playwright requires the fixtures argument to be destructured
 		async ({}, use) => {
 			const github = await startGitHubStub({
@@ -30,7 +30,7 @@ export const test = base.extend<{ honeypot: Honeypot }>({
 				"acme/web": { defaultBranch: "trunk" },
 			});
 			try {
-				const dataDir = mkdtempSync(join(tmpdir(), "honeypot-e2e-"));
+				const dataDir = mkdtempSync(join(tmpdir(), "honey-potter-e2e-"));
 				try {
 					const skillsDir = join(dataDir, "skills");
 					mkdirSync(join(skillsDir, "tdd"), { recursive: true });
@@ -43,12 +43,12 @@ export const test = base.extend<{ honeypot: Honeypot }>({
 					const workspaceDir = join(dataDir, "workspace");
 					const env = {
 						...process.env,
-						HONEYPOT_PORT: String(e2ePorts.server),
-						HONEYPOT_DB_PATH: join(dataDir, "honeypot.db"),
-						HONEYPOT_SKILLS_DIR: skillsDir,
-						HONEYPOT_WORKSPACE_DIR: workspaceDir,
-						HONEYPOT_RUNTIME: "stub",
-						HONEYPOT_STUB_GATE_DIR: gateDir,
+						HONEY_POTTER_PORT: String(e2ePorts.server),
+						HONEY_POTTER_DB_PATH: join(dataDir, "honeypot.db"),
+						HONEY_POTTER_SKILLS_DIR: skillsDir,
+						HONEY_POTTER_WORKSPACE_DIR: workspaceDir,
+						HONEY_POTTER_RUNTIME: "stub",
+						HONEY_POTTER_STUB_GATE_DIR: gateDir,
 						GITHUB_API_URL: github.config.apiUrl.href,
 						GITHUB_SERVER_URL: github.config.serverUrl.href,
 						GITHUB_TOKEN: github.config.token,
@@ -102,7 +102,7 @@ async function startServer(env: NodeJS.ProcessEnv): Promise<ChildProcess> {
 		env,
 		stdio: ["ignore", "inherit", "inherit"],
 	});
-	const health = `http://127.0.0.1:${env.HONEYPOT_PORT}/api/health`;
+	const health = `http://127.0.0.1:${env.HONEY_POTTER_PORT}/api/health`;
 	for (let attempt = 0; attempt < 100; attempt++) {
 		if (child.exitCode !== null) {
 			throw new Error(`the server exited with ${child.exitCode}`);

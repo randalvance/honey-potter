@@ -1,4 +1,4 @@
-import type { RepoInspection } from "@honeypot/server/api";
+import type { RepoInspection } from "@honey-potter/server/api";
 import { BranchRef, Button, Icon, Input, Spinner } from "@primepaw/ui";
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useState } from "react";

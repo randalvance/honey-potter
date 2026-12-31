@@ -18,7 +18,7 @@ const JsonRpcRequest = z.object({
 });
 
 /**
- * Serves one session's Honeypot tools as an MCP server over HTTP on loopback, for Claude Code to connect to at boot.
+ * Serves one session's Honey Potter tools as an MCP server over HTTP on loopback, for Claude Code to connect to at boot.
  * The sandbox closes the network to the agent's commands, loopback included, so only Claude Code reaches it,
  * and the token keeps out every other process on the machine.
  */
@@ -70,7 +70,7 @@ export async function serveTools(set: AgentToolSet): Promise<ToolServer> {
 			response.writeHead(401).end();
 			return;
 		}
-		// Honeypot sends nothing unasked, so there is no stream to open with GET.
+		// Honey Potter sends nothing unasked, so there is no stream to open with GET.
 		if (request.method !== "POST") {
 			response.writeHead(405, { allow: "POST" }).end();
 			return;

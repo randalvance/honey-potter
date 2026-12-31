@@ -50,7 +50,7 @@ test("CORS allows only the Tauri desktop origins and rejects web origins", async
 	expect(rejected.headers.get("access-control-allow-origin")).toBeNull();
 });
 
-test("main.ts stops when stdin closes under HONEYPOT_EXIT_ON_STDIN_EOF=1", async () => {
+test("main.ts stops when stdin closes under HONEY_POTTER_EXIT_ON_STDIN_EOF=1", async () => {
 	const port = await freePort();
 	const dbPath = tempDbPath();
 	const mainPath = fileURLToPath(new URL("../src/main.ts", import.meta.url));
@@ -58,10 +58,10 @@ test("main.ts stops when stdin closes under HONEYPOT_EXIT_ON_STDIN_EOF=1", async
 		stdio: ["pipe", "pipe", "pipe"],
 		env: {
 			...process.env,
-			HONEYPOT_PORT: String(port),
-			HONEYPOT_DB_PATH: dbPath,
-			HONEYPOT_RUNTIME: "stub",
-			HONEYPOT_EXIT_ON_STDIN_EOF: "1",
+			HONEY_POTTER_PORT: String(port),
+			HONEY_POTTER_DB_PATH: dbPath,
+			HONEY_POTTER_RUNTIME: "stub",
+			HONEY_POTTER_EXIT_ON_STDIN_EOF: "1",
 		},
 	});
 	onTestFinished(() => {

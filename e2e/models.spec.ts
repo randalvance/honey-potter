@@ -111,7 +111,7 @@ test("agent model picker and app-wide default model save, reload, and degrade gr
 
 test("run transcript, finish report, and chat show the model used and any model fallback", async ({
 	page,
-	honeypot,
+	app,
 }) => {
 	// Seed project, two agents (haiku + sonnet), and one retired-model agent.
 	const projectRes = await page.request.post("/api/projects", {
@@ -146,7 +146,7 @@ test("run transcript, finish report, and chat show the model used and any model 
 	const { run: fallbackRun } = await runRes.json();
 	await expect
 		.poll(async () => {
-			rmSync(stubGateFile(honeypot.gateDir, fallbackRun.id), { force: true });
+			rmSync(stubGateFile(app.gateDir, fallbackRun.id), { force: true });
 			const r = await (
 				await page.request.get(`/api/runs/${fallbackRun.id}`)
 			).json();
@@ -160,7 +160,7 @@ test("run transcript, finish report, and chat show the model used and any model 
 	await expect(page.getByText("Model: claude-opus-5-5")).toBeVisible();
 
 	// 2. Factory workflow run shows each step's model in the finish report and transcript.
-	honeypot.github.issues("acme/api").push({
+	app.github.issues("acme/api").push({
 		number: 1,
 		title: "Show step models",
 		body: "Implement and review on two models.",
@@ -205,7 +205,7 @@ test("run transcript, finish report, and chat show the model used and any model 
 			);
 			if (!candidate) return "";
 			factoryRunId = candidate.id;
-			rmSync(stubGateFile(honeypot.gateDir, candidate.id), { force: true });
+			rmSync(stubGateFile(app.gateDir, candidate.id), { force: true });
 			return candidate.state.kind;
 		})
 		.toBe("succeeded");
@@ -237,7 +237,7 @@ test("run transcript, finish report, and chat show the model used and any model 
 	const { chat } = await chatRes.json();
 	await expect
 		.poll(async () => {
-			rmSync(`${honeypot.gateDir}/chat-${chat.id}.held`, { force: true });
+			rmSync(`${app.gateDir}/chat-${chat.id}.held`, { force: true });
 			const detail = await (
 				await page.request.get(`/api/chats/${chat.id}`)
 			).json();

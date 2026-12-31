@@ -99,7 +99,7 @@ async function serve() {
 
 type Served = Awaited<ReturnType<typeof serve>>;
 
-/** Runs one chat turn with the stub runtime and returns each Honeypot tool call with its result. */
+/** Runs one chat turn with the stub runtime and returns each Honey Potter tool call with its result. */
 async function chat(
 	{ api }: Served,
 	json: Parameters<Served["api"]["chats"]["$post"]>[0]["json"],

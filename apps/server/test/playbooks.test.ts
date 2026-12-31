@@ -344,13 +344,13 @@ test(
 		const briefs = await deliveredBriefs(api, run.id);
 		expect(briefs.get(0)).toContain("# Playbook brief (Bug fix)");
 		expect(briefs.get(0)).toContain(
-			"Written by the owner in Honeypot for the Implement step:",
+			"Written by the owner in Honey Potter for the Implement step:",
 		);
 		expect(briefs.get(0)).toContain(briefOf(bugFixPlaybook, "implement"));
 
 		expect(briefs.get(1)).toContain("# Playbook brief (Bug fix)");
 		expect(briefs.get(1)).toContain(
-			"Written by the owner in Honeypot for the Review step:",
+			"Written by the owner in Honey Potter for the Review step:",
 		);
 		expect(briefs.get(1)).toContain(briefOf(bugFixPlaybook, "review"));
 

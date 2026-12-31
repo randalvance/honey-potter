@@ -1,4 +1,4 @@
-import type { TranscriptPart } from "@honeypot/server/api";
+import type { TranscriptPart } from "@honey-potter/server/api";
 import {
 	MessageResponse,
 	Reasoning,

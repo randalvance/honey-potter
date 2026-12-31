@@ -169,14 +169,14 @@ test(
 			await git(worktree, "log", "-1", "--format=%an <%ae>%n%cn <%ce>"),
 			"the agent authored and committed it",
 		).toBe(
-			`Scout <${bot.id}@bots.honeypot.invalid>\nScout <${bot.id}@bots.honeypot.invalid>`,
+			`Scout <${bot.id}@bots.honey-potter.invalid>\nScout <${bot.id}@bots.honey-potter.invalid>`,
 		);
 		expect(
 			await git(
 				worktree,
 				"log",
 				"-1",
-				"--format=%s%n%(trailers:key=Honeypot-Run,valueonly)",
+				"--format=%s%n%(trailers:key=Honey-Potter-Run,valueonly)",
 			),
 		).toBe(`add a line to the README\n${run.id}`);
 		expect(await git(worktree, "status", "--porcelain")).toBe("");

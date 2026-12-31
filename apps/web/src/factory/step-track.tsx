@@ -7,7 +7,7 @@ import type {
 	Step,
 	StepId,
 	Workflow,
-} from "@honeypot/server/api";
+} from "@honey-potter/server/api";
 import { cn } from "@primepaw/ui";
 import {
 	CircleIcon,

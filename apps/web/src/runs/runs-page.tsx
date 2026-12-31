@@ -5,7 +5,7 @@ import type {
 	Run,
 	RunId,
 	RunState,
-} from "@honeypot/server/api";
+} from "@honey-potter/server/api";
 import {
 	Badge,
 	Button,

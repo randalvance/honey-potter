@@ -182,7 +182,7 @@ test(
 );
 
 test(
-	"a task blocked after its fix rounds reports the rounds it used and Honeypot's reason, and not the visit nobody started",
+	"a task blocked after its fix rounds reports the rounds it used and Honey Potter's reason, and not the visit nobody started",
 	async () => {
 		const github = await gitHub([
 			ready(
@@ -367,7 +367,7 @@ test(
 	timeout,
 );
 
-test("reports of a task Honeypot does not have are not found", async () => {
+test("reports of a task Honey Potter does not have are not found", async () => {
 	const github = await gitHub([ready(1, "Add a footer")]);
 	const { api, server } = await serve(github);
 	const { factory } = await factoryOn(api, server.url);
@@ -383,7 +383,7 @@ test("reports of a task Honeypot does not have are not found", async () => {
 });
 
 test(
-	"a task whose implementer reported failed is blocked with Honeypot's reason only, and the agent's note stays in the look back",
+	"a task whose implementer reported failed is blocked with Honey Potter's reason only, and the agent's note stays in the look back",
 	async () => {
 		const github = await gitHub([
 			ready(

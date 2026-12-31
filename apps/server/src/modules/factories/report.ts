@@ -52,7 +52,7 @@ export type ReportOutcome =
 			readonly head: string;
 			readonly pullRequest: PullRequest;
 	  }
-	/** `message` is Honeypot's. It is left out when the agent's own failed report is the reason, because that note is in `lookBack`. */
+	/** `message` is Honey Potter's. It is left out when the agent's own failed report is the reason, because that note is in `lookBack`. */
 	| {
 			readonly kind: "blocked";
 			readonly reason: RunFailure;

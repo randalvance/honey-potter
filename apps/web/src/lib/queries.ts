@@ -15,8 +15,8 @@ import type {
 	StoredTranscriptPart,
 	TaskId,
 	WorkflowId,
-} from "@honeypot/server/api";
-import type { StreamStatus } from "@honeypot/server/events";
+} from "@honey-potter/server/api";
+import type { StreamStatus } from "@honey-potter/server/events";
 import {
 	type QueryClient,
 	type QueryKey,

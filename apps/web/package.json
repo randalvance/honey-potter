@@ -1,5 +1,5 @@
 {
-	"name": "@honeypot/web",
+	"name": "@honey-potter/web",
 	"private": true,
 	"type": "module",
 	"scripts": {
@@ -9,7 +9,7 @@
 		"test": "vitest run"
 	},
 	"dependencies": {
-		"@honeypot/server": "workspace:*",
+		"@honey-potter/server": "workspace:*",
 		"@primepaw/ui": "workspace:*",
 		"@tanstack/react-query": "5.105.0",
 		"@tauri-apps/plugin-dialog": "2.9.0",

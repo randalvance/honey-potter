@@ -6,7 +6,7 @@ import type {
 	ProjectSummary,
 	StepId,
 	TrustProfile,
-} from "@honeypot/server/api";
+} from "@honey-potter/server/api";
 import {
 	Button,
 	cn,

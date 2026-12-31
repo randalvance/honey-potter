@@ -704,7 +704,7 @@ test("unsupported npm/pnpm versions refuse installs with a clear message instead
 		requireSandbox: false,
 	});
 	expect(corepackRefused.exitCode).toBe(1);
-	expect(corepackRefused.output).toContain("Honeypot refused corepack");
+	expect(corepackRefused.output).toContain("Honey Potter refused corepack");
 });
 
 test("project settings, setup command failure blocking, setup success logging, and runsCanInstallPackages off work end to end", async () => {
@@ -894,7 +894,7 @@ test("project settings, setup command failure blocking, setup success logging, a
 }, 30_000);
 
 test.skipIf(platform() !== "darwin")(
-	"macOS Seatbelt sandbox blocks local port binding and blocks reaching Honeypot's own server port",
+	"macOS Seatbelt sandbox blocks local port binding and blocks reaching Honey Potter's own server port",
 	async () => {
 		const server = await startFresh(tempDbPath());
 		const apiPort = Number(server.url.port);

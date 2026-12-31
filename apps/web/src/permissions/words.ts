@@ -10,7 +10,7 @@ import type {
 	PermissionSubject,
 	RuleScope,
 	TrustProfile,
-} from "@honeypot/server/api";
+} from "@honey-potter/server/api";
 
 export const trustProfileWords: Record<TrustProfile, string> = {
 	bot: "Bot's own levels",
@@ -31,12 +31,12 @@ export const companionActionWords: Record<
 		label: "Create a task",
 		verb: "create a task",
 		description:
-			"Open a GitHub issue on a project repo and sync it into Honeypot.",
+			"Open a GitHub issue on a project repo and sync it into Honey Potter.",
 	},
 	assign_task: {
 		label: "Assign a task to a bot",
 		verb: "assign a task to a bot",
-		description: "Assign or unassign a task in Honeypot.",
+		description: "Assign or unassign a task in Honey Potter.",
 	},
 	set_task_playbook: {
 		label: "Set a task's playbook",
@@ -131,7 +131,7 @@ const baseWords: Record<string, KindWords> = {
 	},
 	other: {
 		label: "Other tools",
-		description: "A tool Honeypot does not know.",
+		description: "A tool Honey Potter does not know.",
 		verb: "use a tool",
 		rule: "use tools matching",
 	},

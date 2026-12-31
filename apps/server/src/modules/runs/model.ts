@@ -188,7 +188,7 @@ export interface Run {
 	/** The bot as it was when the run started. A run outlives a renamed or deleted bot. */
 	readonly bot: BotSummary;
 	readonly brief: string;
-	/** The run's own branch in Honeypot's clone. Honeypot pushes it to GitHub once a factory run succeeds, and never for a run started by hand. */
+	/** The run's own branch in Honey Potter's clone. Honey Potter pushes it to GitHub once a factory run succeeds, and never for a run started by hand. */
 	readonly branch: string;
 	/** The run's own worktree on the server's disk. It stays after the run ends. */
 	readonly worktree: string;

@@ -1,4 +1,4 @@
-import type { PermissionDecision } from "@honeypot/server/api";
+import type { PermissionDecision } from "@honey-potter/server/api";
 import { Badge } from "@primepaw/ui";
 import { Link } from "react-router";
 import {

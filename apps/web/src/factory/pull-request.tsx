@@ -1,4 +1,4 @@
-import type { PullRequest, RunId } from "@honeypot/server/api";
+import type { PullRequest, RunId } from "@honey-potter/server/api";
 import { Badge, Button, cn, toast } from "@primepaw/ui";
 import { useMutation } from "@tanstack/react-query";
 import {
@@ -18,7 +18,7 @@ const stepWords = {
 	open: "Opening the pull request failed",
 } as const;
 
-/** One line for a finished task's pull request: a link with its number and GitHub state, or where Honeypot is with it. */
+/** One line for a finished task's pull request: a link with its number and GitHub state, or where Honey Potter is with it. */
 export function PullRequestBadge({
 	pullRequest,
 	className,
@@ -102,7 +102,7 @@ export function PullRequestStatus({
 				<div className="flex flex-col gap-1.5">
 					<p className="text-xs text-muted-foreground">
 						Review and merge it on GitHub. Merging closes the issue, and the
-						next sync moves the task to done. Honeypot never merges.
+						next sync moves the task to done. Honey Potter never merges.
 					</p>
 					<Button variant="outline" size="sm" className="self-start" asChild>
 						<a href={pullRequest.url} target="_blank" rel="noreferrer">
@@ -117,7 +117,7 @@ export function PullRequestStatus({
 		case "opening":
 			return (
 				<p className="text-xs text-muted-foreground">
-					Honeypot is pushing the branch and opening a pull request with
+					Honey Potter is pushing the branch and opening a pull request with
 					&ldquo;Closes&rdquo; and the issue number in it.
 				</p>
 			);
@@ -128,7 +128,7 @@ export function PullRequestStatus({
 					<p className="text-xs text-muted-foreground">
 						{pullRequest.state === "failed"
 							? `${stepWords[pullRequest.step]}: ${pullRequest.message}. Retry pushes the same commit again and never runs the bot.`
-							: "This task finished before Honeypot opened pull requests. Honeypot pushes its branch and opens one when you ask."}
+							: "This task finished before Honey Potter opened pull requests. Honey Potter pushes its branch and opens one when you ask."}
 					</p>
 					<FormError error={open.error} />
 					<Button
@@ -160,7 +160,7 @@ function useOpenPullRequest() {
 			),
 		onSuccess: () =>
 			toast("Opening the pull request", {
-				description: "Honeypot pushes the branch, then opens it on GitHub.",
+				description: "Honey Potter pushes the branch, then opens it on GitHub.",
 			}),
 		onError: (error) => toast.error(error.message),
 	});

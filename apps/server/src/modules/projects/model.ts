@@ -189,7 +189,7 @@ export interface ProjectRunSettings {
 	/** Whether npm install scripts may run in this project's runs. Default false. pnpm keeps its own default. */
 	readonly allowNpmInstallScripts: boolean;
 	/**
-	 * Command Honeypot runs in the worktree before the first step under the same limits.
+	 * Command Honey Potter runs in the worktree before the first step under the same limits.
 	 * `null` detects a default from the repo's lockfile; `""` disables setup.
 	 */
 	readonly setupCommand: string | null;
@@ -202,7 +202,7 @@ export const defaultProjectRunSettings: ProjectRunSettings = {
 };
 
 export interface ProjectRunLimits {
-	/** Registries Honeypot allows for runs of this project, always starting with `registry.npmjs.org`. */
+	/** Registries Honey Potter allows for runs of this project, always starting with `registry.npmjs.org`. */
 	readonly allowedRegistries: readonly string[];
 	/** Setup command detected from the project's lockfile, when one is readable, else `null`. */
 	readonly detectedSetupCommand: string | null;

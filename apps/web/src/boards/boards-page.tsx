@@ -1,4 +1,8 @@
-import type { Board, BoardSummary, ProjectSummary } from "@honeypot/server/api";
+import type {
+	Board,
+	BoardSummary,
+	ProjectSummary,
+} from "@honey-potter/server/api";
 import {
 	Button,
 	cn,

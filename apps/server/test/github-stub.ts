@@ -80,7 +80,7 @@ export async function startGitHubStub(
 	repos: Record<string, StubRepo>,
 ): Promise<GitHubStub> {
 	const token = randomUUID();
-	const gitRoot = await mkdtemp(join(tmpdir(), "honeypot-git-"));
+	const gitRoot = await mkdtemp(join(tmpdir(), "honey-potter-git-"));
 	await Promise.all(
 		Object.entries(repos).flatMap(([fullName, repo]) =>
 			"defaultBranch" in repo && !repo.unclonable

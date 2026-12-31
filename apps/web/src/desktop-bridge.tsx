@@ -1,4 +1,4 @@
-import type { PermissionRequest, Question } from "@honeypot/server/api";
+import type { PermissionRequest, Question } from "@honey-potter/server/api";
 import { Badge, Button } from "@primepaw/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -94,12 +94,12 @@ export function DesktopGate({ children }: { children: ReactNode }) {
 			<div className="flex min-h-svh items-center justify-center p-6">
 				<div className="flex max-w-md flex-col gap-2 rounded-xl border bg-card p-6 text-center">
 					<h1 className="font-heading text-lg font-semibold">
-						Starting Honeypot
+						Starting Honey Potter
 					</h1>
 					<p className="text-sm text-muted-foreground">
 						{port === undefined
-							? "Connecting to the local Honeypot server."
-							: `Starting the local Honeypot server on 127.0.0.1:${port}.`}
+							? "Connecting to the local Honey Potter server."
+							: `Starting the local Honey Potter server on 127.0.0.1:${port}.`}
 					</p>
 				</div>
 			</div>
@@ -110,7 +110,7 @@ export function DesktopGate({ children }: { children: ReactNode }) {
 		const title =
 			state.kind === "node_missing"
 				? "Node.js not found"
-				: "Honeypot server could not start";
+				: "Honey Potter server could not start";
 		const handleRetry = () => {
 			setRetrying(true);
 			void retryDesktopServer()
@@ -132,7 +132,7 @@ export function DesktopGate({ children }: { children: ReactNode }) {
 							Install Node.js 22.22 or later (for example with Homebrew or nvm),
 							or set{" "}
 							<code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">
-								HONEYPOT_NODE_PATH
+								HONEY_POTTER_NODE_PATH
 							</code>{" "}
 							to your Node binary, then retry.
 						</p>
@@ -233,7 +233,7 @@ export function DesktopAttachedNotice() {
 		<Badge
 			role="status"
 			variant="secondary"
-			title={`Connected to the Honeypot server already running at ${state.serverUrl}. Quitting this app leaves that server running.`}
+			title={`Connected to the Honey Potter server already running at ${state.serverUrl}. Quitting this app leaves that server running.`}
 		>
 			Using running server :{state.port}
 		</Badge>

@@ -74,10 +74,10 @@ interface Stage {
 /**
  * A run appends the brief to `README.md` and never runs git. A chat turn reports its folders and the Git repo that git finds from its working directory.
  * Each further line of the brief or prompt is one tool call, and every call passes the permission check first:
- * `bash <command>`, `edit <path> <text>`, `read <path>`, `fetch <url>`, `mcp <server> <tool> <json>`, `tool <name> <json>` for a Honeypot tool,
+ * `bash <command>`, `edit <path> <text>`, `read <path>`, `fetch <url>`, `mcp <server> <tool> <json>`, `tool <name> <json>` for a Honey Potter tool,
  * and `subagent bash <command>` for a call from a subagent. `bash hold <name>` is a command that runs until `<gateDir>/<id>-<name>.held` is deleted. `bash drift <command>` is a command the session makes with another input when it makes it again after a restart.
  * A session that the check stops ends `waiting` and resumes from its scratch folder. While `<gateDir>/<id>.resume.held` exists, a resume waits before its first call.
- * A resume with no prompt makes the waiting call again under its id, a Honeypot tool's call included. A resume with a prompt appends it to `stub-prompts.log` in the scratch folder and makes the waiting call again under a new id.
+ * A resume with no prompt makes the waiting call again under its id, a Honey Potter tool's call included. A resume with a prompt appends it to `stub-prompts.log` in the scratch folder and makes the waiting call again under a new id.
  * A brief `fail: <message>` ends the session failed after its calls.
  * In a run that follows a workflow, a line `@<step> <call>` is a call of that step's visits only, and `@<step>#<n> <call>` of its nth visit only.
  * A session that offers report_outcome and whose script does not call it reports the first outcome its step offers, as its last call.

@@ -10,7 +10,7 @@ import { allowEdits, expect, test } from "./fixtures.ts";
 
 test("multi-turn chat streams live parts, persists across reload, and stops cleanly", async ({
 	page,
-	honeypot,
+	app,
 }) => {
 	await page.goto("/chat");
 	await expect(page.getByRole("status", { name: "Event stream" })).toHaveText(
@@ -23,7 +23,7 @@ test("multi-turn chat streams live parts, persists across reload, and stops clea
 
 	await expect(page).toHaveURL(/\/chat\/[^/]+$/);
 	const chatId = page.url().split("/").at(-1) as ChatId;
-	const gate = stubChatGateFile(honeypot.gateDir, chatId);
+	const gate = stubChatGateFile(app.gateDir, chatId);
 	await expect.poll(() => existsSync(gate)).toBe(true);
 
 	const threadHeader = page.locator("main header");
@@ -68,7 +68,7 @@ test("multi-turn chat streams live parts, persists across reload, and stops clea
 test("a run started by hand streams its live transcript, and cancels when held", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
 	const projectResponse = await request.post("/api/projects", {
 		data: { name: "Checkout", repos: ["acme/api"] },
@@ -99,7 +99,7 @@ test("a run started by hand streams its live transcript, and cancels when held",
 
 	await expect(page).toHaveURL(/\/runs\/[^/]+$/);
 	const firstRunId = page.url().split("/").at(-1) as RunId;
-	const firstGate = stubGateFile(honeypot.gateDir, firstRunId);
+	const firstGate = stubGateFile(app.gateDir, firstRunId);
 	await expect.poll(() => existsSync(firstGate)).toBe(true);
 
 	const runHeader = page.locator("main header");
@@ -129,7 +129,7 @@ test("a run started by hand streams its live transcript, and cancels when held",
 	await expect(page).not.toHaveURL(new RegExp(`/runs/${firstRunId}$`));
 	await expect(page).toHaveURL(/\/runs\/[^/]+$/);
 	const secondRunId = page.url().split("/").at(-1) as RunId;
-	const secondGate = stubGateFile(honeypot.gateDir, secondRunId);
+	const secondGate = stubGateFile(app.gateDir, secondRunId);
 	await expect.poll(() => existsSync(secondGate)).toBe(true);
 
 	await page.getByRole("button", { name: "Cancel run" }).click();

@@ -1,4 +1,4 @@
-import type { ChatId } from "@honeypot/server/api";
+import type { ChatId } from "@honey-potter/server/api";
 import {
 	Badge,
 	Button,

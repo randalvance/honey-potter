@@ -1,7 +1,7 @@
 {
 	"$schema": "../gen/schemas/desktop-schema.json",
 	"identifier": "main-window",
-	"description": "Minimal capability for Honeypot's main window: local Tauri event subscriptions and the native folder picker.",
+	"description": "Minimal capability for Honey Potter's main window: local Tauri event subscriptions and the native folder picker.",
 	"windows": ["main"],
 	"permissions": ["core:event:default", "dialog:allow-open"]
 }

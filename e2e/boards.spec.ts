@@ -37,10 +37,10 @@ const column = (page: Page, name: string) =>
 test("a board syncs GitHub issues into the columns their labels name, read-only, and a person assigns a bot", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
 	await seed(request);
-	honeypot.github.issues("acme/api").push(
+	app.github.issues("acme/api").push(
 		{
 			number: 1,
 			title: "Gift card is not applied",
@@ -50,7 +50,7 @@ test("a board syncs GitHub issues into the columns their labels name, read-only,
 		},
 		{ number: 2, title: "Epic: faster checkout", labels: ["epic"] },
 	);
-	honeypot.github
+	app.github
 		.issues("acme/web")
 		.push({ number: 1, title: "Dark mode flickers" });
 
@@ -91,11 +91,11 @@ test("a board syncs GitHub issues into the columns their labels name, read-only,
 	await page.getByRole("button", { name: "Gift card is not applied" }).click();
 	await expect(page).toHaveURL(/\/boards\/[^/]+\/tasks\/[^/]+$/);
 	const sheet = page.getByRole("dialog", { name: "Gift card is not applied" });
-	const honeypotPart = sheet.getByRole("region", { name: "In Honeypot" });
-	await expect(honeypotPart).toContainText("Ready");
-	await expect(honeypotPart).toContainText('From the label "status: ready".');
+	const localPart = sheet.getByRole("region", { name: "In Honey Potter" });
+	await expect(localPart).toContainText("Ready");
+	await expect(localPart).toContainText('From the label "status: ready".');
 	await expect(
-		honeypotPart.getByRole("combobox"),
+		localPart.getByRole("combobox"),
 		"the only control is the bot",
 	).toHaveCount(1);
 	const issue = sheet.getByRole("region", { name: "From GitHub" });
@@ -114,7 +114,7 @@ test("a board syncs GitHub issues into the columns their labels name, read-only,
 	).toBe(0);
 	expect(await page.evaluate(() => "__xss" in window)).toBe(false);
 
-	await sheet.getByRole("combobox", { name: "Honeypot bot" }).click();
+	await sheet.getByRole("combobox", { name: "Honey Potter bot" }).click();
 	await page.getByRole("option", { name: "Scout" }).click();
 	await expect(page.getByText("Assigned api#1 to Scout")).toBeVisible();
 	await expect(
@@ -136,7 +136,7 @@ test("a board syncs GitHub issues into the columns their labels name, read-only,
 	await page.getByRole("menuitemradio", { name: "Scout" }).click();
 	await expect(page.getByText("Assigned api#2 to Scout")).toBeVisible();
 
-	const before = honeypot.github.requests.length;
+	const before = app.github.requests.length;
 	await page.getByRole("button", { name: "Board actions" }).click();
 	await page.getByRole("menuitem", { name: "Edit board" }).click();
 	const edit = page.getByRole("dialog", { name: "Edit board" });
@@ -152,9 +152,9 @@ test("a board syncs GitHub issues into the columns their labels name, read-only,
 		column(page, "In progress"),
 		"saving the labels moves the ticket with no sync",
 	).toContainText("Epic: faster checkout");
-	expect(honeypot.github.requests.length).toBe(before);
+	expect(app.github.requests.length).toBe(before);
 
-	const [giftCard] = honeypot.github.issues("acme/api");
+	const [giftCard] = app.github.issues("acme/api");
 	if (!giftCard) throw new Error("no issue");
 	giftCard.state = "closed";
 	await page.getByRole("button", { name: "Sync now" }).click();
@@ -166,12 +166,12 @@ test("a board syncs GitHub issues into the columns their labels name, read-only,
 		"closing the issue keeps the bot",
 	).toContainText("Scout");
 
-	honeypot.github.expireToken(true);
+	app.github.expireToken(true);
 	await page.getByRole("button", { name: "Sync now" }).click();
 	const alert = page.getByRole("alert").filter({ hasText: "sign-in expired" });
 	await expect(alert).toContainText("gh auth login");
 	await expect(page.getByRole("article")).toHaveCount(3);
-	honeypot.github.expireToken(false);
+	app.github.expireToken(false);
 	await alert.getByRole("button", { name: "Sync again" }).click();
 	await expect(alert).toHaveCount(0);
 
@@ -184,10 +184,10 @@ test("a board syncs GitHub issues into the columns their labels name, read-only,
 test("a board whose labels match nothing says so, and offers the labels its tickets carry", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
 	const { api } = await seed(request);
-	honeypot.github
+	app.github
 		.issues("acme/api")
 		.push({ number: 1, title: "Uses other labels", labels: ["doing"] });
 	const created = await request.post("/api/boards", {
@@ -225,9 +225,9 @@ test("a board whose labels match nothing says so, and offers the labels its tick
 test("a board on a local repo says why nothing syncs, and syncs the GitHub repo its origin names once it has one", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
-	const dir = mkdtempSync(join(tmpdir(), "honeypot-e2e-folder-"));
+	const dir = mkdtempSync(join(tmpdir(), "honey-potter-e2e-folder-"));
 	try {
 		const folder = join(realpathSync(dir), "finance-app");
 		await initRepo(folder, "main");
@@ -249,7 +249,7 @@ test("a board on a local repo says why nothing syncs, and syncs the GitHub repo 
 			},
 		});
 		const { board } = (await created.json()) as { board: { id: string } };
-		honeypot.github
+		app.github
 			.issues("acme/api")
 			.push({ number: 7, title: "Budget totals drift" });
 
@@ -271,7 +271,7 @@ test("a board on a local repo says why nothing syncs, and syncs the GitHub repo 
 			"remote",
 			"add",
 			"origin",
-			new URL("acme/api.git", honeypot.github.config.serverUrl).href,
+			new URL("acme/api.git", app.github.config.serverUrl).href,
 		);
 		await page.getByRole("button", { name: "Sync now" }).first().click();
 		await expect(page.getByText("Synced Finance: 1 new")).toBeVisible();
@@ -289,13 +289,13 @@ test("a board on a local repo says why nothing syncs, and syncs the GitHub repo 
 test("a bot in a chat on a linked project lists that project's tickets", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
 	const { api, web } = await seed(request);
-	honeypot.github
+	app.github
 		.issues("acme/api")
 		.push({ number: 7, title: "Refund rounding", labels: ["status: ready"] });
-	honeypot.github
+	app.github
 		.issues("acme/web")
 		.push({ number: 9, title: "Another project's ticket" });
 	const created = await request.post("/api/boards", {
@@ -323,7 +323,7 @@ test("a bot in a chat on a linked project lists that project's tickets", async (
 	await page.getByRole("button", { name: "Submit" }).click();
 	await expect(page).toHaveURL(/\/chat\/[^/]+$/);
 	const chatId = page.url().split("/").at(-1) as ChatId;
-	const gate = stubChatGateFile(honeypot.gateDir, chatId);
+	const gate = stubChatGateFile(app.gateDir, chatId);
 	await expect.poll(() => existsSync(gate)).toBe(true);
 	await rm(gate);
 	await expect(page.locator("main header")).toContainText("Idle");

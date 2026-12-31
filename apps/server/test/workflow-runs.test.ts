@@ -47,7 +47,7 @@ async function ended(api: Api, runId: RunId): Promise<Run> {
 	});
 }
 
-/** The README as the run's commit `head` left it, read from Honeypot's clone. */
+/** The README as the run's commit `head` left it, read from Honey Potter's clone. */
 function readmeAt(dbPath: string, head: string): Promise<string> {
 	return git(
 		join(dirname(dbPath), "workspace", "repos", "acme", "api.git"),

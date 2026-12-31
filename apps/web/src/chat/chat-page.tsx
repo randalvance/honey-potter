@@ -9,7 +9,7 @@ import type {
 	ProjectId,
 	Question,
 	RepoKey,
-} from "@honeypot/server/api";
+} from "@honey-potter/server/api";
 import {
 	Badge,
 	Button,

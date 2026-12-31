@@ -185,7 +185,7 @@ export interface Factories {
 	/** What the Inbox lists from every factory. */
 	inbox(): FactoryInbox;
 	/**
-	 * A finish report for each of the task's factory runs that ended, from any factory, newest first. A task Honeypot
+	 * A finish report for each of the task's factory runs that ended, from any factory, newest first. A task Honey Potter
 	 * does not have is `not_found`.
 	 */
 	reports(id: FactoryId, taskId: TaskId): FinishReport[];
@@ -221,7 +221,7 @@ export const defaultCuratorPassMs = 5 * 60_000;
 /** How long past its limit a running pass waits before another wake takes it for a stopped process's. */
 const staleGraceMs = 60_000;
 
-const stalePass = "Honeypot stopped during the pass";
+const stalePass = "Honey Potter stopped during the pass";
 
 export const defaultSyncEveryMs = 10 * 60_000;
 
@@ -2407,7 +2407,7 @@ export function createFactories(deps: {
 		if (timeout.aborted) {
 			failure = `the pass ran past its limit of ${Math.round(curatorPassMs / 1000)} seconds`;
 		} else if (stop.aborted) {
-			failure = "Honeypot stopped during the pass";
+			failure = "Honey Potter stopped during the pass";
 		}
 		await rm(dir, { recursive: true, force: true }).catch(() => {});
 		try {

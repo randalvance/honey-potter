@@ -54,7 +54,7 @@ const samplePng = Buffer.from([
 
 test("a bot thread always accepts messages, saves bot memory, spawns a worker chat under its project with bot avatar badge, and receives the worker report back", async ({
 	page,
-	honeypot,
+	app,
 }, testInfo) => {
 	// Seed project Checkout so the bot can use it as its home project.
 	const projectRes = await page.request.post("/api/projects", {
@@ -95,7 +95,7 @@ test("a bot thread always accepts messages, saves bot memory, spawns a worker ch
 	);
 
 	const threadId = page.url().split("/").at(-1) as ChatId;
-	const threadGate = stubChatGateFile(honeypot.gateDir, threadId);
+	const threadGate = stubChatGateFile(app.gateDir, threadId);
 	await expect.poll(() => existsSync(threadGate)).toBe(true);
 	await expect(page.locator("main header")).toContainText("Running");
 
@@ -151,7 +151,7 @@ test("a bot thread always accepts messages, saves bot memory, spawns a worker ch
 	await expectNoViolations(page, testInfo, "worker-chat-default");
 
 	// Release the worker's turn so it finishes and reports back to the thread.
-	const workerGate = stubChatGateFile(honeypot.gateDir, workerId);
+	const workerGate = stubChatGateFile(app.gateDir, workerId);
 	await expect.poll(() => existsSync(workerGate)).toBe(true);
 	await rm(workerGate);
 	await expect(workerHeader).toContainText("Idle");

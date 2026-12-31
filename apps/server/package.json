@@ -1,5 +1,5 @@
 {
-	"name": "@honeypot/server",
+	"name": "@honey-potter/server",
 	"private": true,
 	"type": "module",
 	"exports": {

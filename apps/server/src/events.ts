@@ -85,7 +85,7 @@ export const ServerEvent = z.discriminatedUnion("type", [
 		reason: z.string(),
 		source: z.enum(["proxy", "tool"]),
 	}),
-	/** A run's requested model was unavailable when the session started, so Honeypot fell back to another model. */
+	/** A run's requested model was unavailable when the session started, so Honey Potter fell back to another model. */
 	z.object({
 		type: z.literal("run.model.fallback"),
 		runId: RunId,
@@ -127,7 +127,7 @@ export const ServerEvent = z.discriminatedUnion("type", [
 		paused: z.boolean().optional(),
 		budgetKeptGoing: z.boolean().optional(),
 	}),
-	/** Honeypot pushed a finished factory run's branch and opened its pull request, failed to, read a new state of it from GitHub, or a person asked it to try again. */
+	/** Honey Potter pushed a finished factory run's branch and opened its pull request, failed to, read a new state of it from GitHub, or a person asked it to try again. */
 	z.object({ type: z.literal("pull_request.changed"), runId: RunId }),
 	/** The levels or rules of the companion or one bot changed. */
 	z.object({

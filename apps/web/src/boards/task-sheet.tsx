@@ -4,7 +4,7 @@ import type {
 	ProjectSummary,
 	TaskActivity,
 	TaskId,
-} from "@honeypot/server/api";
+} from "@honey-potter/server/api";
 import {
 	AgentAvatar,
 	Badge,
@@ -64,7 +64,7 @@ export function useAssign() {
 					: `${ticketRef(task)} is unassigned`,
 				{
 					description:
-						"Recorded in Honeypot only, and the GitHub issue is unchanged. If the board's factory is on and the task is in ready, the factory starts a run for it.",
+						"Recorded in Honey Potter only, and the GitHub issue is unchanged. If the board's factory is on and the task is in ready, the factory starts a run for it.",
 				},
 			),
 		onError: (error) => toast.error(error.message),
@@ -130,9 +130,9 @@ function TaskBody({
 			</SheetHeader>
 
 			<div className="space-y-6 p-4">
-				<section aria-label="In Honeypot" className="space-y-3">
+				<section aria-label="In Honey Potter" className="space-y-3">
 					<div className="flex items-center justify-between gap-2">
-						<h3 className="text-sm font-semibold">In Honeypot</h3>
+						<h3 className="text-sm font-semibold">In Honey Potter</h3>
 						<span className="text-xs text-muted-foreground">
 							Not written back to GitHub
 						</span>
@@ -167,7 +167,7 @@ function TaskBody({
 									id="ticket-agent"
 									size="sm"
 									className="w-56"
-									aria-label="Honeypot bot"
+									aria-label="Honey Potter bot"
 								>
 									<SelectValue />
 								</SelectTrigger>
@@ -181,7 +181,7 @@ function TaskBody({
 								</SelectContent>
 							</Select>
 							<p className="text-xs text-muted-foreground">
-								A Honeypot bot, not the GitHub assignee. When the board's
+								A Honey Potter bot, not the GitHub assignee. When the board's
 								factory is on, it starts a run for an assigned task in ready.
 							</p>
 						</div>

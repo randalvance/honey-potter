@@ -4,7 +4,7 @@ import type {
 	FinishReport,
 	PermissionRequest,
 	TaskId,
-} from "@honeypot/server/api";
+} from "@honey-potter/server/api";
 import {
 	AgentAvatar,
 	Badge,
@@ -279,8 +279,8 @@ function ReportBody({
 			</Section>
 			<Section title="Look back">
 				<p className="-mt-1 text-xs text-muted-foreground">
-					Each reviewer's verdict, in the words its bot wrote. Honeypot did not
-					write or check them.
+					Each reviewer's verdict, in the words its bot wrote. Honey Potter did
+					not write or check them.
 				</p>
 				{report.lookBack.verdicts.length === 0 ? (
 					<p className="text-sm text-muted-foreground">

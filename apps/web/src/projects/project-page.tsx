@@ -4,7 +4,7 @@ import type {
 	ProjectId,
 	ProjectPatch,
 	RepoRef,
-} from "@honeypot/server/api";
+} from "@honey-potter/server/api";
 import { Badge, Button, Input, Label, Switch, Textarea } from "@primepaw/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type FormEvent, type ReactNode, useState } from "react";

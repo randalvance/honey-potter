@@ -10,7 +10,7 @@ fn main() {
         .and_then(|p| p.parent())
     {
         if let Some(root) = repo_root.to_str() {
-            println!("cargo:rustc-env=HONEYPOT_REPO_ROOT={root}");
+            println!("cargo:rustc-env=HONEY_POTTER_REPO_ROOT={root}");
         }
     }
     tauri_build::build();

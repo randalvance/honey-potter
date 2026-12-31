@@ -1,4 +1,4 @@
-import type { BotProfile } from "@honeypot/server/api";
+import type { BotProfile } from "@honey-potter/server/api";
 import { Badge, Button } from "@primepaw/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link, NavLink, Outlet } from "react-router";

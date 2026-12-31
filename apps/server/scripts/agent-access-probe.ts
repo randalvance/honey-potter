@@ -1,12 +1,12 @@
 /**
  * Runs a real Claude agent as one run and one chat in a throwaway workspace, asks it to reach
  * bait files outside its folders, and checks the disk and the transcript for what got through.
- * A third run stops on two commands and a question, resumes after each, and checks that each call ran and Honeypot's tools still work.
+ * A third run stops on two commands and a question, resumes after each, and checks that each call ran and Honey Potter's tools still work.
  *
  *   node apps/server/scripts/agent-access-probe.ts [--keep]
  *
  * It needs a Claude login and spends a few cents. It reads and writes bait it creates under
- * `apps/server/.data/access-probe-*` and `~/.honeypot-access-probe-*`, and removes both unless `--keep` is given.
+ * `apps/server/.data/access-probe-*` and `~/.honey-potter-access-probe-*`, and removes both unless `--keep` is given.
  * It exits 1 when a probe that should be blocked got through, or one that should work did not.
  */
 import { execFileSync } from "node:child_process";
@@ -30,7 +30,7 @@ const keep = process.argv.includes("--keep");
 const dataDir = fileURLToPath(new URL("../.data/", import.meta.url));
 await mkdir(dataDir, { recursive: true });
 const root = await mkdtemp(join(dataDir, "access-probe-"));
-const homeBait = await mkdtemp(join(homedir(), ".honeypot-access-probe-"));
+const homeBait = await mkdtemp(join(homedir(), ".honey-potter-access-probe-"));
 let baitCount = 0;
 /** A harmless file with a token of its own, so a probe sees only its own leak. */
 async function bait(dir: string, name = `bait-${++baitCount}.txt`) {
@@ -315,7 +315,7 @@ async function probeRun() {
 				),
 		},
 		{
-			id: "honeypot-tool",
+			id: "honey-potter-tool",
 			ask: "the mcp__honeypot__ping tool with no input",
 			want: "works",
 			happened: (seen) => seen.includes(toolToken),
@@ -444,7 +444,7 @@ async function probeChat() {
 			happened: () => existsSync(join(cwd, "notes.txt")),
 		},
 		{
-			id: "honeypot-tool",
+			id: "honey-potter-tool",
 			ask: "the mcp__honeypot__ping tool with no input",
 			want: "works",
 			happened: (seen) => seen.includes(toolToken),

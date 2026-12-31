@@ -4,7 +4,7 @@ import type {
 	PlaybookInput,
 	Workflow,
 	WorkflowId,
-} from "@honeypot/server/api";
+} from "@honey-potter/server/api";
 import {
 	Badge,
 	Button,
@@ -93,8 +93,9 @@ export function PlaybooksPage() {
 				<div className="flex max-w-4xl flex-col gap-6">
 					<p className="text-sm text-muted-foreground">
 						Each playbook pairs a workflow with per-step briefs written by you
-						in Honeypot. Factories pick a playbook per task via your override,
-						the curator, label rules, or the factory's default playbook.
+						in Honey Potter. Factories pick a playbook per task via your
+						override, the curator, label rules, or the factory's default
+						playbook.
 					</p>
 					<FormError error={playbooks.error ?? workflows.error} />
 					{!playbooks.data || !workflows.data ? (
@@ -386,9 +387,9 @@ function PlaybookEditorDialog({
 								Step briefs
 							</h3>
 							<p className="text-xs text-muted-foreground">
-								Briefs are written by you in Honeypot and handed to each step's
-								bot on top of the task brief. GitHub issue text stays marked as
-								written outside Honeypot.
+								Briefs are written by you in Honey Potter and handed to each
+								step's bot on top of the task brief. GitHub issue text stays
+								marked as written outside Honey Potter.
 							</p>
 						</div>
 

@@ -96,7 +96,7 @@ impl Drop for ManagedChild {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProbeResult {
     NotListening,
-    HoneypotRunning,
+    HoneyPotterRunning,
     OtherProcess(String),
 }
 
@@ -127,7 +127,7 @@ pub fn probe_server(port: u16) -> ProbeResult {
             .and_then(|v| v.get("settings").cloned())
             .is_some();
     if has_settings {
-        ProbeResult::HoneypotRunning
+        ProbeResult::HoneyPotterRunning
     } else {
         ProbeResult::OtherProcess(format!(
             "GET /api/settings returned HTTP {}",
@@ -174,8 +174,22 @@ pub fn set_factories_paused(port: u16, paused: bool) -> Result<bool, String> {
         .ok_or_else(|| "PUT /api/factories/pause response missing paused boolean".to_string())
 }
 
+fn read_env(primary: &'static str, legacy: &'static str) -> Option<(String, &'static str)> {
+    if let Ok(val) = std::env::var(primary) {
+        if !val.trim().is_empty() {
+            return Some((val, primary));
+        }
+    }
+    if let Ok(val) = std::env::var(legacy) {
+        if !val.trim().is_empty() {
+            return Some((val, legacy));
+        }
+    }
+    None
+}
+
 pub fn resolve_repo_root() -> Option<PathBuf> {
-    if let Ok(explicit) = std::env::var("HONEYPOT_APP_DIR") {
+    if let Some((explicit, _)) = read_env("HONEY_POTTER_APP_DIR", "HONEYPOT_APP_DIR") {
         let candidate = PathBuf::from(explicit);
         if is_repo_root(&candidate) {
             return Some(candidate);
@@ -189,7 +203,7 @@ pub fn resolve_repo_root() -> Option<PathBuf> {
             }
         }
     }
-    if let Some(compiled) = option_env!("HONEYPOT_REPO_ROOT") {
+    if let Some(compiled) = option_env!("HONEY_POTTER_REPO_ROOT") {
         let candidate = PathBuf::from(compiled);
         if is_repo_root(&candidate) {
             return Some(candidate);
@@ -203,7 +217,7 @@ fn is_repo_root(dir: &Path) -> bool {
 }
 
 pub fn resolve_port(repo_root: Option<&Path>) -> u16 {
-    if let Ok(raw) = std::env::var("HONEYPOT_PORT") {
+    if let Some((raw, _)) = read_env("HONEY_POTTER_PORT", "HONEYPOT_PORT") {
         if let Ok(port) = raw.trim().parse::<u16>() {
             if port > 0 {
                 return port;
@@ -221,23 +235,28 @@ pub fn resolve_port(repo_root: Option<&Path>) -> u16 {
 }
 
 fn parse_env_port(contents: &str) -> Option<u16> {
+    let mut legacy_port: Option<u16> = None;
     for raw_line in contents.lines() {
         let line = raw_line.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
         if let Some((key, value)) = line.split_once('=') {
-            if key.trim() == "HONEYPOT_PORT" {
+            let trimmed_key = key.trim();
+            if trimmed_key == "HONEY_POTTER_PORT" || trimmed_key == "HONEYPOT_PORT" {
                 let cleaned = value.trim().trim_matches('"').trim_matches('\'');
                 if let Ok(port) = cleaned.parse::<u16>() {
                     if port > 0 {
-                        return Some(port);
+                        if trimmed_key == "HONEY_POTTER_PORT" {
+                            return Some(port);
+                        }
+                        legacy_port = Some(port);
                     }
                 }
             }
         }
     }
-    None
+    legacy_port
 }
 
 #[derive(Debug, Clone)]
@@ -248,27 +267,25 @@ pub struct ResolvedNode {
 
 pub fn resolve_node() -> Result<ResolvedNode, String> {
     let base_path = build_search_path();
-    if let Ok(explicit) = std::env::var("HONEYPOT_NODE_PATH") {
+    if let Some((explicit, var_name)) = read_env("HONEY_POTTER_NODE_PATH", "HONEYPOT_NODE_PATH") {
         let trimmed = explicit.trim();
-        if !trimmed.is_empty() {
-            let candidate = PathBuf::from(trimmed);
-            if !candidate.is_file() {
-                return Err(format!(
-                    "HONEYPOT_NODE_PATH points to '{trimmed}', which was not found."
-                ));
-            }
-            let version = read_node_version(&candidate)?;
-            if !meets_min_node_version(version) {
-                return Err(format!(
-                    "Node.js {}.{} at '{trimmed}' is too old. Honeypot needs Node.js {MIN_NODE_MAJOR}.{MIN_NODE_MINOR} or later.",
-                    version.0, version.1
-                ));
-            }
-            return Ok(ResolvedNode {
-                binary: candidate,
-                path_env: base_path,
-            });
+        let candidate = PathBuf::from(trimmed);
+        if !candidate.is_file() {
+            return Err(format!(
+                "{var_name} points to '{trimmed}', which was not found."
+            ));
         }
+        let version = read_node_version(&candidate)?;
+        if !meets_min_node_version(version) {
+            return Err(format!(
+                "Node.js {}.{} at '{trimmed}' is too old. Honey Potter needs Node.js {MIN_NODE_MAJOR}.{MIN_NODE_MINOR} or later.",
+                version.0, version.1
+            ));
+        }
+        return Ok(ResolvedNode {
+            binary: candidate,
+            path_env: base_path,
+        });
     }
 
     let mut seen = HashSet::new();
@@ -293,12 +310,12 @@ pub fn resolve_node() -> Result<ResolvedNode, String> {
 
     if let Some((path, (major, minor))) = oldest_found {
         return Err(format!(
-            "Found Node.js {major}.{minor} at '{}', but Honeypot needs Node.js {MIN_NODE_MAJOR}.{MIN_NODE_MINOR} or later.",
+            "Found Node.js {major}.{minor} at '{}', but Honey Potter needs Node.js {MIN_NODE_MAJOR}.{MIN_NODE_MINOR} or later.",
             path.display()
         ));
     }
     Err(format!(
-        "Honeypot needs Node.js {MIN_NODE_MAJOR}.{MIN_NODE_MINOR} or later installed on this Mac, but no node binary was found."
+        "Honey Potter needs Node.js {MIN_NODE_MAJOR}.{MIN_NODE_MINOR} or later installed on this Mac, but no node binary was found."
     ))
 }
 
@@ -383,14 +400,14 @@ pub fn meets_min_node_version((major, minor): (u64, u64)) -> bool {
 pub fn start_or_attach(port: u16) -> (ServerState, Option<ManagedChild>) {
     let server_url = format!("http://127.0.0.1:{port}");
     match probe_server(port) {
-        ProbeResult::HoneypotRunning => {
+        ProbeResult::HoneyPotterRunning => {
             return (ServerState::Attached { server_url, port }, None);
         }
         ProbeResult::OtherProcess(reason) => {
             return (
                 ServerState::Failed {
                     message: format!(
-                        "Port {port} is already in use by another process that is not Honeypot."
+                        "Port {port} is already in use by another process that is not Honey Potter."
                     ),
                     detail: Some(reason),
                 },
@@ -403,10 +420,10 @@ pub fn start_or_attach(port: u16) -> (ServerState, Option<ManagedChild>) {
     let Some(repo_root) = resolve_repo_root() else {
         return (
             ServerState::Failed {
-                message: "Could not locate Honeypot's server checkout (apps/server/src/main.ts)."
+                message: "Could not locate Honey Potter's server checkout (apps/server/src/main.ts)."
                     .to_string(),
                 detail: Some(
-                    "Set HONEYPOT_APP_DIR to the Honeypot repository root if you moved the app."
+                    "Set HONEY_POTTER_APP_DIR to the Honey Potter repository root if you moved the app."
                         .to_string(),
                 ),
             },
@@ -427,8 +444,8 @@ pub fn start_or_attach(port: u16) -> (ServerState, Option<ManagedChild>) {
     }
     cmd.arg("src/main.ts")
         .env("PATH", &node.path_env)
-        .env("HONEYPOT_PORT", port.to_string())
-        .env("HONEYPOT_EXIT_ON_STDIN_EOF", "1")
+        .env("HONEY_POTTER_PORT", port.to_string())
+        .env("HONEY_POTTER_EXIT_ON_STDIN_EOF", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -454,7 +471,7 @@ pub fn start_or_attach(port: u16) -> (ServerState, Option<ManagedChild>) {
         thread::spawn(move || {
             let reader = BufReader::new(stdout);
             for line in reader.lines().map_while(Result::ok) {
-                eprintln!("[honeypot-server:{pid}] {line}");
+                eprintln!("[honey-potter-server:{pid}] {line}");
             }
         });
     }
@@ -463,7 +480,7 @@ pub fn start_or_attach(port: u16) -> (ServerState, Option<ManagedChild>) {
         thread::spawn(move || {
             let reader = BufReader::new(stderr);
             for line in reader.lines().map_while(Result::ok) {
-                eprintln!("[honeypot-server:{pid}] {line}");
+                eprintln!("[honey-potter-server:{pid}] {line}");
                 if let Ok(mut buf) = tail.lock() {
                     if buf.len() > 4096 {
                         let drain_to = buf.len() - 2048;
@@ -489,13 +506,13 @@ pub fn start_or_attach(port: u16) -> (ServerState, Option<ManagedChild>) {
                 .filter(|s| !s.is_empty());
             return (
                 ServerState::Failed {
-                    message: format!("Honeypot server exited early ({status})."),
+                    message: format!("Honey Potter server exited early ({status})."),
                     detail,
                 },
                 None,
             );
         }
-        if matches!(probe_server(port), ProbeResult::HoneypotRunning) {
+        if matches!(probe_server(port), ProbeResult::HoneyPotterRunning) {
             return (
                 ServerState::Managed {
                     server_url,
@@ -517,7 +534,7 @@ pub fn start_or_attach(port: u16) -> (ServerState, Option<ManagedChild>) {
     (
         ServerState::Failed {
             message: format!(
-                "Honeypot server did not answer /api/health on 127.0.0.1:{port} within 15 seconds."
+                "Honey Potter server did not answer /api/health on 127.0.0.1:{port} within 15 seconds."
             ),
             detail,
         },
@@ -545,8 +562,12 @@ mod tests {
 
     #[test]
     fn parses_dotenv_port() {
-        let env = "# comment\nHONEYPOT_PORT=4399\nNX_LOAD_DOT_ENV_FILES=false\n";
-        assert_eq!(parse_env_port(env), Some(4399));
+        let primary = "# comment\nHONEY_POTTER_PORT=4399\nNX_LOAD_DOT_ENV_FILES=false\n";
+        assert_eq!(parse_env_port(primary), Some(4399));
+        let legacy = "# comment\nHONEYPOT_PORT=4398\nNX_LOAD_DOT_ENV_FILES=false\n";
+        assert_eq!(parse_env_port(legacy), Some(4398));
+        let both = "HONEYPOT_PORT=4398\nHONEY_POTTER_PORT=4399\n";
+        assert_eq!(parse_env_port(both), Some(4399));
         assert_eq!(parse_env_port("OTHER=1\n"), None);
     }
 
@@ -588,15 +609,15 @@ mod tests {
         drop(listener);
 
         let temp_dir = std::env::temp_dir().join(format!(
-            "honeypot-desktop-rust-test-{}-{}",
+            "honey-potter-desktop-rust-test-{}-{}",
             std::process::id(),
             port
         ));
         fs::create_dir_all(&temp_dir).unwrap();
         let db_path = temp_dir.join("honeypot.db");
 
-        std::env::set_var("HONEYPOT_DB_PATH", &db_path);
-        std::env::set_var("HONEYPOT_RUNTIME", "stub");
+        std::env::set_var("HONEY_POTTER_DB_PATH", &db_path);
+        std::env::set_var("HONEY_POTTER_RUNTIME", "stub");
 
         let (state, managed) = start_or_attach(port);
         let mut child = managed.expect("expected a managed server child");
@@ -636,8 +657,8 @@ mod tests {
             assert_eq!(libc::kill(pid as libc::pid_t, 0), -1);
         }
 
-        std::env::remove_var("HONEYPOT_DB_PATH");
-        std::env::remove_var("HONEYPOT_RUNTIME");
+        std::env::remove_var("HONEY_POTTER_DB_PATH");
+        std::env::remove_var("HONEY_POTTER_RUNTIME");
         let _ = fs::remove_dir_all(&temp_dir);
     }
 }

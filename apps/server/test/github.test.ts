@@ -86,7 +86,7 @@ test("with no token or no reachable GitHub, nothing reaches the network and the 
 
 const repo = RepoName.parse("acme/api");
 
-test("open issues come from every page, without pull requests, as the fields Honeypot copies", async () => {
+test("open issues come from every page, without pull requests, as the fields Honey Potter copies", async () => {
 	const { stub, github } = await withStub({
 		"acme/api": {
 			defaultBranch: "main",

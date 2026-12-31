@@ -3,7 +3,7 @@ import type {
 	FactoryDetail,
 	LedgerEntry,
 	Workflow,
-} from "@honeypot/server/api";
+} from "@honey-potter/server/api";
 import { Badge, Skeleton } from "@primepaw/ui";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";

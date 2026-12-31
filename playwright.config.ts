@@ -16,13 +16,13 @@ export default defineConfig({
 		},
 	],
 	webServer: {
-		command: "pnpm --filter @honeypot/web dev",
+		command: "pnpm --filter @honey-potter/web dev",
 		url: web,
 		reuseExistingServer: false,
 		timeout: 60_000,
 		env: {
-			HONEYPOT_PORT: String(e2ePorts.server),
-			HONEYPOT_WEB_PORT: String(e2ePorts.web),
+			HONEY_POTTER_PORT: String(e2ePorts.server),
+			HONEY_POTTER_WEB_PORT: String(e2ePorts.web),
 		},
 	},
 });

@@ -93,9 +93,9 @@ const section = (page: Page, name: string) =>
 test("a task's step track follows implement and review, a review sends it back once, and the task shows each step's transcript and report", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
-	const { factoryId, botId, taskId } = await seed(request, honeypot.github, {
+	const { factoryId, botId, taskId } = await seed(request, app.github, {
 		title: "Add a footer",
 		body: '@review#1 tool report_outcome {"outcome":"changes_requested","note":"Link the footer to the privacy page."}',
 	});
@@ -107,7 +107,7 @@ test("a task's step track follows implement and review, a review sends it back o
 	await expect(
 		inFlight.getByRole("img", { name: "Step: Implement, in progress" }),
 	).toBeVisible();
-	await releaseFirstStep(request, honeypot.gateDir, taskId);
+	await releaseFirstStep(request, app.gateDir, taskId);
 
 	const finished = section(page, "Finished");
 	await expect(
@@ -152,9 +152,9 @@ test("a task's step track follows implement and review, a review sends it back o
 test("the owner picks the review agent and the fix rounds in settings, and a task that runs out of fix rounds is blocked with the reason until Retry", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
-	const { factoryId, botId, taskId } = await seed(request, honeypot.github, {
+	const { factoryId, botId, taskId } = await seed(request, app.github, {
 		title: "Never good enough",
 		body: '@review tool report_outcome {"outcome":"changes_requested","note":"Still wrong."}',
 	});
@@ -173,7 +173,7 @@ test("the owner picks the review agent and the fix rounds in settings, and a tas
 	await expect(settings).toBeHidden();
 
 	await assign(request, taskId, botId);
-	await releaseFirstStep(request, honeypot.gateDir, taskId);
+	await releaseFirstStep(request, app.gateDir, taskId);
 	const blocked = section(page, "Blocked");
 	await expect(blocked).toContainText("Out of fix rounds");
 	await expect(

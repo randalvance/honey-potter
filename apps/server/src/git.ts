@@ -87,7 +87,7 @@ export function git(
 		),
 		GIT_TERMINAL_PROMPT: "0",
 		GIT_CONFIG_NOSYSTEM: "1",
-		// No hooks on Honeypot's own git. The developer's global hooksPath must not run here.
+		// No hooks on Honey Potter's own git. The developer's global hooksPath must not run here.
 		...gitConfig({ "core.hooksPath": devNull, ...options.config }),
 		...options.env,
 	};

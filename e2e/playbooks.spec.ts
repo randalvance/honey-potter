@@ -304,9 +304,9 @@ test("the Workflows page shows step graphs, validates workflow rules live, and c
 test("factory settings configure default playbook, label rules, and step agents, and task playbook overrides persist across restart until reset", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
-	honeypot.github.issues("acme/api").push(
+	app.github.issues("acme/api").push(
 		{
 			number: 1,
 			title: "Crash on empty cart",
@@ -394,7 +394,7 @@ test("factory settings configure default playbook, label rules, and step agents,
 	).toBeVisible();
 
 	// Restart the server and reload -> Owner override persists.
-	await honeypot.restart();
+	await app.restart();
 	await page.reload();
 	await expect(playbookSection).toContainText("Owner override");
 	await expect(

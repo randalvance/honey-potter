@@ -29,7 +29,7 @@ export const DEFAULT_REGISTRY = "registry.npmjs.org";
  * Sentinel for `npm_config_min_release_age_exclude`: npm ignores an empty env value
  * and falls back to project `.npmrc`, whereas a non-matching sentinel overrides it.
  */
-const NPM_EXCLUDE_SENTINEL = "__honeypot_no_release_age_exclude__";
+const NPM_EXCLUDE_SENTINEL = "__honey_potter_no_release_age_exclude__";
 
 export interface PackageManagerSupport {
 	readonly npm:
@@ -288,7 +288,9 @@ function semverAtLeast(
 	return actual[2] >= minimum[2];
 }
 
-const supportCacheSymbol = Symbol.for("honeypot.packageManagerSupportCache");
+const supportCacheSymbol = Symbol.for(
+	"honey-potter.packageManagerSupportCache",
+);
 
 function getSupportCache(): Map<string, PackageManagerSupport> {
 	const host = globalThis as Record<
@@ -386,7 +388,7 @@ async function probeNpm(
 		supported: false,
 		bin,
 		reason:
-			"Installed npm does not support min-release-age or before, so Honeypot cannot enforce the 7-day minimum package age.",
+			"Installed npm does not support min-release-age or before, so Honey Potter cannot enforce the 7-day minimum package age.",
 	};
 }
 
@@ -438,7 +440,7 @@ async function probePnpm(
 		supported: false,
 		bin,
 		reason:
-			"Installed pnpm could not verify minimum-release-age enforcement, so Honeypot refused installs.",
+			"Installed pnpm could not verify minimum-release-age enforcement, so Honey Potter refused installs.",
 	};
 }
 
@@ -625,13 +627,13 @@ function buildNpmShim(params: {
 	const realBin = params.support.bin ? shQuote(params.support.bin) : "";
 	const rejectFlagLines = [
 		"--min-release-age|--min-release-age=*|--before|--before=*|--min-release-age-exclude|--min-release-age-exclude=*)",
-		`  echo "Honeypot refused npm: the 7-day minimum package age cannot be overridden." >&2`,
+		`  echo "Honey Potter refused npm: the 7-day minimum package age cannot be overridden." >&2`,
 		"  exit 1 ;;",
 		...(params.allowNpmInstallScripts
 			? []
 			: [
 					"--ignore-scripts=false|--no-ignore-scripts|--allow-scripts|--allow-scripts=*|--dangerously-allow-all-scripts|--dangerously-allow-all-scripts=*)",
-					`  echo "Honeypot refused npm: npm install scripts are disabled for this project." >&2`,
+					`  echo "Honey Potter refused npm: npm install scripts are disabled for this project." >&2`,
 					"  exit 1 ;;",
 				]),
 	].join("\n    ");
@@ -650,9 +652,9 @@ function buildNpmShim(params: {
 		: [...extraFlags, "--ignore-scripts"];
 
 	const installGuard = !params.runsCanInstallPackages
-		? `echo "Honeypot refused npm $subcmd: package installs are disabled for this project." >&2\n  exit 1`
+		? `echo "Honey Potter refused npm $subcmd: package installs are disabled for this project." >&2\n  exit 1`
 		: !params.support.supported
-			? `echo ${shQuote(`Honeypot refused npm install: ${params.support.reason}`)} >&2\n  exit 1`
+			? `echo ${shQuote(`Honey Potter refused npm install: ${params.support.reason}`)} >&2\n  exit 1`
 			: "";
 
 	return `#!/bin/sh
@@ -691,7 +693,7 @@ fi
 ${
 	realBin
 		? `exec ${realBin} "$@"`
-		: `echo "Honeypot could not find npm on PATH." >&2\nexit 127`
+		: `echo "Honey Potter could not find npm on PATH." >&2\nexit 127`
 }
 `;
 }
@@ -707,13 +709,13 @@ function buildNpxShim(params: {
 }): string {
 	if (!params.runsCanInstallPackages) {
 		return `#!/bin/sh
-echo "Honeypot refused npx: package installs are disabled for this project." >&2
+echo "Honey Potter refused npx: package installs are disabled for this project." >&2
 exit 1
 `;
 	}
 	if (!params.npmSupport.supported) {
 		return `#!/bin/sh
-echo ${shQuote(`Honeypot refused npx: ${params.npmSupport.reason}`)} >&2
+echo ${shQuote(`Honey Potter refused npx: ${params.npmSupport.reason}`)} >&2
 exit 1
 `;
 	}
@@ -723,13 +725,13 @@ set -eu
 for arg in "$@"; do
   case "$arg" in
     --min-release-age|--min-release-age=*|--before|--before=*|--min-release-age-exclude|--min-release-age-exclude=*)
-      echo "Honeypot refused npx: the 7-day minimum package age cannot be overridden." >&2
+      echo "Honey Potter refused npx: the 7-day minimum package age cannot be overridden." >&2
       exit 1 ;;
     ${
 			params.allowNpmInstallScripts
 				? ""
 				: `--ignore-scripts=false|--no-ignore-scripts)
-      echo "Honeypot refused npx: npm install scripts are disabled for this project." >&2
+      echo "Honey Potter refused npx: npm install scripts are disabled for this project." >&2
       exit 1 ;;`
 		}
   esac
@@ -747,7 +749,7 @@ ${params.allowNpmInstallScripts ? "" : "export npm_config_ignore_scripts=true"}
 ${
 	realBin
 		? `exec ${realBin} "$@"`
-		: `echo "Honeypot could not find npx on PATH." >&2\nexit 127`
+		: `echo "Honey Potter could not find npx on PATH." >&2\nexit 127`
 }
 `;
 }
@@ -760,9 +762,9 @@ function buildPnpmShim(params: {
 }): string {
 	const realBin = params.support.bin ? shQuote(params.support.bin) : "";
 	const installGuard = !params.runsCanInstallPackages
-		? `echo "Honeypot refused pnpm $subcmd: package installs are disabled for this project." >&2\n  exit 1`
+		? `echo "Honey Potter refused pnpm $subcmd: package installs are disabled for this project." >&2\n  exit 1`
 		: !params.support.supported
-			? `echo ${shQuote(`Honeypot refused pnpm install: ${params.support.reason}`)} >&2\n  exit 1`
+			? `echo ${shQuote(`Honey Potter refused pnpm install: ${params.support.reason}`)} >&2\n  exit 1`
 			: "";
 
 	return `#!/bin/sh
@@ -770,7 +772,7 @@ set -eu
 for arg in "$@"; do
   case "$arg" in
     --config.minimum-release-age|--config.minimum-release-age=*|--config.minimumReleaseAge|--config.minimumReleaseAge=*|--minimum-release-age|--minimum-release-age=*|--config.minimum-release-age-exclude|--config.minimum-release-age-exclude=*|--config.minimumReleaseAgeExclude|--config.minimumReleaseAgeExclude=*)
-      echo "Honeypot refused pnpm: the 7-day minimum package age cannot be overridden." >&2
+      echo "Honey Potter refused pnpm: the 7-day minimum package age cannot be overridden." >&2
       exit 1 ;;
   esac
 done
@@ -797,7 +799,7 @@ fi
 ${
 	realBin
 		? `exec ${realBin} "$@"`
-		: `echo "Honeypot could not find pnpm on PATH." >&2\nexit 127`
+		: `echo "Honey Potter could not find pnpm on PATH." >&2\nexit 127`
 }
 `;
 }
@@ -810,13 +812,13 @@ function buildPnpxShim(params: {
 }): string {
 	if (!params.runsCanInstallPackages) {
 		return `#!/bin/sh
-echo "Honeypot refused pnpx: package installs are disabled for this project." >&2
+echo "Honey Potter refused pnpx: package installs are disabled for this project." >&2
 exit 1
 `;
 	}
 	if (!params.pnpmSupport.supported) {
 		return `#!/bin/sh
-echo ${shQuote(`Honeypot refused pnpx: ${params.pnpmSupport.reason}`)} >&2
+echo ${shQuote(`Honey Potter refused pnpx: ${params.pnpmSupport.reason}`)} >&2
 exit 1
 `;
 	}
@@ -846,20 +848,20 @@ for arg in "$@"; do
 done
 case "$subcmd" in
   ""|i|install|add|up|upgrade|dlx|create)
-    echo "Honeypot refused ${name} install: Honeypot enforces the 7-day minimum package age only for npm and pnpm." >&2
+    echo "Honey Potter refused ${name} install: Honey Potter enforces the 7-day minimum package age only for npm and pnpm." >&2
     exit 1 ;;
 esac
 ${
 	real
 		? `exec ${real} "$@"`
-		: `echo "Honeypot could not find ${name} on PATH." >&2\nexit 127`
+		: `echo "Honey Potter could not find ${name} on PATH." >&2\nexit 127`
 }
 `;
 }
 
 function buildCorepackShim(): string {
 	return `#!/bin/sh
-echo "Honeypot refused corepack: run npm or pnpm directly so Honeypot's 7-day minimum package age and registry limits apply." >&2
+echo "Honey Potter refused corepack: run npm or pnpm directly so Honey Potter's 7-day minimum package age and registry limits apply." >&2
 exit 1
 `;
 }
@@ -962,7 +964,7 @@ const directManagerPathPattern =
 const corepackInvokePattern = /(?:^|\s)corepack(?:\s|$)/;
 
 /**
- * Checks a Bash command for attempts to weaken Honeypot's 7-day minimum package age
+ * Checks a Bash command for attempts to weaken Honey Potter's 7-day minimum package age
  * or bypass the run-scoped package manager shims.
  */
 export function checkPackageManagerBypass(
@@ -971,7 +973,7 @@ export function checkPackageManagerBypass(
 ): string | undefined {
 	for (const segment of splitCommand(command).segments) {
 		if (bypassFlagPattern.test(segment) || bypassEnvPattern.test(segment)) {
-			return "Honeypot enforces the 7-day minimum package age and run-scoped package settings; overriding those flags or variables is not allowed.";
+			return "Honey Potter enforces the 7-day minimum package age and run-scoped package settings; overriding those flags or variables is not allowed.";
 		}
 		if (
 			!options?.allowNpmInstallScripts &&
@@ -979,16 +981,16 @@ export function checkPackageManagerBypass(
 				segment,
 			)
 		) {
-			return "Honeypot disables npm install scripts for this project; overriding --ignore-scripts is not allowed.";
+			return "Honey Potter disables npm install scripts for this project; overriding --ignore-scripts is not allowed.";
 		}
 		if (directManagerPathPattern.test(segment)) {
-			return "Run npm or pnpm by name so Honeypot's run-scoped package limits apply; invoking a package manager by path is not allowed.";
+			return "Run npm or pnpm by name so Honey Potter's run-scoped package limits apply; invoking a package manager by path is not allowed.";
 		}
 		if (corepackInvokePattern.test(segment)) {
-			return "Honeypot refuses corepack in runs because it can bypass Honeypot's 7-day minimum package age and run-scoped package limits. Run npm or pnpm directly.";
+			return "Honey Potter refuses corepack in runs because it can bypass Honey Potter's 7-day minimum package age and run-scoped package limits. Run npm or pnpm directly.";
 		}
 		if (/(?:^|\s)PATH=/.test(segment) && detectInstallCommand(segment)) {
-			return "Changing PATH before a package install is not allowed because it bypasses Honeypot's package limits.";
+			return "Changing PATH before a package install is not allowed because it bypasses Honey Potter's package limits.";
 		}
 	}
 	return undefined;

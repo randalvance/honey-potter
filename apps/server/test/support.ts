@@ -12,7 +12,7 @@ import type { GitHubConfig } from "../src/modules/projects/github.ts";
 import type { RuntimeConfig } from "../src/modules/runs/runtime.ts";
 
 export function tempDbPath(): string {
-	const dir = mkdtempSync(join(tmpdir(), "honeypot-test-"));
+	const dir = mkdtempSync(join(tmpdir(), "honey-potter-test-"));
 	onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
 	return join(dir, "honeypot.db");
 }

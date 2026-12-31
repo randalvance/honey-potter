@@ -13,7 +13,7 @@ async function waitingCount(request: APIRequestContext): Promise<number> {
 test("the Inbox lists a question nobody is watching, shows the bot's words as text, sends the answer, and cancels the next", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
 	const first = {
 		question: "Name the events <b>now</b>?",
@@ -79,7 +79,7 @@ test("the Inbox lists a question nobody is watching, shows the bot's words as te
 	await next.getByRole("button", { name: "Cancel question" }).click();
 	await expect(page.getByText("Nothing is waiting for you.")).toBeVisible();
 
-	const gate = stubChatGateFile(honeypot.gateDir, chatId);
+	const gate = stubChatGateFile(app.gateDir, chatId);
 	await expect.poll(() => existsSync(gate)).toBe(true);
 	await rm(gate);
 	await expect

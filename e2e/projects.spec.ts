@@ -15,7 +15,7 @@ test.afterEach(() => {
 
 /** A temp folder outside any Git repo, removed after the test. */
 function tempFolder(): string {
-	const dir = mkdtempSync(join(tmpdir(), "honeypot-e2e-folder-"));
+	const dir = mkdtempSync(join(tmpdir(), "honey-potter-e2e-folder-"));
 	folders.push(dir);
 	return dir;
 }
@@ -26,10 +26,14 @@ function newProjectDialog(page: Page) {
 
 test("a project with two repos and context survives a server restart", async ({
 	page,
-	honeypot,
+	app,
 }) => {
 	const streamStatus = page.getByRole("status", { name: "Event stream" });
 	await page.goto("/projects");
+	await expect(page).toHaveTitle("Honey Potter");
+	await expect(
+		page.getByRole("complementary", { name: "Navigation" }),
+	).toContainText("Honey Potter");
 	await expect(streamStatus).toHaveText("Live");
 
 	await page.getByRole("button", { name: "New project" }).click();
@@ -106,9 +110,9 @@ test("a project with two repos and context survives a server restart", async ({
 	};
 	await expectProject();
 
-	const before = honeypot.pid;
-	await honeypot.restart();
-	expect(honeypot.pid, "a new server process").not.toBe(before);
+	const before = app.pid;
+	await app.restart();
+	expect(app.pid, "a new server process").not.toBe(before);
 	expect(
 		() => process.kill(before, 0),
 		"the first server process is gone",
@@ -215,7 +219,7 @@ test("a folder outside any Git repo says what to do and creates nothing", async 
 
 test("project settings show folder limits, allowed registries, package toggles, and setup command", async ({
 	page,
-	honeypot,
+	app,
 }) => {
 	const folder = join(tempFolder(), "pkg-ui-repo");
 	await initRepo(folder, "main");
@@ -261,7 +265,7 @@ test("project settings show folder limits, allowed registries, package toggles, 
 	await page.getByRole("button", { name: "Update command" }).click();
 	await expect(page.getByText("Using custom setup command.")).toBeVisible();
 
-	await honeypot.restart();
+	await app.restart();
 	await page.reload();
 	await expect(installSwitch).not.toBeChecked();
 	await expect(scriptsSwitch).toBeChecked();

@@ -1,4 +1,4 @@
-import type { Chat, ChatId, ChatStatus } from "@honeypot/server/api";
+import type { Chat, ChatId, ChatStatus } from "@honey-potter/server/api";
 import { Badge, Button } from "@primepaw/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";

@@ -39,7 +39,7 @@ export interface Config {
 	readonly dbPath: string;
 	/** The skills library folder. `start` creates it. */
 	readonly skillsDir: string;
-	/** Where runs keep Honeypot's clones, their worktrees, and their scratch folders. `start` creates it. */
+	/** Where runs keep Honey Potter's clones, their worktrees, and their scratch folders. `start` creates it. */
 	readonly workspaceDir: string;
 	readonly github: GitHubConfig;
 	readonly runtime: RuntimeConfig;
@@ -245,7 +245,7 @@ export async function start(config: Config): Promise<RunningServer> {
 
 const flushLimitMs = 1000;
 
-/** The Honeypot checkout this server runs from. It can hold a `.env` file with tokens. */
+/** The Honey Potter checkout this server runs from. It can hold a `.env` file with tokens. */
 const checkoutDir = fileURLToPath(new URL("../../..", import.meta.url));
 
 function listen(http: Server, port: number): Promise<number> {

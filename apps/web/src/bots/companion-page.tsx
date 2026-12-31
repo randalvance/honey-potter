@@ -1,4 +1,4 @@
-import type { BotId, BotProfile, BotSummary } from "@honeypot/server/api";
+import type { BotId, BotProfile, BotSummary } from "@honey-potter/server/api";
 import {
 	Badge,
 	Button,

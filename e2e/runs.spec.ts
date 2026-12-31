@@ -22,7 +22,7 @@ async function readRun(request: APIRequestContext, id: string): Promise<Run> {
 
 test("a run started over the API commits on its own branch, and a restart fails a run it cut short", async ({
 	request,
-	honeypot,
+	app,
 }) => {
 	const { project } = await created<{ project: { id: string } }>(
 		request.post("/api/projects", {
@@ -49,11 +49,11 @@ test("a run started over the API commits on its own branch, and a restart fails 
 				},
 			}),
 		);
-	const held = (run: Run) => existsSync(stubGateFile(honeypot.gateDir, run.id));
+	const held = (run: Run) => existsSync(stubGateFile(app.gateDir, run.id));
 
 	const { run: first } = await start("add a line to the README");
 	await expect.poll(() => held(first)).toBe(true);
-	await rm(stubGateFile(honeypot.gateDir, first.id));
+	await rm(stubGateFile(app.gateDir, first.id));
 	await expect
 		.poll(async () => (await readRun(request, first.id)).state.kind)
 		.toBe("succeeded");
@@ -72,7 +72,7 @@ test("a run started over the API commits on its own branch, and a restart fails 
 
 	const { run: second } = await start("add the line held");
 	await expect.poll(() => held(second)).toBe(true);
-	await honeypot.restart();
+	await app.restart();
 	expect((await readRun(request, second.id)).state).toMatchObject({
 		kind: "failed",
 		reason: "interrupted",

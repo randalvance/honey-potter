@@ -4,7 +4,7 @@ import type {
 	Level,
 	PermissionRequest,
 	RuleScope,
-} from "@honeypot/server/api";
+} from "@honey-potter/server/api";
 import {
 	Badge,
 	Button,
@@ -72,7 +72,7 @@ function CompanionActionView({
 	switch (tool) {
 		case "create_task": {
 			effect =
-				"Opens a new GitHub issue on this repo through Honeypot and syncs it as a task.";
+				"Opens a new GitHub issue on this repo through Honey Potter and syncs it as a task.";
 			add("Repository", text(input.repo));
 			add("Project", text(input.project));
 			add("Title", text(input.title));
@@ -88,8 +88,8 @@ function CompanionActionView({
 		case "assign_task": {
 			const bot = text(input.bot);
 			effect = bot
-				? `Assigns this task to ${bot} in Honeypot.`
-				: "Clears the assigned bot for this task in Honeypot.";
+				? `Assigns this task to ${bot} in Honey Potter.`
+				: "Clears the assigned bot for this task in Honey Potter.";
 			add("Task", text(input.task));
 			add("Bot", bot ?? "Unassign");
 			break;
@@ -267,7 +267,7 @@ function outcomeOf(
 				started: "It is running.",
 				finished: "It ran.",
 				unknown:
-					"Honeypot stopped while it ran. It is not known whether it finished, and it was not run again.",
+					"Honey Potter stopped while it ran. It is not known whether it finished, and it was not run again.",
 				unused: "The bot did not make the call again, so it never ran.",
 			}[state.run];
 			if (state.by.type === "person") {

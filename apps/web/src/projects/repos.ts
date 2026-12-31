@@ -1,4 +1,4 @@
-import type { RepoRef } from "@honeypot/server/api";
+import type { RepoRef } from "@honey-potter/server/api";
 
 /** The server's repo key: `owner/name` for a GitHub repo and the path for a folder. The UI names a repo by it. */
 export function repoKey(repo: RepoRef): string {

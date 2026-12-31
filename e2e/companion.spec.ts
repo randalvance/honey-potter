@@ -50,7 +50,7 @@ async function checkAllThemesAxe(page: Page, context: string) {
 test("picking a bot as the companion persists, and the panel opens by button and keyboard shortcut with stored history surviving a restart", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
 	const created = await request.post("/api/bots", {
 		data: {
@@ -111,7 +111,7 @@ test("picking a bot as the companion persists, and the panel opens by button and
 		.toBeDefined();
 	const { chats } = await (await request.get("/api/chats")).json();
 	const chatId = chats[0].id as ChatId;
-	const gate = stubChatGateFile(honeypot.gateDir, chatId);
+	const gate = stubChatGateFile(app.gateDir, chatId);
 	await expect.poll(() => existsSync(gate)).toBe(true);
 	await rm(gate);
 
@@ -129,7 +129,7 @@ test("picking a bot as the companion persists, and the panel opens by button and
 	).toBeVisible();
 
 	// Restart the server and verify history survives on the dedicated /companion page.
-	await honeypot.restart();
+	await app.restart();
 	await page.goto(`/companion/${chatId}`);
 	await expect(
 		page.getByRole("heading", { level: 1, name: "Companion" }),
@@ -145,7 +145,7 @@ test("picking a bot as the companion persists, and the panel opens by button and
 test("companion confirm cards explain what will happen, do nothing when declined, execute when confirmed, and record history with axe passing in all themes", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
 	const projectRes = await request.post("/api/projects", {
 		data: { name: "Checkout", repos: ["acme/api"] },
@@ -235,7 +235,7 @@ test("companion confirm cards explain what will happen, do nothing when declined
 		.click();
 	const { chats } = await (await request.get("/api/chats")).json();
 	const chatId = chats[0].id as ChatId;
-	const gate = stubChatGateFile(honeypot.gateDir, chatId);
+	const gate = stubChatGateFile(app.gateDir, chatId);
 	await expect.poll(() => existsSync(gate)).toBe(true);
 	await rm(gate);
 
@@ -277,7 +277,7 @@ test("companion confirm cards explain what will happen, do nothing when declined
 test("creating a task and starting it in the companion panel creates the task, picks a playbook, starts a run, and shows both in the UI", async ({
 	page,
 	request,
-	honeypot,
+	app,
 }) => {
 	const projectRes = await request.post("/api/projects", {
 		data: { name: "DocsApp", repos: ["acme/api"] },
@@ -344,7 +344,7 @@ test("creating a task and starting it in the companion panel creates the task, p
 
 	const { chats } = await (await request.get("/api/chats")).json();
 	const chatId = chats[0].id as ChatId;
-	const chatGate = stubChatGateFile(honeypot.gateDir, chatId);
+	const chatGate = stubChatGateFile(app.gateDir, chatId);
 	await expect.poll(() => existsSync(chatGate)).toBe(true);
 	await rm(chatGate);
 

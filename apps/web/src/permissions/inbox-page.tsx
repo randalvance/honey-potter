@@ -2,7 +2,7 @@ import type {
 	InboxFactoryTask,
 	PermissionRequest,
 	Question,
-} from "@honeypot/server/api";
+} from "@honey-potter/server/api";
 import {
 	BranchRef,
 	Button,
@@ -160,7 +160,7 @@ export function InboxPage() {
 				</TabsContent>
 				<TabsContent value="prs" className="flex flex-col gap-4 pt-2">
 					<p className="text-sm text-muted-foreground">
-						Pull requests that Honeypot opened for finished factory tasks.
+						Pull requests that Honey Potter opened for finished factory tasks.
 						Review and merge each one on GitHub. Merging closes the issue, and
 						the next sync moves the task to done.
 					</p>
