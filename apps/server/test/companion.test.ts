@@ -81,7 +81,7 @@ async function runCompanionTurn(api: Api, message: string, chatId?: string) {
 	const response =
 		chatId === undefined
 			? await api.chats.$post({
-					json: { agent: { kind: "companion" }, message },
+					json: { bot: { kind: "companion" }, message },
 				})
 			: await api.chats[":chatId"].messages.$post({
 					param: { chatId },
@@ -122,7 +122,7 @@ function honeypotCalls(parts: readonly TranscriptPart[]) {
 test("picking an agent as companion uses its profile and memory, persists across restart, and clears cleanly when deleted", async () => {
 	const dbPath = tempDbPath();
 	const first = await serve(dbPath);
-	const created = await first.api.agents.$post({
+	const created = await first.api.bots.$post({
 		json: {
 			name: "Jarvis",
 			profile: {
@@ -135,21 +135,21 @@ test("picking an agent as companion uses its profile and memory, persists across
 		},
 	});
 	if (created.status !== 201) throw new Error(`agent ${created.status}`);
-	const jarvis = (await created.json()).agent;
+	const jarvis = (await created.json()).bot;
 
-	const note = await first.api.agents[":agentId"].memory.$post({
-		param: { agentId: jarvis.id },
+	const note = await first.api.bots[":botId"].memory.$post({
+		param: { botId: jarvis.id },
 		json: { name: "preferences", body: "Prefer small commits." },
 	});
 	expect(note.status).toBe(201);
 
 	const picked = await first.api.companion.$put({
-		json: { agentId: jarvis.id },
+		json: { botId: jarvis.id },
 	});
 	if (picked.status !== 200) throw new Error(`companion ${picked.status}`);
 	expect(await picked.json()).toEqual({
 		companion: {
-			agent: { id: jarvis.id, name: "Jarvis" },
+			bot: { id: jarvis.id, name: "Jarvis" },
 			profile: jarvis.profile,
 		},
 	});
@@ -170,7 +170,7 @@ test("picking an agent as companion uses its profile and memory, persists across
 		query: { waiting: "true", chatId: askedChat.chat.id },
 	});
 	if (waiting.status !== 200) throw new Error(`waiting ${waiting.status}`);
-	expect((await waiting.json()).requests[0]?.agentName).toBe("Jarvis");
+	expect((await waiting.json()).requests[0]?.botName).toBe("Jarvis");
 	await first.api.chats[":chatId"].stop.$post({
 		param: { chatId: askedChat.chat.id },
 	});
@@ -184,14 +184,14 @@ test("picking an agent as companion uses its profile and memory, persists across
 		throw new Error(`companion ${afterRestart.status}`);
 	expect(await afterRestart.json()).toEqual({
 		companion: {
-			agent: { id: jarvis.id, name: "Jarvis" },
+			bot: { id: jarvis.id, name: "Jarvis" },
 			profile: jarvis.profile,
 		},
 	});
 
 	// Deleting the picked agent clears the companion agent cleanly.
-	const del = await second.api.agents[":agentId"].$delete({
-		param: { agentId: jarvis.id },
+	const del = await second.api.bots[":botId"].$delete({
+		param: { botId: jarvis.id },
 	});
 	expect(del.status).toBe(204);
 	const cleared = await second.api.companion.$get();
@@ -212,14 +212,14 @@ test("companion read tools inspect projects, boards, tasks, factories, runs, pla
 		throw new Error(`project ${projectRes.status}`);
 	const project = (await projectRes.json()).project;
 
-	const agentRes = await api.agents.$post({
+	const agentRes = await api.bots.$post({
 		json: {
 			name: "Scout",
 			profile: { systemPrompt: "", skills: [], mcpServers: {} },
 		},
 	});
 	if (agentRes.status !== 201) throw new Error(`agent ${agentRes.status}`);
-	const scout = (await agentRes.json()).agent;
+	const scout = (await agentRes.json()).bot;
 	await allowEdits(server.url, scout.id);
 
 	const boardRes = await api.boards.$post({
@@ -247,9 +247,9 @@ test("companion read tools inspect projects, boards, tasks, factories, runs, pla
 	const boardData = await boardRead.json();
 	const taskOne = boardData.tasks.find((t) => t.issue.number === 1);
 	if (!taskOne) throw new Error("expected task 1");
-	await api.tasks[":taskId"].agent.$put({
+	await api.tasks[":taskId"].bot.$put({
 		param: { taskId: taskOne.id },
-		json: { agentId: scout.id },
+		json: { botId: scout.id },
 	});
 	await api.factories[":factoryId"].$put({
 		param: { factoryId: factory.id },
@@ -287,7 +287,7 @@ test("companion read tools inspect projects, boards, tasks, factories, runs, pla
 			'tool get_playbook {"playbook":"Bug fix"}',
 			'tool list_finish_reports {"factory":"Launch","task":"acme/api#1"}',
 			"tool get_budget {}",
-			"tool list_agents {}",
+			"tool list_bots {}",
 		].join("\n"),
 	);
 
@@ -314,7 +314,7 @@ test("companion read tools inspect projects, boards, tasks, factories, runs, pla
 		["get_playbook", false],
 		["list_finish_reports", false],
 		["get_budget", false],
-		["list_agents", false],
+		["list_bots", false],
 	]);
 
 	const byName = new Map(
@@ -375,8 +375,8 @@ test("companion read tools inspect projects, boards, tasks, factories, runs, pla
 		budget: { limitUsd: 25 },
 		paused_all: false,
 	});
-	expect(byName.get("list_agents")).toMatchObject({
-		agents: [{ id: scout.id, name: "Scout" }],
+	expect(byName.get("list_bots")).toMatchObject({
+		bots: [{ id: scout.id, name: "Scout" }],
 	});
 });
 
@@ -397,7 +397,7 @@ test("companion conversation history persists across server restarts", async () 
 	if (listRes.status !== 200) throw new Error(`list ${listRes.status}`);
 	const list = await listRes.json();
 	expect(
-		list.chats.filter((chat) => chat.agent.kind === "companion"),
+		list.chats.filter((chat) => chat.bot.kind === "companion"),
 	).toMatchObject([{ id: firstTurn.chat.id, title: "Check factory status" }]);
 	const detailRes = await second.api.chats[":chatId"].$get({
 		param: { chatId: firstTurn.chat.id },
@@ -554,14 +554,14 @@ test("every PR 2 companion action tool asks, does nothing when declined, execute
 	});
 	if (projectRes.status !== 201) throw new Error("project");
 	const project = (await projectRes.json()).project;
-	const agentRes = await api.agents.$post({
+	const agentRes = await api.bots.$post({
 		json: {
 			name: "Scout",
 			profile: { systemPrompt: "", skills: [], mcpServers: {} },
 		},
 	});
 	if (agentRes.status !== 201) throw new Error("agent");
-	const scout = (await agentRes.json()).agent;
+	const scout = (await agentRes.json()).bot;
 	await allowEdits(server.url, scout.id);
 
 	const boardRes = await api.boards.$post({
@@ -591,7 +591,7 @@ test("every PR 2 companion action tool asks, does nothing when declined, execute
 		json: {
 			projectId: project.id,
 			repo: "acme/api",
-			agentId: scout.id,
+			botId: scout.id,
 			brief: "Hold for cancel test",
 		},
 	});
@@ -605,7 +605,7 @@ test("every PR 2 companion action tool asks, does nothing when declined, execute
 	// 1. assign_task: decline -> still unassigned; confirm -> assigned to Scout.
 	const assignDeclineChat = await runCompanionTurn(
 		api,
-		'tool assign_task {"task":"acme/api#1","agent":"Scout"}',
+		'tool assign_task {"task":"acme/api#1","bot":"Scout"}',
 	);
 	expect(assignDeclineChat.chat.status).toBe("waiting");
 	await answerCompanionWaiting(
@@ -619,11 +619,11 @@ test("every PR 2 companion action tool asks, does nothing when declined, execute
 		param: { taskId: taskOne.id },
 	});
 	if (taskAfterDecline.status !== 200) throw new Error("task get");
-	expect((await taskAfterDecline.json()).task.agent).toBeUndefined();
+	expect((await taskAfterDecline.json()).task.bot).toBeUndefined();
 
 	const assignConfirmChat = await runCompanionTurn(
 		api,
-		'tool assign_task {"task":"acme/api#1","agent":"Scout"}',
+		'tool assign_task {"task":"acme/api#1","bot":"Scout"}',
 	);
 	expect(assignConfirmChat.chat.status).toBe("waiting");
 	await answerCompanionWaiting(
@@ -637,7 +637,7 @@ test("every PR 2 companion action tool asks, does nothing when declined, execute
 		param: { taskId: taskOne.id },
 	});
 	if (taskAfterConfirm.status !== 200) throw new Error("task get");
-	expect((await taskAfterConfirm.json()).task.agent?.id).toBe(scout.id);
+	expect((await taskAfterConfirm.json()).task.bot?.id).toBe(scout.id);
 
 	// 2. set_task_playbook: decline -> still Bug fix; confirm -> Feature.
 	const pbDecline = await runCompanionTurn(
@@ -977,14 +977,14 @@ test("create_task and start_task run end to end without needing the ready label,
 	});
 	if (projectRes.status !== 201) throw new Error("project");
 	const project = (await projectRes.json()).project;
-	const agentRes = await api.agents.$post({
+	const agentRes = await api.bots.$post({
 		json: {
 			name: "Scout",
 			profile: { systemPrompt: "", skills: [], mcpServers: {} },
 		},
 	});
 	if (agentRes.status !== 201) throw new Error("agent");
-	const scout = (await agentRes.json()).agent;
+	const scout = (await agentRes.json()).bot;
 	await allowEdits(server.url, scout.id);
 
 	const boardRes = await api.boards.$post({
@@ -1047,7 +1047,7 @@ test("create_task and start_task run end to end without needing the ready label,
 	// Decline start_task -> nothing starts.
 	const declineStart = await runCompanionTurn(
 		api,
-		'tool start_task {"task":"acme/api#3","agent":"Scout","playbook":"Bug fix","reason":"Small README typo fix"}',
+		'tool start_task {"task":"acme/api#3","bot":"Scout","playbook":"Bug fix","reason":"Small README typo fix"}',
 	);
 	await answerCompanionWaiting(api, declineStart.chat.id, "deny");
 	const runsBeforeStart = await api.runs.$get();
@@ -1057,7 +1057,7 @@ test("create_task and start_task run end to end without needing the ready label,
 	// Confirm start_task -> assigns Scout, picks Bug fix with reason, and starts a factory run without needing the ready label.
 	const confirmStart = await runCompanionTurn(
 		api,
-		'tool start_task {"task":"acme/api#3","agent":"Scout","playbook":"Bug fix","reason":"Small README typo fix"}',
+		'tool start_task {"task":"acme/api#3","bot":"Scout","playbook":"Bug fix","reason":"Small README typo fix"}',
 	);
 	await answerCompanionWaiting(api, confirmStart.chat.id, "allow");
 
@@ -1074,7 +1074,7 @@ test("create_task and start_task run end to end without needing the ready label,
 		return found;
 	}, wait);
 	expect(run.playbook?.name).toBe("Bug fix");
-	expect(run.agent.id).toBe(scout.id);
+	expect(run.bot.id).toBe(scout.id);
 
 	// Every companion action is recorded in the event log / actions history.
 	const actionsRes = await api.companion.actions.$get({ query: {} });
@@ -1099,14 +1099,14 @@ test("start_task respects factory run limits (queuing at front) and daily budget
 	});
 	if (projectRes.status !== 201) throw new Error("project");
 	const project = (await projectRes.json()).project;
-	const agentRes = await api.agents.$post({
+	const agentRes = await api.bots.$post({
 		json: {
 			name: "Scout",
 			profile: { systemPrompt: "", skills: [], mcpServers: {} },
 		},
 	});
 	if (agentRes.status !== 201) throw new Error("agent");
-	const scout = (await agentRes.json()).agent;
+	const scout = (await agentRes.json()).bot;
 	await allowEdits(server.url, scout.id);
 
 	const boardRes = await api.boards.$post({
@@ -1145,13 +1145,13 @@ test("start_task respects factory run limits (queuing at front) and daily budget
 	if (!taskOne || !taskTwo) throw new Error("expected tasks 1 and 2");
 
 	// Assign #1 and #2, turn factory on with runLimit=1 -> #1 starts and holds on gate, #2 waits in queue.
-	await api.tasks[":taskId"].agent.$put({
+	await api.tasks[":taskId"].bot.$put({
 		param: { taskId: taskOne.id },
-		json: { agentId: scout.id },
+		json: { botId: scout.id },
 	});
-	await api.tasks[":taskId"].agent.$put({
+	await api.tasks[":taskId"].bot.$put({
 		param: { taskId: taskTwo.id },
-		json: { agentId: scout.id },
+		json: { botId: scout.id },
 	});
 	await api.factories[":factoryId"].$put({
 		param: { factoryId: factory.id },
@@ -1188,7 +1188,7 @@ test("start_task respects factory run limits (queuing at front) and daily budget
 	// Companion starts taskThree while run limit (1) is full -> queued at position 1 (front of queue), ahead of taskTwo!
 	const startWhileFull = await runCompanionTurn(
 		api,
-		'tool start_task {"task":"acme/api#3","agent":"Scout","playbook":"Bug fix","reason":"Try bug fix"}',
+		'tool start_task {"task":"acme/api#3","bot":"Scout","playbook":"Bug fix","reason":"Try bug fix"}',
 	);
 	const { settled } = await answerCompanionWaiting(
 		api,
@@ -1236,7 +1236,7 @@ test("start_task respects factory run limits (queuing at front) and daily budget
 	// Verify taskThree did NOT start because daily budget is reached.
 	const startOverBudget = await runCompanionTurn(
 		api,
-		'tool start_task {"task":"acme/api#3","agent":"Scout"}',
+		'tool start_task {"task":"acme/api#3","bot":"Scout"}',
 	);
 	const { settled: budgetSettled } = await answerCompanionWaiting(
 		api,
@@ -1263,14 +1263,14 @@ test("startTask with a nonexistent playbookId does not assign the task or start 
 	});
 	if (projectRes.status !== 201) throw new Error("project");
 	const project = (await projectRes.json()).project;
-	const agentRes = await api.agents.$post({
+	const agentRes = await api.bots.$post({
 		json: {
 			name: "Scout",
 			profile: { systemPrompt: "", skills: [], mcpServers: {} },
 		},
 	});
 	if (agentRes.status !== 201) throw new Error("agent");
-	const scout = (await agentRes.json()).agent;
+	const scout = (await agentRes.json()).bot;
 	const boardRes = await api.boards.$post({
 		json: { name: "Launch", projectIds: [project.id], statusLabels },
 	});
@@ -1301,7 +1301,7 @@ test("startTask with a nonexistent playbookId does not assign the task or start 
 	].start.$post({
 		param: { factoryId: factory.id, taskId: taskOne.id },
 		json: {
-			agentId: scout.id,
+			botId: scout.id,
 			playbookId: "00000000-0000-0000-0000-000000000000",
 			reason: "Nonexistent playbook",
 		},
@@ -1312,7 +1312,7 @@ test("startTask with a nonexistent playbookId does not assign the task or start 
 		param: { taskId: taskOne.id },
 	});
 	if (taskAfter.status !== 200) throw new Error("task get");
-	expect((await taskAfter.json()).task.agent).toBeUndefined();
+	expect((await taskAfter.json()).task.bot).toBeUndefined();
 
 	const runsRes = await api.runs.$get({ query: {} });
 	if (runsRes.status !== 200) throw new Error("runs");

@@ -1,6 +1,6 @@
 import type {
-	AgentId,
 	BoardTask,
+	BotId,
 	ProjectSummary,
 	TaskActivity,
 	TaskId,
@@ -43,30 +43,24 @@ import {
 	useNow,
 } from "@/boards/parts";
 import { client, unwrap } from "@/lib/api";
-import { agentQueries, taskQueries } from "@/lib/queries";
+import { botQueries, taskQueries } from "@/lib/queries";
 import { FormError } from "@/projects/form-error";
 
 const unassigned = "none";
 
 export function useAssign() {
 	return useMutation({
-		mutationFn: ({
-			taskId,
-			agentId,
-		}: {
-			taskId: TaskId;
-			agentId: AgentId | null;
-		}) =>
+		mutationFn: ({ taskId, botId }: { taskId: TaskId; botId: BotId | null }) =>
 			unwrap(
-				client.api.tasks[":taskId"].agent.$put({
+				client.api.tasks[":taskId"].bot.$put({
 					param: { taskId },
-					json: { agentId },
+					json: { botId },
 				}),
 			),
 		onSuccess: ({ task }) =>
 			toast(
-				task.agent
-					? `Assigned ${ticketRef(task)} to ${task.agent.name}`
+				task.bot
+					? `Assigned ${ticketRef(task)} to ${task.bot.name}`
 					: `${ticketRef(task)} is unassigned`,
 				{
 					description:
@@ -112,7 +106,7 @@ function TaskBody({
 	project?: ProjectSummary;
 }) {
 	const detail = useQuery(taskQueries.detail(task.id));
-	const agents = useQuery(agentQueries.agents.list());
+	const agents = useQuery(botQueries.bots.list());
 	const assign = useAssign();
 	const StatusIcon = statusIcon[task.status];
 	return (
@@ -158,14 +152,14 @@ function TaskBody({
 								close it on GitHub, then sync.
 							</p>
 						</div>
-						<FieldLabel htmlFor="ticket-agent">Agent</FieldLabel>
+						<FieldLabel htmlFor="ticket-agent">Bot</FieldLabel>
 						<div className="space-y-1">
 							<Select
-								value={task.agent?.id ?? unassigned}
+								value={task.bot?.id ?? unassigned}
 								onValueChange={(value) =>
 									assign.mutate({
 										taskId: task.id,
-										agentId: value === unassigned ? null : (value as AgentId),
+										botId: value === unassigned ? null : (value as BotId),
 									})
 								}
 							>
@@ -173,7 +167,7 @@ function TaskBody({
 									id="ticket-agent"
 									size="sm"
 									className="w-56"
-									aria-label="Honeypot agent"
+									aria-label="Honeypot bot"
 								>
 									<SelectValue />
 								</SelectTrigger>
@@ -187,7 +181,7 @@ function TaskBody({
 								</SelectContent>
 							</Select>
 							<p className="text-xs text-muted-foreground">
-								A Honeypot agent, not the GitHub assignee. When the board's
+								A Honeypot bot, not the GitHub assignee. When the board's
 								factory is on, it starts a run for an assigned task in ready.
 							</p>
 						</div>
@@ -304,10 +298,10 @@ function ActivityRow({ entry }: { entry: TaskActivity }) {
 						: "A sync could no longer find the issue on GitHub";
 			break;
 		case "assigned":
-			icon = <AgentAvatar name={entry.agent.name} size="sm" />;
+			icon = <AgentAvatar name={entry.bot.name} size="sm" />;
 			text = (
 				<>
-					You assigned this to <strong>{entry.agent.name}</strong>
+					You assigned this to <strong>{entry.bot.name}</strong>
 				</>
 			);
 			break;
@@ -315,7 +309,7 @@ function ActivityRow({ entry }: { entry: TaskActivity }) {
 			icon = <BotIcon aria-hidden="true" className="size-3" />;
 			text = (
 				<>
-					You unassigned <strong>{entry.agent.name}</strong>
+					You unassigned <strong>{entry.bot.name}</strong>
 				</>
 			);
 			break;

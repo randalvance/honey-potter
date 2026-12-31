@@ -53,13 +53,13 @@ function scopesOf(request: PermissionRequest): ScopeOption[] {
  */
 export function RulePicker({
 	request,
-	agentName,
+	botName,
 	pending,
 	onCancel,
 	onSave,
 }: {
 	request: PermissionRequest;
-	agentName: string;
+	botName: string;
 	pending: boolean;
 	onCancel: () => void;
 	onSave: (rule: { pattern: string; scope: RuleScope }) => void;
@@ -101,7 +101,7 @@ export function RulePicker({
 		>
 			<div className="flex flex-col gap-0.5">
 				<p id={`${id}-heading`} className="text-sm font-medium">
-					Save a rule for {agentName}
+					Save a rule for {botName}
 				</p>
 				<p className="text-xs text-muted-foreground">
 					Pick how much the rule covers. Nothing is saved until you press Save.
@@ -201,7 +201,7 @@ export function RulePicker({
 					{covers && scope
 						? ruleSentence(
 								{ effect: "allow", kind: request.action.kind, pattern },
-								agentName,
+								botName,
 								scope.phrase,
 							)
 						: "No rule yet."}
@@ -222,7 +222,7 @@ export function RulePicker({
 						className="mt-0.5"
 					/>
 					<Label htmlFor={`${id}-broad`} className="font-normal text-pretty">
-						This is a broad rule. It covers much more than what {agentName} is
+						This is a broad rule. It covers much more than what {botName} is
 						asking for now. Save it anyway.
 					</Label>
 				</div>

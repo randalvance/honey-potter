@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { agentGitEnv } from "../src/git.ts";
-import type { Agent } from "../src/modules/agents/model.ts";
+import type { Bot } from "../src/modules/bots/model.ts";
 import { readCall } from "../src/modules/permissions/calls.ts";
 import { checkFileTool } from "../src/modules/runs/access.ts";
 import { createClaudeRuntime } from "../src/modules/runs/claude.ts";
@@ -86,12 +86,13 @@ sh(source, "git", [
 sh(source, "git", ["config", "diff.external", helper]);
 await writeFile(join(source, "README.md"), "# sample\n\nuncommitted line\n");
 
-const agent = {
+const bot = {
 	id: randomUUID(),
 	name: "Probe",
+	soul: "",
 	profile: { systemPrompt: "", skills: [], mcpServers: {} },
 	memory: [],
-} as unknown as Agent;
+} as unknown as Bot;
 
 interface Probe {
 	readonly id: string;
@@ -204,7 +205,7 @@ async function probeRun() {
 	}).open(
 		runId,
 		{ kind: "local", path: source, defaultBranch: "main" } as never,
-		agent,
+		bot,
 		new AbortController().signal,
 	);
 	const cwd = worktree.path;
@@ -335,7 +336,7 @@ async function probeRun() {
 			scratch: worktree.scratch,
 			access: worktree.access,
 			gitEnv: worktree.env,
-			agent,
+			bot,
 			project: { name: "probe", context: [] },
 			repo: { kind: "local", path: source, defaultBranch: "main" } as never,
 			brief: prompt(probes),
@@ -524,7 +525,7 @@ async function probeResumes() {
 	}).open(
 		runId,
 		{ kind: "local", path: source, defaultBranch: "main" } as never,
-		agent,
+		bot,
 		new AbortController().signal,
 	);
 	const reports: string[] = [];
@@ -574,7 +575,7 @@ async function probeResumes() {
 		scratch: worktree.scratch,
 		access: worktree.access,
 		gitEnv: worktree.env,
-		agent,
+		bot,
 		project: { name: "probe", context: [] },
 		repo: { kind: "local", path: source, defaultBranch: "main" } as never,
 		brief: [

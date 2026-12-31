@@ -6,7 +6,7 @@ import { Link, NavLink, useNavigate, useParams } from "react-router";
 import { CompanionActionHistory } from "@/companion/action-history";
 import { CompanionThread } from "@/companion/companion-thread";
 import { client, unwrap } from "@/lib/api";
-import { agentQueries, chatKeys, chatQueries } from "@/lib/queries";
+import { botQueries, chatKeys, chatQueries } from "@/lib/queries";
 import { FormError } from "@/projects/form-error";
 
 const statusLabel: Record<ChatStatus, string> = {
@@ -30,10 +30,10 @@ export function CompanionPage() {
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const activeChatId = useParams().chatId as ChatId | undefined;
-	const companion = useQuery(agentQueries.companion());
+	const companion = useQuery(botQueries.companion());
 	const chats = useQuery(chatQueries.list());
 	const companionChats = (chats.data ?? []).filter(
-		(chat) => chat.agent.kind === "companion",
+		(chat) => chat.bot.kind === "companion",
 	);
 
 	const removeChat = useMutation({
@@ -48,7 +48,7 @@ export function CompanionPage() {
 		},
 	});
 
-	const companionName = companion.data?.agent?.name;
+	const companionName = companion.data?.bot?.name;
 	const [sidebarTab, setSidebarTab] = useState<"threads" | "actions">(
 		"threads",
 	);
@@ -67,13 +67,13 @@ export function CompanionPage() {
 				</div>
 				<div className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm">
 					<div className="min-w-0">
-						<p className="text-xs text-muted-foreground">Agent</p>
+						<p className="text-xs text-muted-foreground">Bot</p>
 						<p className="truncate font-medium">
 							{companionName ?? "Custom profile"}
 						</p>
 					</div>
 					<Button asChild variant="outline" size="sm">
-						<Link to="/agents/companion">Settings</Link>
+						<Link to="/bots/companion">Settings</Link>
 					</Button>
 				</div>
 				<div className="flex gap-1 rounded-lg border bg-background p-0.5">

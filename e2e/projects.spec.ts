@@ -142,7 +142,7 @@ test("a project made from a folder on the server's disk shows its path and uncom
 	await expect(preview).toContainText(path);
 	await expect(preview).toContainText("trunk");
 	await expect(preview).toContainText(
-		"1 uncommitted change. Runs start from the last commit on trunk, so agents won't see them.",
+		"1 uncommitted change. Runs start from the last commit on trunk, so bots won't see them.",
 	);
 	await expect(dialog.getByLabel("Project name")).toHaveValue("Ledger Service");
 	await dialog.getByRole("button", { name: "Create project" }).click();

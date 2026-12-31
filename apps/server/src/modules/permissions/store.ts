@@ -3,7 +3,7 @@ import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import type { Change, Database, Reader, Tx } from "../../db.ts";
 import type { ServerEvent } from "../../events.ts";
 import { ApiError, notFound } from "../../http.ts";
-import type { Agents } from "../agents/store.ts";
+import type { Bots } from "../bots/store.ts";
 import type { ChatId } from "../chat/model.ts";
 import {
 	companionActionTools,
@@ -23,9 +23,9 @@ import { readCall } from "./calls.ts";
 import {
 	type ActionKind,
 	type ActionScope,
-	type AgentAction,
 	type Answer,
 	afterRestart,
+	type BotAction,
 	baseKinds,
 	boardKind,
 	type DecidedBy,
@@ -64,7 +64,7 @@ import {
 /** What the store that runs a chat or a run tells the gate about it. */
 export interface GateScope {
 	readonly subject: PermissionSubject;
-	readonly agentName: string;
+	readonly botName: string;
 	readonly owner: RequestOwner;
 	/** The chat's title or the run's brief. */
 	readonly ownerLabel: string;
@@ -153,10 +153,10 @@ type RequestRow = typeof permissionRequests.$inferSelect;
 
 export function createPermissions(deps: {
 	readonly db: Database;
-	readonly agents: Agents;
+	readonly bots: Bots;
 	readonly questions: QuestionsStore;
 }): PermissionsStore {
-	const { db, agents, questions } = deps;
+	const { db, bots, questions } = deps;
 	let hooks: OwnerHooks | undefined;
 
 	const levelTable = (read: Reader, subject: PermissionSubject): LevelTable =>
@@ -180,8 +180,8 @@ export function createPermissions(deps: {
 
 	const requireSubject = (subject: PermissionSubject) =>
 		subject === "companion"
-			? agents.companion().profile
-			: agents.getAgent(subject).profile;
+			? bots.companion().profile
+			: bots.getBot(subject).profile;
 
 	const get = (subject: PermissionSubject): Permissions => {
 		const profile = requireSubject(subject);
@@ -301,7 +301,7 @@ export function createPermissions(deps: {
 		tx: Tx,
 		scope: GateScope,
 		call: { callId: string; tool: string },
-		action: AgentAction,
+		action: BotAction,
 		outcome: PermissionDecision["outcome"],
 		by: DecidedBy,
 		request?: { id: PermissionRequestId; createdAt: string },
@@ -311,7 +311,7 @@ export function createPermissions(deps: {
 			.values({
 				at: at.toISOString(),
 				subject: scope.subject,
-				agentName: scope.agentName,
+				botName: scope.botName,
 				ownerKind: scope.owner.kind,
 				ownerId: ownerId(scope.owner),
 				ownerLabel: scope.ownerLabel,
@@ -357,7 +357,7 @@ export function createPermissions(deps: {
 			tx,
 			{
 				subject: row.subject,
-				agentName: row.agentName,
+				botName: row.botName,
 				owner: ownerOf(row),
 				ownerLabel: row.ownerLabel,
 			},
@@ -955,7 +955,7 @@ export function createPermissions(deps: {
 				const row = {
 					id,
 					subject: scope.subject,
-					agentName: scope.agentName,
+					botName: scope.botName,
 					ownerKind: scope.owner.kind,
 					ownerId: ownerId(scope.owner),
 					ownerLabel: scope.ownerLabel,
@@ -1076,7 +1076,7 @@ const requestContext = { cwd: "/", roots: [] };
 
 function withTarget(
 	call: Extract<ReadCall, { type: "actions" }>,
-	action: AgentAction,
+	action: BotAction,
 ): Extract<ReadCall, { type: "actions" }> {
 	return call.parts.length === 1 && !call.opaque
 		? { ...call, action, parts: [action] }
@@ -1140,7 +1140,7 @@ function toRequest(row: RequestRow): PermissionRequest {
 	return {
 		id: row.id,
 		subject: row.subject,
-		agentName: row.agentName,
+		botName: row.botName,
 		owner: ownerOf(row),
 		ownerLabel: row.ownerLabel,
 		...(row.projectId === null ? {} : { projectId: row.projectId }),
@@ -1165,7 +1165,7 @@ function toDecision(
 		id: row.id,
 		at: row.at,
 		subject: row.subject,
-		agentName: row.agentName,
+		botName: row.botName,
 		owner: ownerOf(row),
 		ownerLabel: row.ownerLabel,
 		callId: row.callId,

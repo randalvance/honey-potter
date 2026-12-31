@@ -161,7 +161,7 @@ export function createPullRequests(deps: {
 					head: run.branch,
 					base,
 					title: pullRequestTitle(task),
-					body: pullRequestBody({ runId, agent: run.agent, task }),
+					body: pullRequestBody({ runId, bot: run.bot, task }),
 				},
 				signal,
 			);

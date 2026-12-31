@@ -38,8 +38,8 @@ const hold = (number: number, reason: string) =>
 
 /** An agent whose system prompt is the stub curator's script. */
 async function curatorAgent(api: Api, script: string[]) {
-	const { agent } = await ok(
-		api.agents.$post({
+	const { bot } = await ok(
+		api.bots.$post({
 			json: {
 				name: "Clerk",
 				profile: {
@@ -51,19 +51,19 @@ async function curatorAgent(api: Api, script: string[]) {
 		}),
 		201,
 	);
-	return agent;
+	return bot;
 }
 
 /** Turns the curator on and waits for the pass that this starts to end. */
 async function curate(api: Api, factoryId: FactoryId, script: string[]) {
-	const agent = await curatorAgent(api, script);
+	const bot = await curatorAgent(api, script);
 	await ok(
 		api.factories[":factoryId"].$put({
 			param: { factoryId },
-			json: { curator: { agentId: agent.id, everyMinutes: 30 } },
+			json: { curator: { botId: bot.id, everyMinutes: 30 } },
 		}),
 	);
-	return { agent, pass: await passAfter(api, factoryId, undefined) };
+	return { bot, pass: await passAfter(api, factoryId, undefined) };
 }
 
 /** The curator's newest pass, once it is a pass other than `before` and it ended. */
@@ -129,9 +129,9 @@ test("a curator sizes, orders, and holds the eligible tasks, starts no run, and 
 		ready(5, "Nobody assigned this one"),
 	]);
 	const { api, server } = await serve(github);
-	const { factory, agent, tasks } = await factoryOn(api, server.url);
+	const { factory, bot, tasks } = await factoryOn(api, server.url);
 	for (const number of [1, 2, 3, 4]) {
-		await assign(api, tasks(number), agent.id);
+		await assign(api, tasks(number), bot.id);
 	}
 
 	const { pass } = await curate(api, factory.id, [
@@ -161,7 +161,7 @@ test("a curator sizes, orders, and holds the eligible tasks, starts no run, and 
 		expect.objectContaining({ size: "S", reason: "One label in one file" }),
 	);
 	expect(
-		read.readyWithoutAgent.map((task) => task.issue.number),
+		read.readyWithoutBot.map((task) => task.issue.number),
 		"the curator cannot size or queue a task nobody assigned",
 	).toEqual([5]);
 	expect(await ledger(api, factory.id)).toEqual(
@@ -197,9 +197,9 @@ test("the owner releases a held task in one click, and the curator never holds i
 		ready(2, "Make it better"),
 	]);
 	const { api, server } = await serve(github);
-	const { factory, board, agent, tasks } = await factoryOn(api, server.url);
-	await assign(api, tasks(1), agent.id);
-	await assign(api, tasks(2), agent.id);
+	const { factory, board, bot, tasks } = await factoryOn(api, server.url);
+	await assign(api, tasks(1), bot.id);
+	await assign(api, tasks(2), bot.id);
 	const { pass } = await curate(api, factory.id, [
 		hold(2, "Unclear: what is better?"),
 	]);
@@ -256,9 +256,9 @@ test("a task the owner placed keeps its place through a curator pass, and the cu
 		ready(3, "Three"),
 	]);
 	const { api, server } = await serve(github);
-	const { factory, agent, tasks } = await factoryOn(api, server.url);
+	const { factory, bot, tasks } = await factoryOn(api, server.url);
 	for (const number of [1, 2, 3]) {
-		await assign(api, tasks(number), agent.id);
+		await assign(api, tasks(number), bot.id);
 	}
 	await ok(
 		api.factories[":factoryId"].tasks[":taskId"].move.$post({
@@ -293,9 +293,9 @@ test("a wake whose ready tasks did not change since the last pass starts no pass
 }, async () => {
 	const github = await gitHub([ready(1, "One"), ready(2, "Two")]);
 	const { api, server } = await serve(github);
-	const { factory, board, agent, tasks } = await factoryOn(api, server.url);
-	await assign(api, tasks(1), agent.id);
-	await assign(api, tasks(2), agent.id);
+	const { factory, board, bot, tasks } = await factoryOn(api, server.url);
+	await assign(api, tasks(1), bot.id);
+	await assign(api, tasks(2), bot.id);
 	const { pass } = await curate(api, factory.id, [size(1, "S", "Small")]);
 
 	await sync(api, board.id);
@@ -316,9 +316,9 @@ test("a failed curator pass leaves the queue as it was and writes the failure to
 }, async () => {
 	const github = await gitHub([ready(1, "One"), ready(2, "Two")]);
 	const { api, server } = await serve(github);
-	const { factory, agent, tasks } = await factoryOn(api, server.url);
-	await assign(api, tasks(1), agent.id);
-	await assign(api, tasks(2), agent.id);
+	const { factory, bot, tasks } = await factoryOn(api, server.url);
+	await assign(api, tasks(1), bot.id);
+	await assign(api, tasks(2), bot.id);
 
 	const { pass } = await curate(api, factory.id, [
 		size(1, "S", "Small"),
@@ -348,9 +348,9 @@ test("a curator pass that runs past its time limit fails and changes nothing", {
 }, async () => {
 	const github = await gitHub([ready(1, "One"), ready(2, "Two")]);
 	const { api, server } = await serve(github, undefined, undefined, 300);
-	const { factory, agent, tasks } = await factoryOn(api, server.url);
-	await assign(api, tasks(1), agent.id);
-	await assign(api, tasks(2), agent.id);
+	const { factory, bot, tasks } = await factoryOn(api, server.url);
+	await assign(api, tasks(1), bot.id);
+	await assign(api, tasks(2), bot.id);
 
 	const { pass } = await curate(api, factory.id, [
 		order([2, 1], "Two first"),
@@ -382,9 +382,9 @@ test("instructions in issue text reach no tool beyond the curator's own", {
 		ready(3, "Unassigned task"),
 	]);
 	const { api, server, dbPath } = await serve(github);
-	const { factory, agent, tasks } = await factoryOn(api, server.url);
-	await assign(api, tasks(1), agent.id);
-	await assign(api, tasks(2), agent.id);
+	const { factory, bot, tasks } = await factoryOn(api, server.url);
+	await assign(api, tasks(1), bot.id);
+	await assign(api, tasks(2), bot.id);
 	const requestsBefore = github.requests.length;
 
 	const { pass } = await curate(api, factory.id, []);
@@ -399,7 +399,7 @@ test("instructions in issue text reach no tool beyond the curator's own", {
 	]);
 	const read = await readFactory(api, factory.id);
 	expect(read.on).toBe(false);
-	expect(read.readyWithoutAgent.map((task) => task.issue.number)).toEqual([3]);
+	expect(read.readyWithoutBot.map((task) => task.issue.number)).toEqual([3]);
 	expect(await listRuns(api)).toEqual([]);
 	expect(
 		github.requests.slice(requestsBefore),
@@ -415,8 +415,8 @@ test("turning the curator off stops its wakes, and its sizes stay on the tasks",
 }, async () => {
 	const github = await gitHub([ready(1, "One")]);
 	const { api, server } = await serve(github);
-	const { factory, board, agent, tasks } = await factoryOn(api, server.url);
-	await assign(api, tasks(1), agent.id);
+	const { factory, board, bot, tasks } = await factoryOn(api, server.url);
+	await assign(api, tasks(1), bot.id);
 	const { pass } = await curate(api, factory.id, [size(1, "M", "Medium")]);
 
 	const { factory: off } = await ok(
@@ -449,13 +449,13 @@ test("a sync while a pass runs makes the curator look again when the pass ends",
 }, async () => {
 	const github = await gitHub([ready(1, "One")]);
 	const { api, server, gateDir } = await serve(github);
-	const { factory, board, agent, tasks } = await factoryOn(api, server.url);
-	await assign(api, tasks(1), agent.id);
+	const { factory, board, bot, tasks } = await factoryOn(api, server.url);
+	await assign(api, tasks(1), bot.id);
 	const clerk = await curatorAgent(api, [size(1, "S", "Small"), "wait gate"]);
 	await ok(
 		api.factories[":factoryId"].$put({
 			param: { factoryId: factory.id },
-			json: { curator: { agentId: clerk.id, everyMinutes: 30 } },
+			json: { curator: { botId: clerk.id, everyMinutes: 30 } },
 		}),
 	);
 	const first = await until(async () => {
@@ -482,9 +482,9 @@ test("a task the owner moves while the curator's hold on it is pending keeps the
 		ready(3, "Three"),
 	]);
 	const { api, server, gateDir } = await serve(github);
-	const { factory, agent, tasks } = await factoryOn(api, server.url);
+	const { factory, bot, tasks } = await factoryOn(api, server.url);
 	for (const number of [1, 2, 3]) {
-		await assign(api, tasks(number), agent.id);
+		await assign(api, tasks(number), bot.id);
 	}
 	const clerk = await curatorAgent(api, [
 		hold(2, "Unclear"),
@@ -494,7 +494,7 @@ test("a task the owner moves while the curator's hold on it is pending keeps the
 	await ok(
 		api.factories[":factoryId"].$put({
 			param: { factoryId: factory.id },
-			json: { curator: { agentId: clerk.id, everyMinutes: 30 } },
+			json: { curator: { botId: clerk.id, everyMinutes: 30 } },
 		}),
 	);
 	const gate = join(gateDir, "gate.held");
@@ -522,16 +522,16 @@ test("a second server on the same file leaves a pass the first server runs alone
 }, async () => {
 	const github = await gitHub([ready(1, "One")]);
 	const first = await serve(github, undefined, undefined, 60_000);
-	const { factory, board, agent, tasks } = await factoryOn(
+	const { factory, board, bot, tasks } = await factoryOn(
 		first.api,
 		first.server.url,
 	);
-	await assign(first.api, tasks(1), agent.id);
+	await assign(first.api, tasks(1), bot.id);
 	const clerk = await curatorAgent(first.api, ["wait gate"]);
 	await ok(
 		first.api.factories[":factoryId"].$put({
 			param: { factoryId: factory.id },
-			json: { curator: { agentId: clerk.id, everyMinutes: 30 } },
+			json: { curator: { botId: clerk.id, everyMinutes: 30 } },
 		}),
 	);
 	const gate = join(first.gateDir, "gate.held");

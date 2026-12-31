@@ -3,12 +3,12 @@ import { dirname, join } from "node:path";
 import { hc } from "hono/client";
 import { onTestFinished, vi } from "vitest";
 import type { AppType } from "../src/app.ts";
-import type { AgentId } from "../src/modules/agents/model.ts";
 import type {
 	BoardId,
 	StatusLabels,
 	TaskId,
 } from "../src/modules/boards/model.ts";
+import type { BotId } from "../src/modules/bots/model.ts";
 import type { FactoryId } from "../src/modules/factories/model.ts";
 import type { RunId } from "../src/modules/runs/model.ts";
 import { stubGateFile } from "../src/modules/runs/stub.ts";
@@ -106,8 +106,8 @@ export async function factoryOn(api: Api, url: URL, repos = ["acme/api"]) {
 		201,
 	);
 	await ok(api.boards[":boardId"].sync.$post({ param: { boardId: board.id } }));
-	const { agent } = await ok(
-		api.agents.$post({
+	const { bot } = await ok(
+		api.bots.$post({
 			json: {
 				name: "Scout",
 				profile: { systemPrompt: "", skills: [], mcpServers: {} },
@@ -115,7 +115,7 @@ export async function factoryOn(api: Api, url: URL, repos = ["acme/api"]) {
 		}),
 		201,
 	);
-	await allowEdits(url, agent.id);
+	await allowEdits(url, bot.id);
 	const { factory } = await ok(
 		api.factories.$post({ json: { boardId: board.id } }),
 		201,
@@ -123,7 +123,7 @@ export async function factoryOn(api: Api, url: URL, repos = ["acme/api"]) {
 	return {
 		project,
 		board,
-		agent,
+		bot,
 		factory,
 		tasks: await tasksOf(api, board.id),
 	};
@@ -141,9 +141,9 @@ export async function tasksOf(api: Api, boardId: BoardId) {
 	};
 }
 
-export function assign(api: Api, taskId: TaskId, agentId: AgentId | null) {
+export function assign(api: Api, taskId: TaskId, botId: BotId | null) {
 	return ok(
-		api.tasks[":taskId"].agent.$put({ param: { taskId }, json: { agentId } }),
+		api.tasks[":taskId"].bot.$put({ param: { taskId }, json: { botId } }),
 	);
 }
 

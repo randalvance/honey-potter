@@ -17,9 +17,6 @@ import type { Database, Reader, Tx } from "../../db.ts";
 import type { ServerEventType } from "../../events.ts";
 import { ApiError, notFound } from "../../http.ts";
 import { events as eventRows } from "../../schema.ts";
-import type { AgentId, AgentSummary } from "../agents/model.ts";
-import { agents as agentRows } from "../agents/schema.ts";
-import type { Agents } from "../agents/store.ts";
 import type { BoardId, BoardTask, TaskId } from "../boards/model.ts";
 import {
 	boards as boardRows,
@@ -27,6 +24,9 @@ import {
 	tasks as taskRows,
 } from "../boards/schema.ts";
 import type { Boards } from "../boards/store.ts";
+import type { BotId, BotSummary } from "../bots/model.ts";
+import { bots as botRows } from "../bots/schema.ts";
+import type { Bots } from "../bots/store.ts";
 import {
 	applyTrustProfile,
 	type LevelTable,
@@ -72,7 +72,7 @@ import {
 import {
 	type AllFactoriesLimit,
 	type AllFactoriesLimitChange,
-	type AskingAgent,
+	type AskingBot,
 	type Curator,
 	CuratorPassId,
 	choosePlaybookByRule,
@@ -116,12 +116,12 @@ import {
 	factoryQueueRanks,
 	factoryRetries,
 	factorySettings,
-	factoryStepAgents,
+	factoryStepBots,
 	factoryTakeOuts,
 	factoryTaskPlaybooks,
 	factoryTaskSizes,
 } from "./schema.ts";
-import { stepAgent } from "./staff.ts";
+import { stepBot } from "./staff.ts";
 
 /** Every method that misses a factory throws `not_found`. */
 export interface Factories {
@@ -244,7 +244,7 @@ export function createFactories(deps: {
 	readonly permissions: PermissionsStore;
 	readonly questions: QuestionsStore;
 	readonly pullRequests: PullRequests;
-	readonly agents: Agents;
+	readonly bots: Bots;
 	readonly runtime: RuntimeAdapter;
 	readonly settings: Settings;
 	/** Each curator pass gets an empty folder of its own under `<workspaceDir>/curators`. */
@@ -263,7 +263,7 @@ export function createFactories(deps: {
 		permissions,
 		questions,
 		pullRequests,
-		agents,
+		bots,
 		runtime,
 		settings,
 	} = deps;
@@ -510,18 +510,18 @@ export function createFactories(deps: {
 			playbookRules: row.playbookRules ?? [...defaultPlaybookRules],
 			fixRounds: row.fixRounds,
 			trustProfile: row.trustProfile,
-			stepAgents: Object.fromEntries(
+			stepBots: Object.fromEntries(
 				read
 					.select({
-						stepId: factoryStepAgents.stepId,
-						id: agentRows.id,
-						name: agentRows.name,
+						stepId: factoryStepBots.stepId,
+						id: botRows.id,
+						name: botRows.name,
 					})
-					.from(factoryStepAgents)
-					.innerJoin(agentRows, eq(agentRows.id, factoryStepAgents.agentId))
-					.where(eq(factoryStepAgents.factoryId, row.id))
+					.from(factoryStepBots)
+					.innerJoin(botRows, eq(botRows.id, factoryStepBots.botId))
+					.where(eq(factoryStepBots.factoryId, row.id))
 					.all()
-					.map(({ stepId, id, name }): [StepId, AgentSummary] => [
+					.map(({ stepId, id, name }): [StepId, BotSummary] => [
 						stepId,
 						{ id, name },
 					]),
@@ -536,12 +536,12 @@ export function createFactories(deps: {
 	): { curator?: Curator } => {
 		const row = read
 			.select({
-				id: agentRows.id,
-				name: agentRows.name,
+				id: botRows.id,
+				name: botRows.name,
 				everyMinutes: factoryCurators.everyMinutes,
 			})
 			.from(factoryCurators)
-			.innerJoin(agentRows, eq(agentRows.id, factoryCurators.agentId))
+			.innerJoin(botRows, eq(botRows.id, factoryCurators.botId))
 			.where(eq(factoryCurators.factoryId, factoryId))
 			.get();
 		if (row === undefined) return {};
@@ -554,7 +554,7 @@ export function createFactories(deps: {
 			.get();
 		return {
 			curator: {
-				agent: { id: row.id, name: row.name },
+				bot: { id: row.id, name: row.name },
 				everyMinutes: row.everyMinutes,
 				...(last === undefined
 					? {}
@@ -591,7 +591,7 @@ export function createFactories(deps: {
 		const { board, tasks } = boards.get(row.boardId);
 		const companionStarts = companionStartsOf(read, row.id);
 		const eligible = (task: BoardTask) =>
-			task.agent !== undefined &&
+			task.bot !== undefined &&
 			task.issue.state === "open" &&
 			(task.status === "ready" || companionStarts.has(task.id));
 		const ids = tasks.map((task) => task.id);
@@ -678,18 +678,18 @@ export function createFactories(deps: {
 		);
 		const queue: FactoryTask[] = [];
 		const rest: FactoryTask[] = [];
-		const readyWithoutAgent: BoardTask[] = [];
+		const readyWithoutBot: BoardTask[] = [];
 		for (const task of tasks) {
 			const found = newest.get(task.id);
 			if (found === undefined) {
 				if (eligible(task)) {
 					wouldQueue(task);
 				} else if (
-					task.agent === undefined &&
+					task.bot === undefined &&
 					task.issue.state === "open" &&
 					task.status === "ready"
 				) {
-					readyWithoutAgent.push(task);
+					readyWithoutBot.push(task);
 				}
 				continue;
 			}
@@ -769,29 +769,29 @@ export function createFactories(deps: {
 				counts,
 				...(attention === undefined ? {} : { attention }),
 				tasks: ordered,
-				readyWithoutAgent,
-				asking: askingAgents(
+				readyWithoutBot,
+				asking: askingBots(
 					ordered.flatMap((entry) => {
 						const assignee =
 							entry.state === "queued" || entry.state === "held"
-								? entry.task.agent
+								? entry.task.bot
 								: entry.state === "in_flight" || entry.state === "waiting"
-									? entry.run.agent
+									? entry.run.bot
 									: undefined;
 						if (assignee === undefined) return [];
 						const taskWorkflow =
 							workflowsById.get(
 								entry.run?.workflow?.id ?? entry.playbook.workflowId,
 							) ?? factory.workflow;
-						// Every agent that will staff a step of the task: the assignee, and the agent the factory names for each factory-staffed step of its workflow.
+						// Every bot that will staff a step of the task: the assignee, and the bot the factory names for each factory-staffed step of its workflow.
 						return [
 							assignee,
 							...taskWorkflow.steps.flatMap((step) => {
 								if (step.staff !== "factory") return [];
-								const agent = factory.stepAgents[step.id];
-								return agent === undefined ? [] : [agent];
+								const bot = factory.stepBots[step.id];
+								return bot === undefined ? [] : [bot];
 							}),
-						].map((agent) => ({ agent, projectId: entry.task.projectId }));
+						].map((bot) => ({ bot, projectId: entry.task.projectId }));
 					}),
 					permissions,
 					factory.trustProfile,
@@ -858,7 +858,7 @@ export function createFactories(deps: {
 				if (mine >= row.runLimit || everywhere >= limit) break;
 				const { task } = entry;
 				const repo = repoFor(task.projectId, task);
-				if (task.agent === undefined || repo === undefined) continue;
+				if (task.bot === undefined || repo === undefined) continue;
 				if (claimed.has(task.id)) continue;
 				claimed.add(task.id);
 				const playbook = playbookOf(read, entry.playbook.id);
@@ -882,7 +882,7 @@ export function createFactories(deps: {
 					factoryId: row.id,
 					projectId: task.projectId,
 					repo,
-					agent: task.agent,
+					bot: task.bot,
 					brief: taskBrief(task),
 					workflowId: workflow.id,
 					playbook: {
@@ -892,7 +892,7 @@ export function createFactories(deps: {
 					},
 					first: {
 						step: step.id,
-						agent: stepAgent(read, row.id, step, task.agent),
+						bot: stepBot(read, row.id, step, task.bot),
 						...(carried?.base === undefined ? {} : { base: carried.base }),
 					},
 					...(carried === undefined || entry.run === undefined
@@ -931,7 +931,7 @@ export function createFactories(deps: {
 				factories: rows.map((row) => {
 					const {
 						tasks: _tasks,
-						readyWithoutAgent: _ready,
+						readyWithoutBot: _ready,
 						asking: _asking,
 						...summary
 					} = detail(db.read, row);
@@ -1032,9 +1032,10 @@ export function createFactories(deps: {
 				};
 				const workflows = allWorkflows(tx);
 				let staffed = false;
-				for (const [stepId, agentId] of Object.entries(
-					change.stepAgents ?? {},
-				) as [StepId, AgentId | null][]) {
+				for (const [stepId, botId] of Object.entries(change.stepBots ?? {}) as [
+					StepId,
+					BotId | null,
+				][]) {
 					const matchingSteps = workflows.flatMap((workflow) =>
 						workflow.steps.filter((candidate) => candidate.id === stepId),
 					);
@@ -1042,47 +1043,47 @@ export function createFactories(deps: {
 						matchingSteps.length === 0 ||
 						!matchingSteps.some((step) => step.staff === "factory")
 					) {
-						const message = `the factory names no agent for the step ${stepId}: ${matchingSteps.length === 0 ? "the workflow has no such step" : "the task's assignee staffs it"}`;
+						const message = `the factory names no bot for the step ${stepId}: ${matchingSteps.length === 0 ? "the workflow has no such step" : "the task's assignee staffs it"}`;
 						throw new ApiError({
 							code: "invalid_request",
 							message,
-							issues: [{ path: `stepAgents.${stepId}`, message }],
+							issues: [{ path: `stepBots.${stepId}`, message }],
 						});
 					}
 					const before = tx
-						.select({ agentId: factoryStepAgents.agentId })
-						.from(factoryStepAgents)
+						.select({ botId: factoryStepBots.botId })
+						.from(factoryStepBots)
 						.where(
 							and(
-								eq(factoryStepAgents.factoryId, id),
-								eq(factoryStepAgents.stepId, stepId),
+								eq(factoryStepBots.factoryId, id),
+								eq(factoryStepBots.stepId, stepId),
 							),
 						)
-						.get()?.agentId;
-					if ((before ?? null) === agentId) continue;
+						.get()?.botId;
+					if ((before ?? null) === botId) continue;
 					staffed = true;
-					if (agentId === null) {
-						tx.delete(factoryStepAgents)
+					if (botId === null) {
+						tx.delete(factoryStepBots)
 							.where(
 								and(
-									eq(factoryStepAgents.factoryId, id),
-									eq(factoryStepAgents.stepId, stepId),
+									eq(factoryStepBots.factoryId, id),
+									eq(factoryStepBots.stepId, stepId),
 								),
 							)
 							.run();
 						continue;
 					}
-					const agent = tx
-						.select({ id: agentRows.id })
-						.from(agentRows)
-						.where(eq(agentRows.id, agentId))
+					const bot = tx
+						.select({ id: botRows.id })
+						.from(botRows)
+						.where(eq(botRows.id, botId))
 						.get();
-					if (!agent) throw new ApiError(notFound("agent").error);
-					tx.insert(factoryStepAgents)
-						.values({ factoryId: id, stepId, agentId })
+					if (!bot) throw new ApiError(notFound("bot").error);
+					tx.insert(factoryStepBots)
+						.values({ factoryId: id, stepId, botId })
 						.onConflictDoUpdate({
-							target: [factoryStepAgents.factoryId, factoryStepAgents.stepId],
-							set: { agentId },
+							target: [factoryStepBots.factoryId, factoryStepBots.stepId],
+							set: { botId },
 						})
 						.run();
 				}
@@ -1100,15 +1101,15 @@ export function createFactories(deps: {
 							staffed = true;
 						}
 					} else if (
-						before?.agentId !== change.curator.agentId ||
+						before?.botId !== change.curator.botId ||
 						before.everyMinutes !== change.curator.everyMinutes
 					) {
-						const agent = tx
-							.select({ id: agentRows.id })
-							.from(agentRows)
-							.where(eq(agentRows.id, change.curator.agentId))
+						const bot = tx
+							.select({ id: botRows.id })
+							.from(botRows)
+							.where(eq(botRows.id, change.curator.botId))
 							.get();
-						if (!agent) throw new ApiError(notFound("agent").error);
+						if (!bot) throw new ApiError(notFound("bot").error);
 						const values = { factoryId: id, ...change.curator };
 						tx.insert(factoryCurators)
 							.values(values)
@@ -1118,7 +1119,7 @@ export function createFactories(deps: {
 							})
 							.run();
 						staffed = true;
-						curatorChanged = before?.agentId !== change.curator.agentId;
+						curatorChanged = before?.botId !== change.curator.botId;
 					}
 				}
 				if (
@@ -1256,14 +1257,14 @@ export function createFactories(deps: {
 				}
 				const { task } = entry;
 				if (
-					task.agent === undefined ||
+					task.bot === undefined ||
 					task.issue.state !== "open" ||
 					task.status !== "ready"
 				) {
 					throw new ApiError({
 						code: "conflict",
 						message:
-							"pickup takes only a task that is assigned to an agent, open, and in the ready column, so assign it and keep it in ready before you retry it",
+							"pickup takes only a task that is assigned to a bot, open, and in the ready column, so assign it and keep it in ready before you retry it",
 					});
 				}
 				tx.insert(factoryRetries)
@@ -1612,14 +1613,14 @@ export function createFactories(deps: {
 			if (input.playbookId !== undefined) {
 				playbookOf(db.read, input.playbookId);
 			}
-			if (input.agentId !== undefined) {
-				if (initialTask.agent?.id !== input.agentId) {
-					boards.assign(taskId, input.agentId);
+			if (input.botId !== undefined) {
+				if (initialTask.bot?.id !== input.botId) {
+					boards.assign(taskId, input.botId);
 				}
-			} else if (initialTask.agent === undefined) {
+			} else if (initialTask.bot === undefined) {
 				throw new ApiError({
 					code: "conflict",
-					message: "assign the task to an agent before starting it",
+					message: "assign the task to a bot before starting it",
 				});
 			}
 
@@ -1676,12 +1677,12 @@ export function createFactories(deps: {
 								},
 							})
 							.run();
-						const companionAgent = agents.companion().agent;
+						const companionBot = bots.companion().bot;
 						record(
 							tx,
 							id,
 							taskId,
-							input.reason !== undefined && companionAgent !== undefined
+							input.reason !== undefined && companionBot !== undefined
 								? {
 										kind: "playbook_picked",
 										playbook: { id: chosen.id, name: chosen.name },
@@ -1697,7 +1698,7 @@ export function createFactories(deps: {
 											? {}
 											: { from: { id: prev.id, name: prev.name } }),
 									},
-							input.reason !== undefined ? companionAgent : undefined,
+							input.reason !== undefined ? companionBot : undefined,
 							at,
 						);
 					}
@@ -1916,7 +1917,7 @@ export function createFactories(deps: {
 						kind,
 						task: ledgerTask(row),
 						runId: row.runId,
-						agent: runs.get(row.runId).agent,
+						bot: runs.get(row.runId).bot,
 					});
 				}
 			};
@@ -1941,7 +1942,7 @@ export function createFactories(deps: {
 				.all()) {
 				const run = runs.get(row.runId);
 				const task = ledgerTask(row);
-				const about = { task, runId: run.id, agent: run.agent };
+				const about = { task, runId: run.id, bot: run.bot };
 				entries.push({ at: run.startedAt, kind: "started", ...about });
 				for (const visit of run.workflow?.steps ?? []) {
 					if (visit.report === undefined || visit.handoff === undefined)
@@ -1951,7 +1952,7 @@ export function createFactories(deps: {
 						kind: "handoff",
 						task,
 						runId: run.id,
-						agent: visit.agent,
+						bot: visit.bot,
 						from: visit.step,
 						outcome: visit.report.outcome,
 						to: visit.handoff.to,
@@ -2024,8 +2025,8 @@ export function createFactories(deps: {
 			for (const row of db.read
 				.select({
 					at: factoryLedger.at,
-					agentId: factoryLedger.agentId,
-					agentName: factoryLedger.agentName,
+					botId: factoryLedger.botId,
+					botName: factoryLedger.botName,
 					change: factoryLedger.change,
 					taskId: taskRows.id,
 					number: taskRows.number,
@@ -2039,12 +2040,12 @@ export function createFactories(deps: {
 				.limit(ledgerLength)
 				.all()) {
 				const { change } = row;
-				const agent =
-					row.agentId === null
+				const bot =
+					row.botId === null
 						? undefined
-						: { id: row.agentId, name: row.agentName ?? "A deleted agent" };
+						: { id: row.botId, name: row.botName ?? "A deleted bot" };
 				if (change.kind === "curator_failed") {
-					if (agent) entries.push({ at: row.at, agent, ...change });
+					if (bot) entries.push({ at: row.at, bot, ...change });
 					continue;
 				}
 				if (
@@ -2067,7 +2068,7 @@ export function createFactories(deps: {
 					case "placed":
 					case "held":
 					case "playbook_picked":
-						if (agent) entries.push({ at: row.at, task, agent, ...change });
+						if (bot) entries.push({ at: row.at, task, bot, ...change });
 						break;
 					default:
 						entries.push({ at: row.at, task, ...change });
@@ -2181,7 +2182,7 @@ export function createFactories(deps: {
 
 	function failPass(
 		tx: Tx,
-		pass: { id: CuratorPassId; factoryId: FactoryId; agentId: AgentId },
+		pass: { id: CuratorPassId; factoryId: FactoryId; botId: BotId },
 		message: string,
 		usage?: Usage,
 		model?: string,
@@ -2197,17 +2198,17 @@ export function createFactories(deps: {
 			})
 			.where(eq(curatorPasses.id, pass.id))
 			.run();
-		const agent = tx
-			.select({ id: agentRows.id, name: agentRows.name })
-			.from(agentRows)
-			.where(eq(agentRows.id, pass.agentId))
-			.get() ?? { id: pass.agentId, name: "A deleted agent" };
+		const bot = tx
+			.select({ id: botRows.id, name: botRows.name })
+			.from(botRows)
+			.where(eq(botRows.id, pass.botId))
+			.get() ?? { id: pass.botId, name: "A deleted bot" };
 		record(
 			tx,
 			pass.factoryId,
 			null,
 			{ kind: "curator_failed", message },
-			agent,
+			bot,
 			at,
 		);
 	}
@@ -2312,7 +2313,7 @@ export function createFactories(deps: {
 			const pass = {
 				id: CuratorPassId.parse(randomUUID()),
 				factoryId,
-				agentId: curator.agentId,
+				botId: curator.botId,
 			};
 			tx.insert(curatorPasses)
 				.values({
@@ -2354,7 +2355,7 @@ export function createFactories(deps: {
 			playbooks,
 			workflows,
 		}: {
-			pass: { id: CuratorPassId; factoryId: FactoryId; agentId: AgentId };
+			pass: { id: CuratorPassId; factoryId: FactoryId; botId: BotId };
 			tasks: CuratedTask[];
 			board: string;
 			playbooks: Playbook[];
@@ -2371,9 +2372,9 @@ export function createFactories(deps: {
 		let usage: Usage | undefined;
 		let model: string | undefined;
 		try {
-			const agent = agents.getAgent(pass.agentId);
+			const bot = bots.getBot(pass.botId);
 			const curatorModels = resolveSessionModels(
-				agent.model,
+				bot.model,
 				settings.get().defaultModel,
 			);
 			const end = await runtime.curate(
@@ -2387,7 +2388,7 @@ export function createFactories(deps: {
 						read: [],
 						commands: { read: [], write: [] },
 					},
-					systemPrompt: curatorSystemPrompt(agent),
+					systemPrompt: curatorSystemPrompt(bot),
 					brief: curatorBrief(board, tasks, playbooks, workflows),
 					tools,
 					permissions: curatorGate(tools),
@@ -2453,17 +2454,17 @@ export function createFactories(deps: {
 	function apply(
 		tx: Tx,
 		row: FactoryRow,
-		pass: { factoryId: FactoryId; agentId: AgentId },
+		pass: { factoryId: FactoryId; botId: BotId },
 		decisions: Decisions,
 	) {
 		const at = new Date().toISOString();
 		const id = row.id;
-		const agentRow = tx
-			.select({ id: agentRows.id, name: agentRows.name })
-			.from(agentRows)
-			.where(eq(agentRows.id, pass.agentId))
+		const botRow = tx
+			.select({ id: botRows.id, name: botRows.name })
+			.from(botRows)
+			.where(eq(botRows.id, pass.botId))
 			.get();
-		const agent = agentRow ?? { id: pass.agentId, name: "A deleted agent" };
+		const bot = botRow ?? { id: pass.botId, name: "A deleted bot" };
 		const built = build(tx, row);
 		const entries = new Map(
 			built.detail.tasks.flatMap((entry): [TaskId, CuratedTask][] =>
@@ -2484,7 +2485,7 @@ export function createFactories(deps: {
 					set: { reason, heldAt: at, releasedAt: null },
 				})
 				.run();
-			record(tx, id, taskId, { kind: "held", reason }, agent, at);
+			record(tx, id, taskId, { kind: "held", reason }, bot, at);
 		}
 		for (const [taskId, { size, reason }] of decisions.sizes) {
 			const entry = entries.get(taskId);
@@ -2507,7 +2508,7 @@ export function createFactories(deps: {
 					...(entry.size === undefined ? {} : { from: entry.size.size }),
 					reason,
 				},
-				agent,
+				bot,
 				at,
 			);
 		}
@@ -2569,7 +2570,7 @@ export function createFactories(deps: {
 								}),
 						reason,
 					},
-					agent,
+					bot,
 					at,
 				);
 			}
@@ -2603,7 +2604,7 @@ export function createFactories(deps: {
 						to: index + 1,
 						reason: decisions.order?.reason ?? "",
 					},
-					agent,
+					bot,
 					at,
 				);
 			}
@@ -2669,13 +2670,13 @@ export function createFactories(deps: {
 			.run();
 	}
 
-	/** Stores a ledger row: the curator's when `agent` is given, else the owner's. */
+	/** Stores a ledger row: the curator's when `bot` is given, else the owner's. */
 	function record(
 		tx: Tx,
 		factoryId: FactoryId,
 		taskId: TaskId | null,
 		change: LedgerChange,
-		agent?: AgentSummary,
+		bot?: BotSummary,
 		at = new Date().toISOString(),
 	) {
 		tx.insert(factoryLedger)
@@ -2684,8 +2685,8 @@ export function createFactories(deps: {
 				at,
 				taskId,
 				change,
-				agentId: agent?.id ?? null,
-				agentName: agent?.name ?? null,
+				botId: bot?.id ?? null,
+				botName: bot?.name ?? null,
 			})
 			.run();
 	}
@@ -2724,31 +2725,28 @@ function ledgerTask(row: {
 	};
 }
 
-/** D5: the agents of queued and live tasks that will stop and ask, so the owner can allow edits before they do. */
-function askingAgents(
+/** D5: the bots of queued and live tasks that will stop and ask, so the owner can allow edits before they do. */
+function askingBots(
 	work: readonly {
-		readonly agent: { readonly id: AgentId; readonly name: string };
+		readonly bot: { readonly id: BotId; readonly name: string };
 		readonly projectId: ProjectId;
 	}[],
 	permissions: PermissionsStore,
 	trustProfile: TrustProfile,
-): AskingAgent[] {
-	const byAgent = new Map<
-		AgentId,
-		{ name: string; projects: Set<ProjectId> }
-	>();
-	for (const { agent, projectId } of work) {
-		const entry = byAgent.get(agent.id) ?? {
-			name: agent.name,
+): AskingBot[] {
+	const byBot = new Map<BotId, { name: string; projects: Set<ProjectId> }>();
+	for (const { bot, projectId } of work) {
+		const entry = byBot.get(bot.id) ?? {
+			name: bot.name,
 			projects: new Set<ProjectId>(),
 		};
 		entry.projects.add(projectId);
-		byAgent.set(agent.id, entry);
+		byBot.set(bot.id, entry);
 	}
-	const asking: AskingAgent[] = [];
-	for (const [agentId, { name, projects }] of byAgent) {
-		const subject = permissionsOf(permissions, agentId);
-		// A live run can outlast its deleted agent until its next request cancels it.
+	const asking: AskingBot[] = [];
+	for (const [botId, { name, projects }] of byBot) {
+		const subject = permissionsOf(permissions, botId);
+		// A live run can outlast its deleted bot until its next request cancels it.
 		if (subject === undefined) continue;
 		const { levels, rules } = subject;
 		const table: LevelTable = Object.fromEntries(
@@ -2771,15 +2769,15 @@ function askingAgents(
 				: [];
 		const command = effective.command === "ask";
 		if (edit.length > 0 || command) {
-			asking.push({ agent: { id: agentId, name }, edit, command });
+			asking.push({ bot: { id: botId, name }, edit, command });
 		}
 	}
 	return asking;
 }
 
-function permissionsOf(permissions: PermissionsStore, agentId: AgentId) {
+function permissionsOf(permissions: PermissionsStore, botId: BotId) {
 	try {
-		return permissions.get(agentId);
+		return permissions.get(botId);
 	} catch (error) {
 		if (error instanceof ApiError && error.status === 404) return undefined;
 		throw error;

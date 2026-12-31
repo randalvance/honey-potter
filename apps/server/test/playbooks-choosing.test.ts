@@ -46,8 +46,8 @@ const pick = (number: number, playbook: string, reason: string) =>
 	`tool pick_playbook ${JSON.stringify({ task: ref(number), playbook, reason })}`;
 
 async function curatorAgent(api: Api, script: string[], name = "Clerk") {
-	const { agent } = await ok(
-		api.agents.$post({
+	const { bot } = await ok(
+		api.bots.$post({
 			json: {
 				name,
 				profile: {
@@ -59,7 +59,7 @@ async function curatorAgent(api: Api, script: string[], name = "Clerk") {
 		}),
 		201,
 	);
-	return agent;
+	return bot;
 }
 
 async function passAfter(
@@ -77,14 +77,14 @@ async function passAfter(
 }
 
 async function curate(api: Api, factoryId: FactoryId, script: string[]) {
-	const agent = await curatorAgent(api, script);
+	const bot = await curatorAgent(api, script);
 	await ok(
 		api.factories[":factoryId"].$put({
 			param: { factoryId },
-			json: { curator: { agentId: agent.id, everyMinutes: 30 } },
+			json: { curator: { botId: bot.id, everyMinutes: 30 } },
 		}),
 	);
-	return { agent, pass: await passAfter(api, factoryId, undefined) };
+	return { bot, pass: await passAfter(api, factoryId, undefined) };
 }
 
 async function ended(api: Api, runId: RunId) {
@@ -157,7 +157,7 @@ test("eval fixture: default Feature playbook and bug -> Bug fix rule classify al
 		})),
 	);
 	const { api, server } = await serve(github);
-	const { agent, factory, tasks } = await factoryOn(api, server.url);
+	const { bot, factory, tasks } = await factoryOn(api, server.url);
 	expect(factory.playbookRules).toEqual(defaultPlaybookRules);
 
 	await ok(
@@ -167,7 +167,7 @@ test("eval fixture: default Feature playbook and bug -> Bug fix rule classify al
 		}),
 	);
 	for (const sample of playbookEvalFixture) {
-		await assign(api, tasks(sample.number), agent.id);
+		await assign(api, tasks(sample.number), bot.id);
 	}
 
 	const detail = await readFactory(api, factory.id);
@@ -210,8 +210,8 @@ test("custom label rules support priority order, case-insensitivity, empty rules
 		},
 	]);
 	const { api, server } = await serve(github);
-	const { agent, factory, tasks } = await factoryOn(api, server.url);
-	for (const n of [1, 2, 3]) await assign(api, tasks(n), agent.id);
+	const { bot, factory, tasks } = await factoryOn(api, server.url);
+	for (const n of [1, 2, 3]) await assign(api, tasks(n), bot.id);
 
 	// Create a custom playbook to verify delete protection via playbook rules.
 	const { playbook: spike } = await ok(
@@ -362,9 +362,9 @@ test("curator pick_playbook works alongside size_task and set_queue_order, logs 
 		),
 	]);
 	const { api, gateDir, server } = await serve(github);
-	const { agent, factory, tasks } = await factoryOn(api, server.url);
-	await assign(api, tasks(1), agent.id);
-	await assign(api, tasks(2), agent.id);
+	const { bot, factory, tasks } = await factoryOn(api, server.url);
+	await assign(api, tasks(1), bot.id);
+	await assign(api, tasks(2), bot.id);
 
 	const { pass } = await curate(api, factory.id, [
 		size(1, "S", "Isolated null check"),
@@ -403,7 +403,7 @@ test("curator pick_playbook works alongside size_task and set_queue_order, logs 
 		expect.arrayContaining([
 			expect.objectContaining({
 				kind: "playbook_picked",
-				agent: expect.objectContaining({ name: "Clerk" }),
+				bot: expect.objectContaining({ name: "Clerk" }),
 				task: expect.objectContaining({ ref: "acme/api#2" }),
 				playbook: { id: featurePlaybook.id, name: "Feature" },
 				from: { id: bugFixPlaybook.id, name: "Bug fix" },
@@ -411,7 +411,7 @@ test("curator pick_playbook works alongside size_task and set_queue_order, logs 
 			}),
 			expect.objectContaining({
 				kind: "playbook_picked",
-				agent: expect.objectContaining({ name: "Clerk" }),
+				bot: expect.objectContaining({ name: "Clerk" }),
 				task: expect.objectContaining({ ref: "acme/api#1" }),
 				playbook: { id: bugFixPlaybook.id, name: "Bug fix" },
 				reason: "Reproducible crash with a small fix",
@@ -471,8 +471,8 @@ test("a failed curator pass applies zero playbook picks", {
 }, async () => {
 	const github = await gitHub([ready(1, "Add billing dashboard")]);
 	const { api, server } = await serve(github);
-	const { agent, factory, tasks } = await factoryOn(api, server.url);
-	await assign(api, tasks(1), agent.id);
+	const { bot, factory, tasks } = await factoryOn(api, server.url);
+	await assign(api, tasks(1), bot.id);
 
 	const { pass } = await curate(api, factory.id, [
 		pick(1, "Feature", "New dashboard view"),
@@ -502,14 +502,11 @@ test("owner playbook override persists across restart, blocks curator picks (inc
 	const dbPath = tempDbPath();
 	const github = await gitHub([ready(1, "Task one"), ready(2, "Task two")]);
 	const first = await serve(github, dbPath);
-	const { agent, factory, tasks } = await factoryOn(
-		first.api,
-		first.server.url,
-	);
+	const { bot, factory, tasks } = await factoryOn(first.api, first.server.url);
 	const task1 = tasks(1);
 	const task2 = tasks(2);
-	await assign(first.api, task1, agent.id);
-	await assign(first.api, task2, agent.id);
+	await assign(first.api, task1, bot.id);
+	await assign(first.api, task2, bot.id);
 
 	// 404 on unknown task or unknown playbook.
 	const badTask = await first.api.factories[":factoryId"].tasks[
@@ -571,7 +568,7 @@ test("owner playbook override persists across restart, blocks curator picks (inc
 	await ok(
 		api.factories[":factoryId"].$put({
 			param: { factoryId: factory.id },
-			json: { curator: { agentId: clerk.id, everyMinutes: 30 } },
+			json: { curator: { botId: clerk.id, everyMinutes: 30 } },
 		}),
 	);
 
@@ -612,8 +609,8 @@ test("owner playbook override persists across restart, blocks curator picks (inc
 	// Update clerk to not wait, then clear task 2's owner override on the unchanged queue:
 	// clearing must change the fingerprint and wake the curator without needing a sync.
 	await ok(
-		api.agents[":agentId"].$put({
-			param: { agentId: clerk.id },
+		api.bots[":botId"].$put({
+			param: { botId: clerk.id },
 			json: {
 				name: "Clerk",
 				profile: {
@@ -694,7 +691,7 @@ test("changing a task's playbook while its run is live keeps the live run fixed 
 		),
 	]);
 	const { api, gateDir, server } = await serve(github);
-	const { agent, factory, tasks } = await factoryOn(api, server.url);
+	const { bot, factory, tasks } = await factoryOn(api, server.url);
 	const taskId = tasks(1);
 
 	await ok(
@@ -703,7 +700,7 @@ test("changing a task's playbook while its run is live keeps the live run fixed 
 			json: { on: true },
 		}),
 	);
-	await assign(api, taskId, agent.id);
+	await assign(api, taskId, bot.id);
 	const firstRun = await runOf(api, taskId);
 	expect(firstRun.playbook).toEqual({
 		id: bugFixPlaybook.id,

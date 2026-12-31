@@ -1,10 +1,14 @@
 import { z } from "zod";
+import { ProjectId } from "../projects/model.ts";
 import { ModelId } from "../settings/model.ts";
 
-export const AgentId = z.uuid().brand<"AgentId">();
-export type AgentId = z.infer<typeof AgentId>;
+export const BotId = z.uuid().brand<"BotId">();
+export type BotId = z.infer<typeof BotId>;
 export const MemoryNoteId = z.uuid().brand<"MemoryNoteId">();
 export type MemoryNoteId = z.infer<typeof MemoryNoteId>;
+
+export const MemoryNoteSource = z.enum(["user", "bot"]);
+export type MemoryNoteSource = z.infer<typeof MemoryNoteSource>;
 
 /** A folder directly under the skills library. With no `/` or `.` allowed, a ref never leaves the library. */
 export const SkillRef = z
@@ -77,7 +81,8 @@ export const McpServers = keyedBy(
 	McpServerConfig,
 );
 
-export const AgentProfile = z.strictObject({
+export const BotProfile = z.strictObject({
+	/** Editable instructions text (Prompt). */
 	systemPrompt: z.string().max(100_000),
 	skills: z
 		.array(SkillRef)
@@ -95,29 +100,33 @@ export const AgentProfile = z.strictObject({
 		}),
 	mcpServers: McpServers,
 });
-export type AgentProfile = z.infer<typeof AgentProfile>;
+export type BotProfile = z.infer<typeof BotProfile>;
 
-export const emptyProfile: AgentProfile = {
+export const emptyProfile: BotProfile = {
 	systemPrompt: "",
 	skills: [],
 	mcpServers: {},
 };
 
-export const AgentInput = z.strictObject({
+export const BotInput = z.strictObject({
 	name: z.string().trim().min(1).max(80),
 	model: ModelId.nullable().optional(),
-	profile: AgentProfile,
+	/** Editable markdown persona text. */
+	soul: z.string().max(100_000).optional(),
+	/** Optional home project where worker chats default to running. */
+	homeProjectId: ProjectId.nullable().optional(),
+	profile: BotProfile,
 });
-export type AgentInput = z.infer<typeof AgentInput>;
+export type BotInput = z.infer<typeof BotInput>;
 
 export const CompanionInput = z
 	.strictObject({
-		profile: AgentProfile.optional(),
-		agentId: AgentId.nullable().optional(),
+		profile: BotProfile.optional(),
+		botId: BotId.nullable().optional(),
 	})
 	.refine(
-		(input) => input.profile !== undefined || input.agentId !== undefined,
-		"must set profile or agentId",
+		(input) => input.profile !== undefined || input.botId !== undefined,
+		"must set profile or botId",
 	);
 export type CompanionInput = z.infer<typeof CompanionInput>;
 
@@ -137,14 +146,15 @@ export const NoteInput = z.strictObject({
 export type NoteInput = z.infer<typeof NoteInput>;
 
 export interface Companion {
-	/** The agent the owner picked as the companion, when one is chosen. Its profile and memory are used. */
-	readonly agent?: AgentSummary;
-	readonly profile: AgentProfile;
+	/** The bot the owner picked as the companion, when one is chosen. Its profile, soul, and memory are used. */
+	readonly bot?: BotSummary;
+	readonly profile: BotProfile;
 }
 
 export interface CompanionRuntime {
-	readonly agent?: AgentSummary;
-	readonly profile: AgentProfile;
+	readonly bot?: BotSummary;
+	readonly soul: string;
+	readonly profile: BotProfile;
 	readonly memory: readonly MemoryNote[];
 }
 
@@ -152,17 +162,27 @@ export interface MemoryNote {
 	readonly id: MemoryNoteId;
 	readonly name: string;
 	readonly body: string;
+	readonly source: MemoryNoteSource;
 	readonly updatedAt: string;
 }
 
-export interface Agent {
-	readonly id: AgentId;
+export interface Bot {
+	readonly id: BotId;
 	readonly name: string;
 	/** Optional Claude model alias or id. Unset uses the app-wide default model (or the SDK default). */
 	readonly model?: string;
-	readonly profile: AgentProfile;
+	/** Editable markdown persona text. */
+	readonly soul: string;
+	/** Optional home project where worker chats default to running. */
+	readonly homeProjectId?: ProjectId;
+	/** URL path for the uploaded avatar image, when one is set. */
+	readonly avatarUrl?: string;
+	readonly profile: BotProfile;
 	/** Ordered by name. */
 	readonly memory: readonly MemoryNote[];
 }
 
-export type AgentSummary = Pick<Agent, "id" | "name" | "model">;
+export type BotSummary = Pick<
+	Bot,
+	"id" | "name" | "model" | "homeProjectId" | "avatarUrl"
+>;

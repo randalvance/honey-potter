@@ -39,8 +39,8 @@ async function setup(api: Api, trustProfile?: TrustProfile) {
 		201,
 	);
 	await ok(api.boards[":boardId"].sync.$post({ param: { boardId: board.id } }));
-	const { agent } = await ok(
-		api.agents.$post({
+	const { bot } = await ok(
+		api.bots.$post({
 			json: {
 				name: "Scout",
 				profile: { systemPrompt: "", skills: [], mcpServers: {} },
@@ -63,7 +63,7 @@ async function setup(api: Api, trustProfile?: TrustProfile) {
 	return {
 		project,
 		board,
-		agent,
+		bot,
 		factory,
 		tasks: await tasksOf(api, board.id),
 	};
@@ -87,20 +87,20 @@ test(
 			ready(1, "Run carefully", "@implement bash echo hi"),
 		]);
 		const { api, gateDir } = await serve(github);
-		const { agent, factory, tasks } = await setup(api, "careful");
+		const { bot, factory, tasks } = await setup(api, "careful");
 		await ok(
 			api.permissions.subjects[":subject"].levels.$put({
-				param: { subject: agent.id },
+				param: { subject: bot.id },
 				json: { key: "edit", level: "allow" },
 			}),
 		);
 		await ok(
 			api.permissions.subjects[":subject"].levels.$put({
-				param: { subject: agent.id },
+				param: { subject: bot.id },
 				json: { key: "command", level: "allow" },
 			}),
 		);
-		await assign(api, tasks(1), agent.id);
+		await assign(api, tasks(1), bot.id);
 		const detail = await readFactory(api, factory.id);
 		expect(detail.trustProfile).toBe("careful");
 		expect(detail.asking).toHaveLength(1);
@@ -163,11 +163,11 @@ test(
 			ready(1, "Standard work", "@implement bash echo test"),
 		]);
 		const { api, gateDir } = await serve(github);
-		const { agent, factory, tasks } = await setup(api, "standard");
-		await assign(api, tasks(1), agent.id);
+		const { bot, factory, tasks } = await setup(api, "standard");
+		await assign(api, tasks(1), bot.id);
 		const detail = await readFactory(api, factory.id);
 		expect(detail.asking).toEqual([
-			{ agent: { id: agent.id, name: "Scout" }, edit: [], command: true },
+			{ bot: { id: bot.id, name: "Scout" }, edit: [], command: true },
 		]);
 
 		await ok(
@@ -224,12 +224,12 @@ test(
 			),
 		]);
 		const { api, gateDir } = await serve(github);
-		const { project, agent, factory, tasks } = await setup(api, "trusted");
+		const { project, bot, factory, tasks } = await setup(api, "trusted");
 
 		// Save a deny rule for one command; Trusted must still honor it.
 		await ok(
 			api.permissions.subjects[":subject"].rules.$post({
-				param: { subject: agent.id },
+				param: { subject: bot.id },
 				json: {
 					effect: "deny",
 					kind: "command",
@@ -239,7 +239,7 @@ test(
 			}),
 			201,
 		);
-		await assign(api, tasks(1), agent.id);
+		await assign(api, tasks(1), bot.id);
 		expect((await readFactory(api, factory.id)).asking).toEqual([]);
 
 		await ok(
@@ -296,7 +296,7 @@ test(
 			api.runs.$post({
 				json: {
 					projectId: project.id,
-					agentId: agent.id,
+					botId: bot.id,
 					repo: "acme/api",
 					brief: "Plain run edit",
 				},
@@ -313,7 +313,7 @@ test(
 		const { chat } = await ok(
 			api.chats.$post({
 				json: {
-					agent: { kind: "agent", agentId: agent.id },
+					bot: { kind: "bot", botId: bot.id },
 					projectId: project.id,
 					message: "bash echo from-chat",
 				},
@@ -341,15 +341,15 @@ test(
 			ready(2, "Allow rule stands", "@implement bash echo allowed-by-rule"),
 		]);
 		const { api, gateDir } = await serve(github);
-		const { agent, factory, tasks } = await setup(api, "trusted");
+		const { bot, factory, tasks } = await setup(api, "trusted");
 
 		await ok(
 			api.permissions.subjects[":subject"].levels.$put({
-				param: { subject: agent.id },
+				param: { subject: bot.id },
 				json: { key: "command", level: "deny" },
 			}),
 		);
-		await assign(api, tasks(1), agent.id);
+		await assign(api, tasks(1), bot.id);
 		await ok(
 			api.factories[":factoryId"].$put({
 				param: { factoryId: factory.id },
@@ -372,13 +372,13 @@ test(
 		// Reset command level to ask, switch factory to Careful, and add allow rules for edit and one command.
 		await ok(
 			api.permissions.subjects[":subject"].levels.$put({
-				param: { subject: agent.id },
+				param: { subject: bot.id },
 				json: { key: "command", level: null },
 			}),
 		);
 		await ok(
 			api.permissions.subjects[":subject"].rules.$post({
-				param: { subject: agent.id },
+				param: { subject: bot.id },
 				json: {
 					effect: "allow",
 					kind: "edit",
@@ -390,7 +390,7 @@ test(
 		);
 		await ok(
 			api.permissions.subjects[":subject"].rules.$post({
-				param: { subject: agent.id },
+				param: { subject: bot.id },
 				json: {
 					effect: "allow",
 					kind: "command",
@@ -406,7 +406,7 @@ test(
 				json: { trustProfile: "careful" },
 			}),
 		);
-		await assign(api, tasks(2), agent.id);
+		await assign(api, tasks(2), bot.id);
 		const run2 = await runOf(api, tasks(2));
 		await release(gateDir, run2.id);
 		await until(async () => {
@@ -476,7 +476,7 @@ test("migration 0019_trust_profile keeps existing factories at agent default", (
 		id: factoryId,
 		run_limit: 2,
 		fix_rounds: 3,
-		trust_profile: "agent",
+		trust_profile: "bot",
 	});
 	verifyDb.close();
 });

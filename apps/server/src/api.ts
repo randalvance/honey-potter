@@ -8,17 +8,6 @@ export type {
 } from "./events.ts";
 export type { ApiErrorBody, ApiIssue } from "./http.ts";
 export type {
-	Agent,
-	AgentId,
-	AgentProfile,
-	AgentSummary,
-	Companion,
-	McpServerConfig,
-	MemoryNote,
-	MemoryNoteId,
-	SkillRef,
-} from "./modules/agents/model.ts";
-export type {
 	Board,
 	BoardId,
 	BoardInput,
@@ -32,15 +21,27 @@ export type {
 	SyncResult,
 	Task,
 	TaskActivity,
-	TaskAgent,
 	TaskAssignment,
+	TaskBot,
 	TaskField,
 	TaskId,
 	TaskStatus,
 } from "./modules/boards/model.ts";
 export type {
+	Bot,
+	BotId,
+	BotProfile,
+	BotSummary,
+	Companion,
+	McpServerConfig,
+	MemoryNote,
+	MemoryNoteId,
+	MemoryNoteSource,
+	SkillRef,
+} from "./modules/bots/model.ts";
+export type {
 	Chat,
-	ChatAgent,
+	ChatBot,
 	ChatId,
 	ChatMessage,
 	ChatMessageId,
@@ -56,7 +57,7 @@ export type {
 } from "./modules/companion/actions.ts";
 export type {
 	AllFactoriesLimit,
-	AskingAgent,
+	AskingBot,
 	DailyBudget,
 	DailyBudgetChange,
 	Factory,
@@ -77,15 +78,15 @@ export type {
 	TaskPlaybookOverride,
 } from "./modules/factories/model.ts";
 export type {
-	AgentNote,
+	BotNote,
 	FinishReport,
 	ReportOutcome,
 	ReportStep,
 } from "./modules/factories/report.ts";
 export type {
 	ActionKind,
-	AgentAction,
 	Answer,
+	BotAction,
 	DecidedBy,
 	Level,
 	LevelChange,

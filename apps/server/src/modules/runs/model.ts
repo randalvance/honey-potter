@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { AgentId, type AgentSummary } from "../agents/model.ts";
 import type { TaskId } from "../boards/model.ts";
+import { BotId, type BotSummary } from "../bots/model.ts";
 import type { FactoryId } from "../factories/model.ts";
 import type { PlaybookId } from "../playbooks/model.ts";
 import { ProjectId, RepoKey, type RepoRef } from "../projects/model.ts";
@@ -143,8 +143,8 @@ export interface RunStep {
 	/** 0 for the run's first visit, counting up. */
 	readonly visit: number;
 	readonly step: StepId;
-	/** The agent as it was when the visit started. */
-	readonly agent: AgentSummary;
+	/** The bot as it was when the visit started. */
+	readonly bot: BotSummary;
 	readonly startedAt: string;
 	/** The commit the visit started from. Unset on a run's first visit when the run started from the default branch. */
 	readonly base?: string;
@@ -185,8 +185,8 @@ export interface Run {
 	readonly projectId: ProjectId;
 	/** The repo as it was when the run started. */
 	readonly repo: RepoRef;
-	/** The agent as it was when the run started. A run outlives a renamed or deleted agent. */
-	readonly agent: AgentSummary;
+	/** The bot as it was when the run started. A run outlives a renamed or deleted bot. */
+	readonly bot: BotSummary;
 	readonly brief: string;
 	/** The run's own branch in Honeypot's clone. Honeypot pushes it to GitHub once a factory run succeeds, and never for a run started by hand. */
 	readonly branch: string;
@@ -215,8 +215,8 @@ export interface TaskRun {
 	readonly factoryId: FactoryId;
 	readonly projectId: ProjectId;
 	readonly repo: RepoRef;
-	/** The agent a person assigned the task to. */
-	readonly agent: AgentSummary;
+	/** The bot a person assigned the task to. */
+	readonly bot: BotSummary;
 	readonly brief: string;
 	readonly workflowId: WorkflowId;
 	readonly playbook?: {
@@ -224,10 +224,10 @@ export interface TaskRun {
 		readonly name: string;
 		readonly briefs: Readonly<Record<StepId, string>>;
 	};
-	/** The run's first visit: its step, the agent that staffs it, and the commit it starts from when it carries on a blocked run's work. */
+	/** The run's first visit: its step, the bot that staffs it, and the commit it starts from when it carries on a blocked run's work. */
 	readonly first: {
 		readonly step: StepId;
-		readonly agent: AgentSummary;
+		readonly bot: BotSummary;
 		readonly base?: string;
 	};
 	readonly resumedFrom?: RunId;
@@ -235,7 +235,7 @@ export interface TaskRun {
 
 export const NewRun = z.strictObject({
 	projectId: ProjectId,
-	agentId: AgentId,
+	botId: BotId,
 	repo: RepoKey,
 	brief: z.string().trim().min(1).max(100_000),
 });

@@ -1,9 +1,9 @@
 import type { RouteObject } from "react-router";
-import { AgentPage } from "@/agents/agent-page";
-import { AgentsIndex, AgentsPage } from "@/agents/agents-page";
-import { CompanionPage as CompanionSettingsPage } from "@/agents/companion-page";
 import { BoardPage } from "@/boards/board-page";
 import { BoardsPage } from "@/boards/boards-page";
+import { BotPage } from "@/bots/bot-page";
+import { BotsIndex, BotsPage } from "@/bots/bots-page";
+import { CompanionPage as CompanionSettingsPage } from "@/bots/companion-page";
 import { ChatNew, ChatPage, ChatThread } from "@/chat/chat-page";
 import { CompanionPage } from "@/companion/companion-page";
 import { FactoryListPage } from "@/factory/factory-list-page";
@@ -19,7 +19,7 @@ import { WorkflowsPage } from "@/workflows/workflows-page";
 export const sections = [
 	{ path: "projects", label: "Projects" },
 	{ path: "companion", label: "Companion" },
-	{ path: "agents", label: "Agents" },
+	{ path: "bots", label: "Bots" },
 	{ path: "workflows", label: "Workflows" },
 	{ path: "playbooks", label: "Playbooks" },
 	{ path: "boards", label: "Boards" },
@@ -40,14 +40,14 @@ const sectionPages: Partial<Record<SectionPath, RouteObject[]>> = {
 		{ index: true, element: <CompanionPage /> },
 		{ path: ":chatId", element: <CompanionPage /> },
 	],
-	agents: [
+	bots: [
 		{
-			element: <AgentsPage />,
+			element: <BotsPage />,
 			children: [
-				{ index: true, element: <AgentsIndex /> },
+				{ index: true, element: <BotsIndex /> },
 				{ path: "companion", element: <CompanionSettingsPage /> },
-				{ path: "new", element: <AgentPage /> },
-				{ path: ":agentId", element: <AgentPage /> },
+				{ path: "new", element: <BotPage /> },
+				{ path: ":botId", element: <BotPage /> },
 			],
 		},
 	],

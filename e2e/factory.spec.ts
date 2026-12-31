@@ -15,7 +15,7 @@ const statusLabels = {
 	done: [],
 };
 
-/** A project on acme/api, a synced board on it with the given issues, and an agent. */
+/** A project on acme/api, a synced board on it with the given issues, and a bot. */
 async function seed(
 	request: APIRequestContext,
 	issues: { number: number; title: string; body?: string }[],
@@ -41,15 +41,15 @@ async function seed(
 	expect((await request.post(`/api/boards/${boardId}/sync`)).status()).toBe(
 		200,
 	);
-	const agent = await request.post("/api/agents", {
+	const bot = await request.post("/api/bots", {
 		data: {
 			name: "Scout",
 			profile: { systemPrompt: "", skills: [], mcpServers: {} },
 		},
 	});
-	expect(agent.status()).toBe(201);
-	const agentId = (await agent.json()).agent.id as string;
-	if (edits) await allowEdits(request, agentId);
+	expect(bot.status()).toBe(201);
+	const botId = (await bot.json()).bot.id as string;
+	if (edits) await allowEdits(request, botId);
 	const tasks = (await (await request.get(`/api/boards/${boardId}`)).json())
 		.tasks as { id: string; issue: { number: number } }[];
 	const task = (number: number) => {
@@ -57,7 +57,7 @@ async function seed(
 		if (!found) throw new Error(`no task ${number}`);
 		return found.id;
 	};
-	return { boardId, agentId, task };
+	return { boardId, botId, task };
 }
 
 async function runOfTask(request: APIRequestContext, taskId: string) {
@@ -105,7 +105,7 @@ test("a person makes a factory, assigns a ready task, and the factory runs it to
 	await settings.getByRole("button", { name: "Save" }).click();
 	await expect(settings).toBeHidden();
 
-	const ready = section(page, "Ready, no agent");
+	const ready = section(page, "Ready, no bot");
 	await expect(ready).toContainText("Fix the login");
 	await ready.getByRole("button", { name: "Assign api#1" }).click();
 	await page.getByRole("menuitem", { name: "Scout" }).click();
@@ -150,7 +150,7 @@ test("a restart mid-run leaves the task blocked, and Retry puts it first in the 
 	request,
 	honeypot,
 }) => {
-	const { boardId, agentId, task } = await seed(
+	const { boardId, botId, task } = await seed(
 		request,
 		[{ number: 1, title: "Fix the login" }],
 		honeypot.github,
@@ -158,7 +158,7 @@ test("a restart mid-run leaves the task blocked, and Retry puts it first in the 
 	const made = await request.post("/api/factories", { data: { boardId } });
 	const factoryId = (await made.json()).factory.id as string;
 	await request.put(`/api/factories/${factoryId}`, { data: { on: true } });
-	await request.put(`/api/tasks/${task(1)}/agent`, { data: { agentId } });
+	await request.put(`/api/tasks/${task(1)}/bot`, { data: { botId } });
 	const run = await runOfTask(request, task(1));
 	await expect
 		.poll(() => existsSync(stubGateFile(honeypot.gateDir, run.id)))
@@ -176,12 +176,12 @@ test("a restart mid-run leaves the task blocked, and Retry puts it first in the 
 	await expect(section(page, "Blocked")).toHaveCount(0);
 });
 
-test("the factory warns that an agent will ask at its first edit, and one click allows its edits in the project", async ({
+test("the factory warns that a bot will ask at its first edit, and one click allows its edits in the project", async ({
 	page,
 	request,
 	honeypot,
 }) => {
-	const { boardId, agentId, task } = await seed(
+	const { boardId, botId, task } = await seed(
 		request,
 		[{ number: 1, title: "Fix the login" }],
 		honeypot.github,
@@ -189,10 +189,10 @@ test("the factory warns that an agent will ask at its first edit, and one click 
 	);
 	const made = await request.post("/api/factories", { data: { boardId } });
 	const factoryId = (await made.json()).factory.id as string;
-	await request.put(`/api/tasks/${task(1)}/agent`, { data: { agentId } });
+	await request.put(`/api/tasks/${task(1)}/bot`, { data: { botId } });
 
 	await page.goto(`/factory/${factoryId}`);
-	const notes = page.getByRole("note", { name: "Agents that will ask" });
+	const notes = page.getByRole("note", { name: "Bots that will ask" });
 	await expect(notes).toContainText(
 		"Scout will stop and ask at its first edit in Checkout API",
 	);
@@ -204,14 +204,14 @@ test("the factory warns that an agent will ask at its first edit, and one click 
 	await expect(notes).toContainText("Scout asks before each command");
 
 	const rules = await (
-		await request.get(`/api/permissions/subjects/${agentId}`)
+		await request.get(`/api/permissions/subjects/${botId}`)
 	).json();
 	expect(rules.rules).toMatchObject([
 		{ effect: "allow", kind: "edit", pattern: "*", scope: { kind: "project" } },
 	]);
 });
 
-/** A factory for the seeded board, with the given tasks assigned to the agent in order. */
+/** A factory for the seeded board, with the given tasks assigned to the bot in order. */
 async function factoryWith(
 	request: APIRequestContext,
 	seeded: Awaited<ReturnType<typeof seed>>,
@@ -223,8 +223,8 @@ async function factoryWith(
 	});
 	const factoryId = (await made.json()).factory.id as string;
 	for (const number of numbers) {
-		await request.put(`/api/tasks/${seeded.task(number)}/agent`, {
-			data: { agentId: seeded.agentId },
+		await request.put(`/api/tasks/${seeded.task(number)}/bot`, {
+			data: { botId: seeded.botId },
 		});
 	}
 	if (on) {
@@ -287,7 +287,7 @@ test("a person moves a queued task to the front with its arrows, pickup starts i
 	await pane.getByRole("button", { name: "Stop" }).click();
 	await expect(page.getByText("Stopped api#3")).toBeVisible();
 	await expect(section(page, "In flight")).toContainText("Fix the login");
-	const ready = section(page, "Ready, no agent");
+	const ready = section(page, "Ready, no bot");
 	await expect(ready).toContainText("Rename the button");
 
 	await ready.getByRole("button", { name: "Assign api#3" }).click();
@@ -326,7 +326,7 @@ test("a run that asks before an edit waits beside its task, and the owner answer
 	await expect(pane.getByRole("heading", { name: "Finished" })).toBeVisible();
 });
 
-test("an agent that asks a question waits beside its task, holds the slot, and the owner answers it there", async ({
+test("a bot that asks a question waits beside its task, holds the slot, and the owner answers it there", async ({
 	page,
 	request,
 	honeypot,
@@ -398,8 +398,8 @@ test("Pause all holds every queue until the owner resumes, and the overview's le
 	await expect(page.getByRole("article", { name: "Launch" })).toContainText(
 		"Paused",
 	);
-	await request.put(`/api/tasks/${seeded.task(1)}/agent`, {
-		data: { agentId: seeded.agentId },
+	await request.put(`/api/tasks/${seeded.task(1)}/bot`, {
+		data: { botId: seeded.botId },
 	});
 
 	await page.goto(`/factory/${factoryId}`);
@@ -545,7 +545,7 @@ test("a finished task shows its pull request, the Inbox lists it under PRs to ap
 	).toBeVisible();
 });
 
-test("a finished task's report shows each step's time and agent, the question and its answer, and the agents' words as text, on the task and from the Inbox", async ({
+test("a finished task's report shows each step's time and agent, the question and its answer, and the bots' words as text, on the task and from the Inbox", async ({
 	page,
 	request,
 	honeypot,
@@ -601,7 +601,7 @@ test("a finished task's report shows each step's time and agent, the question an
 		/Review.*Scout · approved/,
 	]);
 	const done = report.getByRole("region", { name: "What was done" });
-	await expect(done).toContainText("Written by Scout, the Implement agent");
+	await expect(done).toContainText("Written by Scout, the Implement bot");
 	await expect(done).toContainText("Changed the <b>banner</b> copy.");
 	const questions = report.getByRole("region", { name: "Questions asked" });
 	await expect(questions).toContainText(
@@ -613,7 +613,7 @@ test("a finished task's report shows each step's time and agent, the question an
 	);
 	await expect(
 		report.locator("b, i"),
-		"the agents' words are text, never markup",
+		"the bots' words are text, never markup",
 	).toHaveCount(0);
 	await report.getByRole("button", { name: "Close" }).first().click();
 	await expect(report).toBeHidden();
@@ -759,20 +759,20 @@ test("a task retried twice at review points every later attempt at the implement
 	await expect(done).toContainText("Wrote the change.");
 });
 
-/** An agent whose system prompt the stub runtime's curator plays as a script of Honeypot tool calls. */
+/** A bot whose system prompt the stub runtime's curator plays as a script of Honeypot tool calls. */
 async function curatorAgent(
 	request: APIRequestContext,
 	name: string,
 	script: string[],
 ) {
-	const agent = await request.post("/api/agents", {
+	const bot = await request.post("/api/bots", {
 		data: {
 			name,
 			profile: { systemPrompt: script.join("\n"), skills: [], mcpServers: {} },
 		},
 	});
-	expect(agent.status()).toBe(201);
-	return (await agent.json()).agent.id as string;
+	expect(bot.status()).toBe(201);
+	return (await bot.json()).bot.id as string;
 }
 
 test("the owner picks a factory's curator agent and how often it wakes in Settings, and turns it off again", async ({
@@ -786,7 +786,7 @@ test("the owner picks a factory's curator agent and how often it wakes in Settin
 
 	await page.goto(`/factory/${factoryId}/settings`);
 	const settings = page.getByRole("dialog", { name: "Factory settings" });
-	const agent = settings.getByLabel("Curator agent");
+	const agent = settings.getByLabel("Curator bot");
 	const every = settings.getByLabel("Wakes every (minutes)");
 	await expect(agent).toHaveValue("");
 	await expect(every).toBeDisabled();
@@ -832,7 +832,7 @@ test("the curator sizes, orders, and holds queued tasks, one click releases a he
 	]);
 	await page.goto(`/factory/${factoryId}`);
 	await request.put(`/api/factories/${factoryId}`, {
-		data: { curator: { agentId: clerkId, everyMinutes: 30 } },
+		data: { curator: { botId: clerkId, everyMinutes: 30 } },
 	});
 
 	const held = section(page, "Held");
@@ -889,7 +889,7 @@ test("a failed curator pass changes nothing, and the ledger and Settings say why
 		"fail: the model is overloaded",
 	]);
 	await request.put(`/api/factories/${factoryId}`, {
-		data: { curator: { agentId: grumpId, everyMinutes: 30 } },
+		data: { curator: { botId: grumpId, everyMinutes: 30 } },
 	});
 
 	await page.goto(`/factory/${factoryId}/overview`);
@@ -999,7 +999,7 @@ test("the owner picks a trust profile in Settings: Standard runs edits without a
 	const settings = page.getByRole("dialog", { name: "Factory settings" });
 	const group = settings.getByRole("group", { name: "Trust profile" });
 	await expect(
-		group.getByRole("radio", { name: /Agent's own levels/ }),
+		group.getByRole("radio", { name: /Bot's own levels/ }),
 	).toBeChecked();
 	await expect(group).toContainText(
 		"Edits in the run's own copy of the code run without asking. Commands still ask.",
@@ -1053,7 +1053,7 @@ test("the live floor shows working agents per step, waiting asks, queue, holds, 
 		'tool hold_task {"task":"acme/api#3","reason":"Needs spec"}',
 	]);
 	await request.put(`/api/factories/${factoryId}`, {
-		data: { curator: { agentId: clerkId, everyMinutes: 30 } },
+		data: { curator: { botId: clerkId, everyMinutes: 30 } },
 	});
 	await expect
 		.poll(async () => {

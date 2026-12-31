@@ -42,13 +42,11 @@ async function serve({
 type Served = Awaited<ReturnType<typeof serve>>;
 type Api = Served["api"];
 
-async function startChat(api: Api, message: string, agentId?: string) {
+async function startChat(api: Api, message: string, botId?: string) {
 	const response = await api.chats.$post({
 		json: {
 			message,
-			...(agentId === undefined
-				? {}
-				: { agent: { kind: "agent" as const, agentId } }),
+			...(botId === undefined ? {} : { bot: { kind: "bot" as const, botId } }),
 		},
 	});
 	if (response.status !== 201) throw new Error(`chat ${response.status}`);
@@ -149,11 +147,11 @@ function commandLog(served: Served, chatId: string): string[] {
 }
 
 async function newAgent(api: Api, name = "Scout") {
-	const response = await api.agents.$post({
+	const response = await api.bots.$post({
 		json: { name, profile: { systemPrompt: "", skills: [], mcpServers: {} } },
 	});
 	if (response.status !== 201) throw new Error(`agent ${response.status}`);
-	return (await response.json()).agent;
+	return (await response.json()).bot;
 }
 
 async function levelsOf(api: Api, subject: string) {
@@ -187,7 +185,7 @@ test(
 		const request = await asked(api, { chatId: chat.id });
 		expect(request).toMatchObject({
 			subject: "companion",
-			agentName: "Companion",
+			botName: "Companion",
 			owner: { kind: "chat", chatId: chat.id },
 			ownerLabel: "bash make test",
 			tool: "Bash",
@@ -559,17 +557,17 @@ async function startRun(api: Api, brief: string) {
 		json: { name: "Checkout", repos: ["acme/api"] },
 	});
 	if (project.status !== 201) throw new Error(`project ${project.status}`);
-	const agent = await newAgent(api);
+	const bot = await newAgent(api);
 	const started = await api.runs.$post({
 		json: {
 			projectId: (await project.json()).project.id,
-			agentId: agent.id,
+			botId: bot.id,
 			repo: "acme/api",
 			brief,
 		},
 	});
 	if (started.status !== 201) throw new Error(`run ${started.status}`);
-	return { run: (await started.json()).run, agent };
+	return { run: (await started.json()).run, bot };
 }
 
 async function readRun(api: Api, runId: string) {
@@ -590,12 +588,12 @@ test(
 	"a run asks before it edits, says it waits, and commits the edit once it is allowed",
 	async () => {
 		const { api } = await serve();
-		const { run, agent } = await startRun(api, "add a line");
+		const { run, bot } = await startRun(api, "add a line");
 
 		const request = await asked(api, { runId: run.id });
 		expect(request).toMatchObject({
-			subject: agent.id,
-			agentName: "Scout",
+			subject: bot.id,
+			botName: "Scout",
 			owner: { kind: "run", runId: run.id },
 			ownerLabel: "add a line",
 			tool: "Edit",
@@ -643,18 +641,18 @@ test(
 	"deleting an agent cancels its waiting run and withdraws the request",
 	async () => {
 		const { api } = await serve();
-		const { run, agent } = await startRun(api, "add a line");
+		const { run, bot } = await startRun(api, "add a line");
 		const request = await asked(api, { runId: run.id });
 		await runIs(api, run.id, "waiting");
 
-		const deleted = await api.agents[":agentId"].$delete({
-			param: { agentId: agent.id },
+		const deleted = await api.bots[":botId"].$delete({
+			param: { botId: bot.id },
 		});
 		expect(deleted.status).toBe(204);
 		expect((await readRun(api, run.id)).state).toMatchObject({
 			kind: "failed",
 			reason: "cancelled",
-			message: expect.stringContaining("the agent was deleted"),
+			message: expect.stringContaining("the bot was deleted"),
 		});
 		expect((await readRequest(api, request.id)).state.kind).toBe("withdrawn");
 		expect(await waitingOf(api, { runId: run.id })).toEqual([]);
@@ -667,15 +665,13 @@ test(
 	async () => {
 		const served = await serve({ gated: true });
 		const { api } = served;
-		const { run, agent } = await startRun(
+		const { run, bot } = await startRun(
 			api,
 			"add a line\nbash hold gate\nedit notes.md more",
 		);
 		const first = await asked(api, { runId: run.id });
 		await runIs(api, run.id, "waiting");
-		expect((await setLevel(api, agent.id, "command", "allow")).status).toBe(
-			200,
-		);
+		expect((await setLevel(api, bot.id, "command", "allow")).status).toBe(200);
 		expect((await answer(api, first.id, { decision: "allow" })).status).toBe(
 			200,
 		);
@@ -684,8 +680,8 @@ test(
 			() => expect(existsSync(join(served.gateDir, gate))).toBe(true),
 			wait,
 		);
-		const deleted = await api.agents[":agentId"].$delete({
-			param: { agentId: agent.id },
+		const deleted = await api.bots[":botId"].$delete({
+			param: { botId: bot.id },
 		});
 		expect(deleted.status).toBe(204);
 		expect((await readRun(api, run.id)).state.kind).toBe("running");
@@ -693,7 +689,7 @@ test(
 
 		expect((await runIs(api, run.id, "failed")).state).toMatchObject({
 			reason: "cancelled",
-			message: expect.stringContaining("the agent was deleted"),
+			message: expect.stringContaining("the bot was deleted"),
 		});
 		expect(await waitingOf(api, { runId: run.id })).toEqual([]);
 	},
@@ -923,23 +919,21 @@ test(
 	"deleting an agent drops its levels and rules and keeps its history",
 	async () => {
 		const { api } = await serve();
-		const agent = await newAgent(api);
-		expect((await setLevel(api, agent.id, "command", "allow")).status).toBe(
-			200,
-		);
-		const chat = await startChat(api, "bash make test", agent.id);
+		const bot = await newAgent(api);
+		expect((await setLevel(api, bot.id, "command", "allow")).status).toBe(200);
+		const chat = await startChat(api, "bash make test", bot.id);
 		await chatIs(api, chat.id, "idle");
 
-		const removed = await api.agents[":agentId"].$delete({
-			param: { agentId: agent.id },
+		const removed = await api.bots[":botId"].$delete({
+			param: { botId: bot.id },
 		});
 		expect(removed.status).toBe(204);
 		const gone = await api.permissions.subjects[":subject"].$get({
-			param: { subject: agent.id },
+			param: { subject: bot.id },
 		});
 		expect(gone.status).toBe(404);
-		expect((await history(api, { subject: agent.id }))[0]).toMatchObject({
-			agentName: "Scout",
+		expect((await history(api, { subject: bot.id }))[0]).toMatchObject({
+			botName: "Scout",
 			action: { target: "make test" },
 			by: { type: "level", kind: "command", level: "allow" },
 		});

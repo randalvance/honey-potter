@@ -90,7 +90,7 @@ test("GET /api/models lists available models and degrades cleanly when the runti
 	expect(failedCatalog.error).toBeTruthy();
 
 	const created = await ok(
-		unavailable.api.agents.$post({
+		unavailable.api.bots.$post({
 			json: {
 				name: "Scout",
 				model: "sonnet",
@@ -99,11 +99,11 @@ test("GET /api/models lists available models and degrades cleanly when the runti
 		}),
 		201,
 	);
-	expect(created.agent.model).toBe("sonnet");
+	expect(created.bot.model).toBe("sonnet");
 
 	const updated = await ok(
-		unavailable.api.agents[":agentId"].$put({
-			param: { agentId: created.agent.id },
+		unavailable.api.bots[":botId"].$put({
+			param: { botId: created.bot.id },
 			json: {
 				name: "Scout",
 				model: "sonnet",
@@ -111,8 +111,8 @@ test("GET /api/models lists available models and degrades cleanly when the runti
 			},
 		}),
 	);
-	expect(updated.agent.model).toBe("sonnet");
-	expect(updated.agent.profile.systemPrompt).toBe("Updated while offline.");
+	expect(updated.bot.model).toBe("sonnet");
+	expect(updated.bot.profile.systemPrompt).toBe("Updated while offline.");
 });
 
 test("hand-started runs use the agent's model, else app-wide default, else SDK default, and record the model used", async () => {
@@ -126,14 +126,14 @@ test("hand-started runs use the agent's model, else app-wide default, else SDK d
 		api.projects.$post({ json: { name: "API", repos: ["acme/api"] } }),
 		201,
 	);
-	const { agent: haikuAgent } = await ok(
-		api.agents.$post({
+	const { bot: haikuAgent } = await ok(
+		api.bots.$post({
 			json: { name: "Fast", model: "haiku", profile: emptyProfile },
 		}),
 		201,
 	);
-	const { agent: defaultAgent } = await ok(
-		api.agents.$post({
+	const { bot: defaultAgent } = await ok(
+		api.bots.$post({
 			json: { name: "DefaultAgent", profile: emptyProfile },
 		}),
 		201,
@@ -141,12 +141,12 @@ test("hand-started runs use the agent's model, else app-wide default, else SDK d
 	await allowEdits(server.url, haikuAgent.id);
 	await allowEdits(server.url, defaultAgent.id);
 
-	const runAndWait = async (agentId: string, brief: string) => {
+	const runAndWait = async (botId: string, brief: string) => {
 		const { run } = await ok(
 			api.runs.$post({
 				json: {
 					projectId: project.id,
-					agentId: agentId as typeof haikuAgent.id,
+					botId: botId as typeof haikuAgent.id,
 					repo: "acme/api" as never,
 					brief,
 				},
@@ -183,22 +183,18 @@ test("hand-started runs use the agent's model, else app-wide default, else SDK d
 test("factory workflow steps use each step agent's model and record it on step visits and finish reports", async () => {
 	const github = await gitHub([ready(1, "Add model tracking")]);
 	const { server, gateDir, api } = await serve(github);
-	const {
-		agent: implementer,
-		factory,
-		tasks,
-	} = await factoryOn(api, server.url);
+	const { bot: implementer, factory, tasks } = await factoryOn(api, server.url);
 	const taskId = tasks(1);
 
 	// Implementer uses haiku; Reviewer uses sonnet.
 	await ok(
-		api.agents[":agentId"].$put({
-			param: { agentId: implementer.id },
+		api.bots[":botId"].$put({
+			param: { botId: implementer.id },
 			json: { name: implementer.name, model: "haiku", profile: emptyProfile },
 		}),
 	);
-	const { agent: reviewer } = await ok(
-		api.agents.$post({
+	const { bot: reviewer } = await ok(
+		api.bots.$post({
 			json: { name: "Reviewer", model: "sonnet", profile: emptyProfile },
 		}),
 		201,
@@ -208,13 +204,13 @@ test("factory workflow steps use each step agent's model and record it on step v
 	await ok(
 		api.factories[":factoryId"].$put({
 			param: { factoryId: factory.id },
-			json: { stepAgents: { review: reviewer.id }, on: true },
+			json: { stepBots: { review: reviewer.id }, on: true },
 		}),
 	);
 	await ok(
-		api.tasks[":taskId"].agent.$put({
+		api.tasks[":taskId"].bot.$put({
 			param: { taskId },
-			json: { agentId: implementer.id },
+			json: { botId: implementer.id },
 		}),
 	);
 
@@ -236,12 +232,12 @@ test("factory workflow steps use each step agent's model and record it on step v
 	expect(run.workflow?.steps).toHaveLength(2);
 	expect(run.workflow?.steps[0]).toMatchObject({
 		step: "implement",
-		agent: { id: implementer.id },
+		bot: { id: implementer.id },
 		model: "claude-haiku-5-5",
 	});
 	expect(run.workflow?.steps[1]).toMatchObject({
 		step: "review",
-		agent: { id: reviewer.id },
+		bot: { id: reviewer.id },
 		model: "claude-sonnet-5-5",
 	});
 
@@ -261,14 +257,14 @@ test("factory workflow steps use each step agent's model and record it on step v
 
 test("chats and companion chats use their agent's model (else app default) and record it on each assistant turn", async () => {
 	const { api } = await startServer();
-	const { agent: haikuAgent } = await ok(
-		api.agents.$post({
+	const { bot: haikuAgent } = await ok(
+		api.bots.$post({
 			json: { name: "Chatter", model: "haiku", profile: emptyProfile },
 		}),
 		201,
 	);
-	const { agent: companionAgent } = await ok(
-		api.agents.$post({
+	const { bot: companionAgent } = await ok(
+		api.bots.$post({
 			json: { name: "Guide", model: "sonnet", profile: emptyProfile },
 		}),
 		201,
@@ -278,7 +274,7 @@ test("chats and companion chats use their agent's model (else app default) and r
 	const agentChat = await ok(
 		api.chats.$post({
 			json: {
-				agent: { kind: "agent", agentId: haikuAgent.id },
+				bot: { kind: "bot", botId: haikuAgent.id },
 				message: "Hello agent",
 			},
 		}),
@@ -298,7 +294,7 @@ test("chats and companion chats use their agent's model (else app default) and r
 	);
 	const fallbackCompanionChat = await ok(
 		api.chats.$post({
-			json: { agent: { kind: "companion" }, message: "Hello fallback" },
+			json: { bot: { kind: "companion" }, message: "Hello fallback" },
 		}),
 		201,
 	);
@@ -313,10 +309,10 @@ test("chats and companion chats use their agent's model (else app default) and r
 	});
 
 	// 3. Companion with picked agent uses that agent's model ("sonnet").
-	await ok(api.companion.$put({ json: { agentId: companionAgent.id } }));
+	await ok(api.companion.$put({ json: { botId: companionAgent.id } }));
 	const pickedCompanionChat = await ok(
 		api.chats.$post({
-			json: { agent: { kind: "companion" }, message: "Hello companion" },
+			json: { bot: { kind: "companion" }, message: "Hello companion" },
 		}),
 		201,
 	);
@@ -334,11 +330,11 @@ test("chats and companion chats use their agent's model (else app default) and r
 test("curator passes use the curator agent's model and record it on the pass", async () => {
 	const github = await gitHub([ready(1, "Curate this task")]);
 	const { server, api } = await serve(github);
-	const { agent, factory, tasks } = await factoryOn(api, server.url);
+	const { bot, factory, tasks } = await factoryOn(api, server.url);
 	const taskId = tasks(1);
 
-	const { agent: curator } = await ok(
-		api.agents.$post({
+	const { bot: curator } = await ok(
+		api.bots.$post({
 			json: {
 				name: "Curator",
 				model: "haiku",
@@ -352,15 +348,15 @@ test("curator passes use the curator agent's model and record it on the pass", a
 	);
 
 	await ok(
-		api.tasks[":taskId"].agent.$put({
+		api.tasks[":taskId"].bot.$put({
 			param: { taskId },
-			json: { agentId: agent.id },
+			json: { botId: bot.id },
 		}),
 	);
 	await ok(
 		api.factories[":factoryId"].$put({
 			param: { factoryId: factory.id },
-			json: { curator: { agentId: curator.id, everyMinutes: 30 } },
+			json: { curator: { botId: curator.id, everyMinutes: 30 } },
 		}),
 	);
 
@@ -384,8 +380,8 @@ test("an unavailable saved model falls back without failing the run, logs run.mo
 		api.projects.$post({ json: { name: "API", repos: ["acme/api"] } }),
 		201,
 	);
-	const { agent } = await ok(
-		api.agents.$post({
+	const { bot } = await ok(
+		api.bots.$post({
 			json: {
 				name: "Retired",
 				model: "claude-retired-99",
@@ -394,7 +390,7 @@ test("an unavailable saved model falls back without failing the run, logs run.mo
 		}),
 		201,
 	);
-	await allowEdits(server.url, agent.id);
+	await allowEdits(server.url, bot.id);
 
 	// App default is unset -> falls back to SDK default.
 	const before = await headSeq(server.url);
@@ -402,7 +398,7 @@ test("an unavailable saved model falls back without failing the run, logs run.mo
 		api.runs.$post({
 			json: {
 				projectId: project.id,
-				agentId: agent.id,
+				botId: bot.id,
 				repo: "acme/api" as never,
 				brief: "fallback to sdk default",
 			},
@@ -438,7 +434,7 @@ test("an unavailable saved model falls back without failing the run, logs run.mo
 		api.runs.$post({
 			json: {
 				projectId: project.id,
-				agentId: agent.id,
+				botId: bot.id,
 				repo: "acme/api" as never,
 				brief: "fallback to app default",
 			},
@@ -464,30 +460,27 @@ test("an unavailable saved model falls back without failing the run, logs run.mo
 	]);
 });
 
-test("companion list_agents includes each agent's model and default_model, and no companion action changes an agent's model", async () => {
+test("companion list_bots includes each agent's model and default_model, and no companion action changes an agent's model", async () => {
 	const { api } = await startServer();
 	await ok(api.settings.$put({ json: { defaultModel: "sonnet" } }));
-	const { agent: scout } = await ok(
-		api.agents.$post({
+	const { bot: scout } = await ok(
+		api.bots.$post({
 			json: { name: "Scout", model: "haiku", profile: emptyProfile },
 		}),
 		201,
 	);
-	const { agent: guide } = await ok(
-		api.agents.$post({
+	const { bot: guide } = await ok(
+		api.bots.$post({
 			json: { name: "Guide", profile: emptyProfile },
 		}),
 		201,
 	);
-	await ok(api.companion.$put({ json: { agentId: guide.id } }));
+	await ok(api.companion.$put({ json: { botId: guide.id } }));
 
-	// Invoke list_agents through a companion chat turn using the stub's `tool` verb.
+	// Invoke list_bots through a companion chat turn using the stub's `tool` verb.
 	const created = await ok(
 		api.chats.$post({
-			json: {
-				agent: { kind: "companion" },
-				message: "tool list_agents {}",
-			},
+			json: { bot: { kind: "companion" }, message: "tool list_bots {}" },
 		}),
 		201,
 	);
@@ -503,7 +496,7 @@ test("companion list_agents includes each agent's model and default_model, and n
 	const parts = detail.messages[1]?.parts ?? [];
 	const toolCall = parts.find(
 		(part) =>
-			part.kind === "tool_call" && part.name === "mcp__honeypot__list_agents",
+			part.kind === "tool_call" && part.name === "mcp__honeypot__list_bots",
 	);
 	expect(toolCall?.kind).toBe("tool_call");
 	if (toolCall?.kind !== "tool_call") return;
@@ -514,16 +507,16 @@ test("companion list_agents includes each agent's model and default_model, and n
 	if (resultPart?.kind !== "tool_result") return;
 	const payload = JSON.parse(resultPart.output) as {
 		default_model: string | null;
-		companion_agent: { id: string; name: string; model: string | null } | null;
-		agents: { id: string; name: string; model: string | null }[];
+		companion_bot: { id: string; name: string; model: string | null } | null;
+		bots: { id: string; name: string; model: string | null }[];
 	};
 	expect(payload.default_model).toBe("sonnet");
-	expect(payload.companion_agent).toEqual({
+	expect(payload.companion_bot).toEqual({
 		id: guide.id,
 		name: "Guide",
 		model: null,
 	});
-	expect(payload.agents).toEqual([
+	expect(payload.bots).toEqual([
 		{ id: guide.id, name: "Guide", model: null },
 		{ id: scout.id, name: "Scout", model: "haiku" },
 	]);

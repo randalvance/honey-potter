@@ -8,8 +8,8 @@ import {
 	sqliteTable,
 	text,
 } from "drizzle-orm/sqlite-core";
-import type { AgentId } from "../agents/model.ts";
 import type { TaskId } from "../boards/model.ts";
+import type { BotId } from "../bots/model.ts";
 import type { FactoryId } from "../factories/model.ts";
 import type { PlaybookId } from "../playbooks/model.ts";
 import type { ProjectId, RepoKey, RepoRef } from "../projects/model.ts";
@@ -29,8 +29,8 @@ export const runs = sqliteTable(
 		repoKind: text("repo_kind").$type<RepoRef["kind"]>().notNull(),
 		repoKey: text("repo_key").$type<RepoKey>().notNull(),
 		repoDefaultBranch: text("repo_default_branch").notNull(),
-		agentId: text("agent_id").$type<AgentId>().notNull(),
-		agentName: text("agent_name").notNull(),
+		botId: text("bot_id").$type<BotId>().notNull(),
+		botName: text("bot_name").notNull(),
 		brief: text("brief").notNull(),
 		state: text("state")
 			.$type<Exclude<RunState["kind"], "waiting">>()
@@ -110,8 +110,8 @@ export const runSteps = sqliteTable(
 			.references(() => runs.id),
 		visit: integer("visit").notNull(),
 		stepId: text("step_id").$type<StepId>().notNull(),
-		agentId: text("agent_id").$type<AgentId>().notNull(),
-		agentName: text("agent_name").notNull(),
+		botId: text("bot_id").$type<BotId>().notNull(),
+		botName: text("bot_name").notNull(),
 		/** The commit the visit starts from. Unset on a run's first visit when the run starts from the default branch. */
 		base: text("base"),
 		/** The owner-written playbook brief delivered to this step visit. */

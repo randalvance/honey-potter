@@ -1,4 +1,4 @@
-import type { AgentSummary } from "../agents/model.ts";
+import type { BotSummary } from "../bots/model.ts";
 import type { PermissionRequest } from "../permissions/model.ts";
 import type { PlaybookId } from "../playbooks/model.ts";
 import type { PullRequest } from "../pull-requests/model.ts";
@@ -24,7 +24,7 @@ export interface ReportStep {
 	readonly step: { readonly id: StepId; readonly name: string };
 	/** 1 for the step's first visit in the run, counting up. */
 	readonly round: number;
-	readonly agent: AgentSummary;
+	readonly bot: BotSummary;
 	readonly startedAt: string;
 	/** When the run left the step, or ended while it was at it. */
 	readonly endedAt: string;
@@ -36,12 +36,12 @@ export interface ReportStep {
 	readonly model?: string;
 }
 
-/** A step agent's own note, which it wrote with report_outcome. Shown as the agent's words, never as a fact. */
-export interface AgentNote {
+/** A step bot's own note, which it wrote with report_outcome. Shown as the bot's words, never as a fact. */
+export interface BotNote {
 	readonly visit: number;
 	readonly stepId: StepId;
 	readonly step: string;
-	readonly agent: AgentSummary;
+	readonly bot: BotSummary;
 	readonly outcome: Outcome;
 	readonly note: string;
 }
@@ -71,8 +71,8 @@ export interface FinishReport {
 	readonly factory: { readonly id: FactoryId; readonly name: string };
 	/** The playbook the run started with, as it was named at start. */
 	readonly playbook?: { readonly id: PlaybookId; readonly name: string };
-	/** The run's first agent: the task's assignee, who staffs the entry step. */
-	readonly agent: AgentSummary;
+	/** The run's first bot: the task's assignee, who staffs the entry step. */
+	readonly bot: BotSummary;
 	readonly branch: string;
 	readonly startedAt: string;
 	readonly endedAt: string;
@@ -92,9 +92,9 @@ export interface FinishReport {
 	readonly resumedFrom?: RunId;
 	readonly lookBack: {
 		/** The newest note of the workflow's entry step: what the implementer said it did. */
-		readonly summary?: AgentNote;
+		readonly summary?: BotNote;
 		/** The notes of every other step, oldest first: the reviewers' verdicts. */
-		readonly verdicts: readonly AgentNote[];
+		readonly verdicts: readonly BotNote[];
 	};
 }
 
@@ -127,7 +127,7 @@ export function finishReport(input: {
 			visit: visit.visit,
 			step: { id: visit.step, name: stepName(visit.step) },
 			round,
-			agent: visit.agent,
+			bot: visit.bot,
 			startedAt: visit.startedAt,
 			endedAt: visit.handoff?.at ?? state.at,
 			...(visit.report && { outcome: visit.report.outcome }),
@@ -149,14 +149,14 @@ export function finishReport(input: {
 		visitsOf.set(visit.step, (visitsOf.get(visit.step) ?? 0) + 1);
 	}
 	const fixRounds = Math.max(0, ...[...visitsOf.values()].map((n) => n - 1));
-	const notes = worked.flatMap((visit): AgentNote[] =>
+	const notes = worked.flatMap((visit): BotNote[] =>
 		visit.report
 			? [
 					{
 						visit: visit.visit,
 						stepId: visit.step,
 						step: stepName(visit.step),
-						agent: visit.agent,
+						bot: visit.bot,
 						outcome: visit.report.outcome,
 						note: visit.report.note,
 					},
@@ -165,7 +165,7 @@ export function finishReport(input: {
 	);
 	const implement = workflow?.steps.find((step) => step.id === "implement")?.id;
 	const summaryStep = implement ?? workflow?.entry ?? visits[0]?.step;
-	const isSummary = (note: AgentNote) => note.stepId === summaryStep;
+	const isSummary = (note: BotNote) => note.stepId === summaryStep;
 	const summary = notes.findLast(isSummary);
 	const agentFailed =
 		state.kind === "failed" &&
@@ -190,7 +190,7 @@ export function finishReport(input: {
 		task: input.task,
 		factory: input.factory,
 		...(run.playbook && { playbook: run.playbook }),
-		agent: run.agent,
+		bot: run.bot,
 		branch: run.branch,
 		startedAt: run.startedAt,
 		endedAt: state.at,

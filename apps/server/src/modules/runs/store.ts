@@ -14,11 +14,11 @@ import type { Database, Reader, Tx } from "../../db.ts";
 import { type ServerEvent, StoredEvent } from "../../events.ts";
 import { ApiError, notFound } from "../../http.ts";
 import { events as eventsTable } from "../../schema.ts";
-import type { AgentId, AgentSummary } from "../agents/model.ts";
-import type { Agents } from "../agents/store.ts";
 import type { Boards } from "../boards/store.ts";
 import { boardTools } from "../boards/tools.ts";
-import { fixRoundsOf, stepAgent, trustProfileOf } from "../factories/staff.ts";
+import type { BotId, BotSummary } from "../bots/model.ts";
+import type { Bots } from "../bots/store.ts";
+import { fixRoundsOf, stepBot, trustProfileOf } from "../factories/staff.ts";
 import type { RequestOwner } from "../permissions/model.ts";
 import type { GateScope, PermissionsStore } from "../permissions/store.ts";
 import { repoKey, repoRef, sameRepoKey } from "../projects/model.ts";
@@ -98,8 +98,8 @@ export interface Runs {
 	activity(id: RunId): RunActivityEntry[];
 	/** Cancels a running or waiting run with reason `cancelled`, which withdraws its request. Throws `not_found` for a missing run or `conflict` if already ended. */
 	cancel(id: RunId): Run;
-	/** Cancels the agent's waiting runs, because a run cannot carry on without its agent. A run that is working goes on. */
-	agentDeleted(id: AgentId): void;
+	/** Cancels the bot's waiting runs, because a run cannot carry on without its bot. A run that is working goes on. */
+	botDeleted(id: BotId): void;
 	/** Carries a waiting run on once its request has an answer. Does nothing for any other run. Idempotent. */
 	carryOn(id: RunId): void;
 	/**
@@ -123,13 +123,13 @@ type StepRow = typeof runSteps.$inferSelect;
 
 const rowid = sql`rowid`;
 
-const agentGone =
-	"the agent was deleted while the run waited for permission, so the run cannot carry on";
+const botGone =
+	"the bot was deleted while the run waited for permission, so the run cannot carry on";
 
 export function createRuns(deps: {
 	readonly db: Database;
 	readonly projects: Projects;
-	readonly agents: Agents;
+	readonly bots: Bots;
 	readonly boards: Boards;
 	readonly permissions: PermissionsStore;
 	readonly questions: QuestionsStore;
@@ -144,7 +144,7 @@ export function createRuns(deps: {
 	const {
 		db,
 		projects,
-		agents,
+		bots,
 		boards,
 		permissions,
 		questions,
@@ -395,18 +395,16 @@ export function createRuns(deps: {
 			}
 			const next = stepOf(workflow, to);
 			const factoryId = row.factoryId;
-			const agent =
-				factoryId === null
-					? run.agent
-					: stepAgent(tx, factoryId, next, run.agent);
+			const bot =
+				factoryId === null ? run.bot : stepBot(tx, factoryId, next, run.bot);
 			const nextBrief = row.playbookBriefs?.[next.id] ?? null;
 			tx.insert(runSteps)
 				.values({
 					runId: run.id,
 					visit: visit + 1,
 					stepId: next.id,
-					agentId: agent.id,
-					agentName: agent.name,
+					botId: bot.id,
+					botName: bot.name,
 					base: head,
 					playbookBrief: nextBrief,
 					startedAt: at,
@@ -434,7 +432,7 @@ export function createRuns(deps: {
 				runId: run.id,
 				visit: visit + 1,
 				step: next.id,
-				agentId: agent.id,
+				botId: bot.id,
 				...(row.playbookId === null ? {} : { playbookId: row.playbookId }),
 				brief: nextBrief ?? "",
 			});
@@ -555,11 +553,11 @@ export function createRuns(deps: {
 	const ownerOf = (id: RunId): RequestOwner => ({ kind: "run", runId: id });
 	const scopeOf = (
 		run: Run,
-		agent: AgentSummary,
+		bot: BotSummary,
 		allowNpmInstallScripts: boolean,
 	): GateScope => ({
-		subject: agent.id,
-		agentName: agent.name,
+		subject: bot.id,
+		botName: bot.name,
 		owner: ownerOf(run.id),
 		ownerLabel: firstLine(run.brief),
 		projectId: run.projectId,
@@ -609,11 +607,11 @@ export function createRuns(deps: {
 					run.workflow === undefined
 						? undefined
 						: currentVisit(db.read, run.id);
-				const agentOf: AgentSummary =
+				const botOf: BotSummary =
 					visit === undefined
-						? run.agent
-						: { id: visit.agentId, name: visit.agentName };
-				let session: Pick<Session, "agent" | "project" | "tools" | "step">;
+						? run.bot
+						: { id: visit.botId, name: visit.botName };
+				let session: Pick<Session, "bot" | "project" | "tools" | "step">;
 				let worktree: Worktree;
 				let runAccess: FolderAccess;
 				let allowNpmInstallScripts = false;
@@ -621,7 +619,7 @@ export function createRuns(deps: {
 				try {
 					const project = projects.get(run.projectId);
 					allowNpmInstallScripts = project.runSettings.allowNpmInstallScripts;
-					const agent = agents.getAgent(agentOf.id);
+					const bot = bots.getBot(botOf.id);
 					const workflow =
 						run.workflow === undefined
 							? undefined
@@ -632,11 +630,11 @@ export function createRuns(deps: {
 						? await worktrees.open(
 								run.id,
 								run.repo,
-								agentOf,
+								botOf,
 								signal,
 								visit?.base ?? undefined,
 							)
-						: worktrees.reopen(run.id, run.repo, agentOf);
+						: worktrees.reopen(run.id, run.repo, botOf);
 					if (!opened) {
 						const inspected = await inspectDirectoryPackages(worktree.path);
 						prepared = await prepareRunPackages({
@@ -846,12 +844,12 @@ export function createRuns(deps: {
 						}
 					}
 					const tools = joinTools(
-						boardTools(boards, project.id, agent.id),
+						boardTools(boards, project.id, bot.id),
 						questions.tools(ownerOf(run.id)),
 						steps,
 					);
 					session = {
-						agent,
+						bot,
 						project: { name: project.name, context: project.context },
 						...(tools === undefined ? {} : { tools }),
 						...(step === undefined ? {} : { step }),
@@ -861,13 +859,13 @@ export function createRuns(deps: {
 						? undefined
 						: failed("workspace_failed", describe(error));
 				}
-				const scope = scopeOf(run, agentOf, allowNpmInstallScripts);
+				const scope = scopeOf(run, botOf, allowNpmInstallScripts);
 				const recordedModel =
 					resume === undefined
 						? undefined
 						: (visit?.model ?? requireRun(db.read, run.id).model ?? undefined);
 				const sessionModels = resolveSessionModels(
-					recordedModel ?? session.agent.model,
+					recordedModel ?? session.bot.model,
 					settings.get().defaultModel,
 				);
 				const end = await runtime.run(
@@ -996,9 +994,9 @@ export function createRuns(deps: {
 				}
 				if (signal.aborted) return undefined;
 				if (end.kind === "waiting") {
-					if (!agents.listAgents().some((agent) => agent.id === agentOf.id)) {
+					if (!bots.listBots().some((bot) => bot.id === botOf.id)) {
 						permissions.endTurn(scope.owner);
-						return failed("cancelled", agentGone);
+						return failed("cancelled", botGone);
 					}
 					// The request first: a stop between the two writes leaves a working run with a waiting request, which `recover` reads as waiting.
 					permissions.ask(scope, end.call);
@@ -1129,7 +1127,7 @@ export function createRuns(deps: {
 					message: `the project has no repo ${input.repo}`,
 				});
 			}
-			const agent = agents.getAgent(input.agentId);
+			const bot = bots.getBot(input.botId);
 			const id = RunId.parse(randomUUID());
 			db.commit((tx) => {
 				tx.insert(runs)
@@ -1139,8 +1137,8 @@ export function createRuns(deps: {
 						repoKind: repo.kind,
 						repoKey: repoKey(repo),
 						repoDefaultBranch: repo.defaultBranch,
-						agentId: agent.id,
-						agentName: agent.name,
+						botId: bot.id,
+						botName: bot.name,
 						brief: input.brief,
 						state: "running",
 						startedAt: new Date().toISOString(),
@@ -1168,8 +1166,8 @@ export function createRuns(deps: {
 							repoKind: input.repo.kind,
 							repoKey: repoKey(input.repo),
 							repoDefaultBranch: input.repo.defaultBranch,
-							agentId: input.agent.id,
-							agentName: input.agent.name,
+							botId: input.bot.id,
+							botName: input.bot.name,
 							brief: input.brief,
 							state: "running",
 							startedAt,
@@ -1189,8 +1187,8 @@ export function createRuns(deps: {
 							runId: id,
 							visit: 0,
 							stepId: input.first.step,
-							agentId: input.first.agent.id,
-							agentName: input.first.agent.name,
+							botId: input.first.bot.id,
+							botName: input.first.bot.name,
 							base: input.first.base ?? null,
 							playbookBrief: firstBrief,
 							startedAt,
@@ -1201,7 +1199,7 @@ export function createRuns(deps: {
 						runId: id,
 						visit: 0,
 						step: input.first.step,
-						agentId: input.first.agent.id,
+						botId: input.first.bot.id,
 						...(input.playbook === undefined
 							? {}
 							: { playbookId: input.playbook.id }),
@@ -1324,15 +1322,15 @@ export function createRuns(deps: {
 			return get(id);
 		},
 
-		agentDeleted(agentId) {
+		botDeleted(botId) {
 			const waiting = db.read
-				.select({ id: runs.id, agentId: runs.agentId })
+				.select({ id: runs.id, botId: runs.botId })
 				.from(runs)
 				.where(and(eq(runs.state, "running"), isNotNull(runs.waitingSince)))
 				.all();
-			for (const { id, agentId: runAgent } of waiting) {
-				const working = currentVisit(db.read, id)?.agentId ?? runAgent;
-				if (working === agentId) stop(id, agentGone, "The agent was deleted.");
+			for (const { id, botId: runBot } of waiting) {
+				const working = currentVisit(db.read, id)?.botId ?? runBot;
+				if (working === botId) stop(id, botGone, "The bot was deleted.");
 			}
 		},
 
@@ -1469,7 +1467,7 @@ function toRunStep(row: StepRow): RunStep {
 	return {
 		visit: row.visit,
 		step: row.stepId,
-		agent: { id: row.agentId, name: row.agentName },
+		bot: { id: row.botId, name: row.botName },
 		startedAt: row.startedAt,
 		...(row.base === null ? {} : { base: row.base }),
 		...(row.playbookBrief === null ? {} : { brief: row.playbookBrief }),
@@ -1493,7 +1491,7 @@ function toRun(
 		id: row.id,
 		projectId: row.projectId,
 		repo: repoRef(row.repoKind, row.repoKey, row.repoDefaultBranch),
-		agent: { id: row.agentId, name: row.agentName },
+		bot: { id: row.botId, name: row.botName },
 		brief: row.brief,
 		branch: runBranch(row.id),
 		worktree: worktrees.locate(row.id).path,

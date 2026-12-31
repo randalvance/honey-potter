@@ -21,20 +21,20 @@ async function seed(request: APIRequestContext) {
 	};
 	const api = await project("Checkout API", "acme/api");
 	const web = await project("Storefront", "acme/web");
-	const agent = await request.post("/api/agents", {
+	const bot = await request.post("/api/bots", {
 		data: {
 			name: "Scout",
 			profile: { systemPrompt: "", skills: [], mcpServers: {} },
 		},
 	});
-	expect(agent.status()).toBe(201);
+	expect(bot.status()).toBe(201);
 	return { api, web };
 }
 
 const column = (page: Page, name: string) =>
 	page.getByRole("region", { name, exact: true });
 
-test("a board syncs GitHub issues into the columns their labels name, read-only, and a person assigns an agent", async ({
+test("a board syncs GitHub issues into the columns their labels name, read-only, and a person assigns a bot", async ({
 	page,
 	request,
 	honeypot,
@@ -96,7 +96,7 @@ test("a board syncs GitHub issues into the columns their labels name, read-only,
 	await expect(honeypotPart).toContainText('From the label "status: ready".');
 	await expect(
 		honeypotPart.getByRole("combobox"),
-		"the only control is the agent",
+		"the only control is the bot",
 	).toHaveCount(1);
 	const issue = sheet.getByRole("region", { name: "From GitHub" });
 	await expect(
@@ -114,7 +114,7 @@ test("a board syncs GitHub issues into the columns their labels name, read-only,
 	).toBe(0);
 	expect(await page.evaluate(() => "__xss" in window)).toBe(false);
 
-	await sheet.getByRole("combobox", { name: "Honeypot agent" }).click();
+	await sheet.getByRole("combobox", { name: "Honeypot bot" }).click();
 	await page.getByRole("option", { name: "Scout" }).click();
 	await expect(page.getByText("Assigned api#1 to Scout")).toBeVisible();
 	await expect(
@@ -126,7 +126,7 @@ test("a board syncs GitHub issues into the columns their labels name, read-only,
 	await sheet.getByRole("button", { name: "Close" }).click();
 	await expect(page).toHaveURL(/\/boards\/[^/]+$/);
 
-	await page.getByRole("button", { name: "Agent", exact: true }).click();
+	await page.getByRole("button", { name: "Bot", exact: true }).click();
 	await page.getByRole("menuitemradio", { name: "Scout" }).click();
 	await expect(page.getByText("1 of 3 tickets")).toBeVisible();
 	await expect(page.getByRole("article")).toHaveCount(1);
@@ -163,7 +163,7 @@ test("a board syncs GitHub issues into the columns their labels name, read-only,
 	await expect(column(page, "Done")).toContainText("Closed on GitHub");
 	await expect(
 		column(page, "Done"),
-		"closing the issue keeps the agent",
+		"closing the issue keeps the bot",
 	).toContainText("Scout");
 
 	honeypot.github.expireToken(true);
@@ -286,7 +286,7 @@ test("a board on a local repo says why nothing syncs, and syncs the GitHub repo 
 	}
 });
 
-test("an agent in a chat on a linked project lists that project's tickets", async ({
+test("a bot in a chat on a linked project lists that project's tickets", async ({
 	page,
 	request,
 	honeypot,
@@ -317,7 +317,7 @@ test("an agent in a chat on a linked project lists that project's tickets", asyn
 	);
 
 	await page.goto("/chat");
-	await page.getByLabel("Agent").selectOption({ label: "Scout" });
+	await page.getByLabel("Bot").selectOption({ label: "Scout" });
 	await page.getByLabel("Project").selectOption({ label: "Checkout API" });
 	await page.getByPlaceholder("Message Claude…").fill("tool list_tasks {}");
 	await page.getByRole("button", { name: "Submit" }).click();

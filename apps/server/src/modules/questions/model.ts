@@ -106,8 +106,8 @@ export type QuestionState =
 
 export interface Question {
 	readonly id: QuestionId;
-	/** The agent's name when it asked, or `Companion`. */
-	readonly agentName: string;
+	/** The bot's name when it asked, or `Companion`. */
+	readonly botName: string;
 	readonly owner: RequestOwner;
 	/** The chat's title or the run's brief when it asked. */
 	readonly ownerLabel: string;

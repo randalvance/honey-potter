@@ -5,7 +5,7 @@ import type {
 } from "@honeypot/server/api";
 import { Badge } from "@primepaw/ui";
 import { useQuery } from "@tanstack/react-query";
-import { agentQueries } from "@/lib/queries";
+import { botQueries } from "@/lib/queries";
 import { ago } from "@/permissions/words";
 import { FormError } from "@/projects/form-error";
 
@@ -33,7 +33,7 @@ export function CompanionActionHistory({
 }: {
 	onSelectChat?: (chatId: ChatId) => void;
 }) {
-	const query = useQuery(agentQueries.companionActions());
+	const query = useQuery(botQueries.companionActions());
 	if (query.error) return <FormError error={query.error} />;
 	const actions = (query.data ?? []) as CompanionActionEntry[];
 	if (actions.length === 0) {

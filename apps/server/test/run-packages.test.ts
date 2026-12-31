@@ -52,12 +52,12 @@ async function createAgent(
 	api: ReturnType<typeof hc<AppType>>["api"],
 	name: string,
 ) {
-	const res = await api.agents.$post({
+	const res = await api.bots.$post({
 		json: { name, profile: { systemPrompt: "", skills: [], mcpServers: {} } },
 	});
 	if (res.status !== 201)
 		throw new Error(`create agent answered ${res.status}`);
-	return (await res.json()).agent;
+	return (await res.json()).bot;
 }
 
 async function readRun(
@@ -765,8 +765,8 @@ test("project settings, setup command failure blocking, setup success logging, a
 		},
 	});
 
-	const agent = await createAgent(api, "Builder");
-	await allowEdits(server.url, agent.id);
+	const bot = await createAgent(api, "Builder");
+	await allowEdits(server.url, bot.id);
 
 	// 1. Failing setup command blocks the run with its output before the agent runs
 	await api.projects[":projectId"].$patch({
@@ -776,7 +776,7 @@ test("project settings, setup command failure blocking, setup success logging, a
 	const failStart = await api.runs.$post({
 		json: {
 			projectId: project.id,
-			agentId: agent.id,
+			botId: bot.id,
 			repo: project.repos[0].kind === "local" ? project.repos[0].path : "",
 			brief: "should never reach agent",
 		},
@@ -820,7 +820,7 @@ test("project settings, setup command failure blocking, setup success logging, a
 	const passStart = await api.runs.$post({
 		json: {
 			projectId: project.id,
-			agentId: agent.id,
+			botId: bot.id,
 			repo: project.repos[0].kind === "local" ? project.repos[0].path : "",
 			brief: "work after setup\nfetch https://example.com/blocked",
 		},
@@ -863,7 +863,7 @@ test("project settings, setup command failure blocking, setup success logging, a
 	const denyStart = await api.runs.$post({
 		json: {
 			projectId: project.id,
-			agentId: agent.id,
+			botId: bot.id,
 			repo: project.repos[0].kind === "local" ? project.repos[0].path : "",
 			brief: "should block setup install",
 		},
@@ -1043,17 +1043,17 @@ test("chats keep full network deny and agent age-bypass commands are refused and
 	if (created.status !== 201)
 		throw new Error(`create answered ${created.status}`);
 	const { project } = await created.json();
-	const agent = await createAgent(api, "Worker");
-	await allowEdits(server.url, agent.id);
+	const bot = await createAgent(api, "Worker");
+	await allowEdits(server.url, bot.id);
 	await api.permissions.subjects[":subject"].levels.$put({
-		param: { subject: agent.id },
+		param: { subject: bot.id },
 		json: { key: "command", level: "allow" },
 	});
 
 	// Chat still refuses registry network access (no proxy, network level stays fixed at deny)
 	const chatRes = await api.chats.$post({
 		json: {
-			agent: { kind: "agent", agentId: agent.id },
+			bot: { kind: "bot", botId: bot.id },
 			projectId: project.id,
 			message: "fetch https://registry.npmjs.org/left-pad",
 		},
@@ -1081,7 +1081,7 @@ test("chats keep full network deny and agent age-bypass commands are refused and
 	const runRes = await api.runs.$post({
 		json: {
 			projectId: project.id,
-			agentId: agent.id,
+			botId: bot.id,
 			repo: project.repos[0].kind === "local" ? project.repos[0].path : "",
 			brief: "try bypass\nbash npm install --min-release-age=0 toy-pkg",
 		},

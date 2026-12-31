@@ -13,13 +13,13 @@ import { hc } from "hono/client";
 import { expect, onTestFinished, test, vi } from "vitest";
 import type { AppType } from "../src/app.ts";
 import type { StoredEvent } from "../src/events.ts";
-import type { AgentId } from "../src/modules/agents/model.ts";
 import type {
 	BoardId,
 	StatusLabels,
 	Task,
 	TaskId,
 } from "../src/modules/boards/model.ts";
+import type { BotId } from "../src/modules/bots/model.ts";
 import type { ProjectId } from "../src/modules/projects/model.ts";
 import { git, initRepo } from "./git.ts";
 import { type StubRepo, startGitHubStub } from "./github-stub.ts";
@@ -148,19 +148,19 @@ async function readTask(api: Api, taskId: TaskId) {
 }
 
 async function createAgent(api: Api, name: string) {
-	const response = await api.agents.$post({
+	const response = await api.bots.$post({
 		json: { name, profile: { systemPrompt: "", skills: [], mcpServers: {} } },
 	});
 	if (response.status !== 201) {
 		throw new Error(`create agent answered ${response.status}`);
 	}
-	return (await response.json()).agent;
+	return (await response.json()).bot;
 }
 
-async function assign(api: Api, taskId: TaskId, agentId: AgentId | null) {
-	const response = await api.tasks[":taskId"].agent.$put({
+async function assign(api: Api, taskId: TaskId, botId: BotId | null) {
+	const response = await api.tasks[":taskId"].bot.$put({
 		param: { taskId },
-		json: { agentId },
+		json: { botId },
 	});
 	if (response.status !== 200) {
 		throw new Error(`assign answered ${response.status}`);
@@ -386,11 +386,11 @@ test("nothing in the API sets a task's status", async () => {
 		expect(response.status, method).toBe(404);
 	}
 	const viaAgent = await fetch(
-		new URL(`/api/tasks/${task.id}/agent`, server.url),
+		new URL(`/api/tasks/${task.id}/bot`, server.url),
 		{
 			method: "PUT",
 			headers: { "content-type": "application/json" },
-			body: JSON.stringify({ agentId: null, status: "done" }),
+			body: JSON.stringify({ botId: null, status: "done" }),
 		},
 	);
 	expect(viaAgent.status, "an assignment takes nothing else").toBe(400);
@@ -815,7 +815,7 @@ test("a task belongs to its project, so every board that links the project shows
 	const scout = await createAgent(api, "Scout");
 	await assign(api, apiTask.id, scout.id);
 	const shared = (await readBoard(api, both.id)).tasks;
-	expect(shared.find((t) => t.id === apiTask.id)?.agent).toEqual({
+	expect(shared.find((t) => t.id === apiTask.id)?.bot).toEqual({
 		id: scout.id,
 		name: "Scout",
 	});
@@ -839,7 +839,7 @@ test("a person assigns a task to an agent, changes it, and clears it, and the ac
 	const assigned = await assign(api, task.id, scout.id);
 	expect(assigned, "only the agent changes").toEqual({
 		...task,
-		agent: { id: scout.id, name: "Scout" },
+		bot: { id: scout.id, name: "Scout" },
 	});
 	const [event] = (await readEvents(server.url, {
 		after: head,
@@ -849,7 +849,7 @@ test("a person assigns a task to an agent, changes it, and clears it, and the ac
 		type: "task.assigned",
 		taskId: task.id,
 		projectId: task.projectId,
-		agentId: scout.id,
+		botId: scout.id,
 	});
 	await assign(api, task.id, scout.id);
 	expect(await headSeq(server.url), "the same agent again").toBe(head + 1);
@@ -863,21 +863,21 @@ test("a person assigns a task to an agent, changes it, and clears it, and the ac
 			id: expect.any(Number),
 			at: expect.any(String),
 			kind: "assigned",
-			agent: { id: scout.id, name: "Scout" },
+			bot: { id: scout.id, name: "Scout" },
 			by: person,
 		},
 		{
 			id: expect.any(Number),
 			at: expect.any(String),
 			kind: "assigned",
-			agent: { id: builder.id, name: "Builder" },
+			bot: { id: builder.id, name: "Builder" },
 			by: person,
 		},
 		{
 			id: expect.any(Number),
 			at: expect.any(String),
 			kind: "unassigned",
-			agent: { id: builder.id, name: "Builder" },
+			bot: { id: builder.id, name: "Builder" },
 			by: person,
 		},
 	]);
@@ -896,7 +896,7 @@ test("no sync changes the agent a task is assigned to, also when the issue chang
 	});
 	await sync(api, board.id);
 	const scout = await createAgent(api, "Scout");
-	const agent = { id: scout.id, name: "Scout" };
+	const bot = { id: scout.id, name: "Scout" };
 	for (const task of (await readBoard(api, board.id)).tasks) {
 		await assign(api, task.id, scout.id);
 	}
@@ -909,17 +909,17 @@ test("no sync changes the agent a task is assigned to, also when the issue chang
 	expect(numbered((await readBoard(api, board.id)).tasks, 1)).toMatchObject({
 		title: "One, renamed",
 		assignees: ["noor"],
-		agent,
+		bot,
 	});
 
 	one.state = "closed";
 	two.gone = "deleted";
 	await sync(api, board.id);
 	const after = (await readBoard(api, board.id)).tasks;
-	expect(numbered(after, 1)).toMatchObject({ status: "done", agent });
+	expect(numbered(after, 1)).toMatchObject({ status: "done", bot });
 	expect(numbered(after, 2)).toMatchObject({
 		issue: { state: "missing" },
-		agent,
+		bot,
 	});
 });
 
@@ -933,26 +933,26 @@ test("deleting an agent keeps its tasks and leaves them unassigned", async () =>
 	if (!task) throw new Error("no task");
 	const scout = await createAgent(api, "Scout");
 	await assign(api, task.id, scout.id);
-	const renamed = await api.agents[":agentId"].$put({
-		param: { agentId: scout.id },
+	const renamed = await api.bots[":botId"].$put({
+		param: { botId: scout.id },
 		json: { name: "Pathfinder", profile: scout.profile },
 	});
 	expect(renamed.status).toBe(200);
-	expect((await readTask(api, task.id)).task.agent?.name).toBe("Pathfinder");
+	expect((await readTask(api, task.id)).task.bot?.name).toBe("Pathfinder");
 
-	const deleted = await api.agents[":agentId"].$delete({
-		param: { agentId: scout.id },
+	const deleted = await api.bots[":botId"].$delete({
+		param: { botId: scout.id },
 	});
 	expect(deleted.status).toBe(204);
 	expect((await readBoard(api, board.id)).tasks).toEqual([task]);
 	const { activity } = await readTask(api, task.id);
 	expect(activity.at(-1), "the entry keeps the name it had").toMatchObject({
 		kind: "assigned",
-		agent: { id: scout.id, name: "Scout" },
+		bot: { id: scout.id, name: "Scout" },
 	});
 	const next = await createAgent(api, "Builder");
 	expect(await assign(api, task.id, next.id)).toMatchObject({
-		agent: { id: next.id, name: "Builder" },
+		bot: { id: next.id, name: "Builder" },
 	});
 });
 
@@ -966,18 +966,18 @@ test("an assignment is refused for an unknown task or agent", async () => {
 	if (!task) throw new Error("no task");
 	const scout = await createAgent(api, "Scout");
 	const unknownId = "8e3f1a2b-7c4d-4e5f-9a6b-1c2d3e4f5a6b";
-	const noTask = await api.tasks[":taskId"].agent.$put({
+	const noTask = await api.tasks[":taskId"].bot.$put({
 		param: { taskId: unknownId },
-		json: { agentId: scout.id },
+		json: { botId: scout.id },
 	});
 	expect(noTask.status).toBe(404);
-	const noAgent = await api.tasks[":taskId"].agent.$put({
+	const noAgent = await api.tasks[":taskId"].bot.$put({
 		param: { taskId: task.id },
-		json: { agentId: unknownId },
+		json: { botId: unknownId },
 	});
 	expect(noAgent.status).toBe(404);
-	expect((await errorOf(noAgent)).message).toContain("agent");
-	expect((await readTask(api, task.id)).task.agent).toBe(undefined);
+	expect((await errorOf(noAgent)).message).toContain("bot");
+	expect((await readTask(api, task.id)).task.bot).toBe(undefined);
 });
 
 test("a board needs a name and at least one project that exists, and its links can change", async () => {
@@ -1056,7 +1056,7 @@ test("deleting a board keeps its tasks for the next board", async () => {
 
 	const next = await createBoard(api, "Next", [project.id]);
 	expect((await readBoard(api, next.id)).tasks).toMatchObject([
-		{ id: task.id, agent: { id: scout.id } },
+		{ id: task.id, bot: { id: scout.id } },
 	]);
 });
 
@@ -1262,7 +1262,7 @@ test("a changed origin takes the old repo's tasks off the board and keeps them, 
 	await git(folder, "remote", "set-url", "origin", `${originUrl("ACME/api")}/`);
 	expect(await sync(api, board.id)).toMatchObject({ added: 0 });
 	expect((await readBoard(api, board.id)).tasks).toMatchObject([
-		{ id: apiTask.id, title: "Api", agent: { id: scout.id } },
+		{ id: apiTask.id, title: "Api", bot: { id: scout.id } },
 	]);
 });
 
@@ -1396,5 +1396,5 @@ test("two projects that share a repo each get their own task for an issue", asyn
 	expect(theirs.projectId).toBe(two.id as ProjectId);
 	const scout = await createAgent(api, "Scout");
 	await assign(api, mine.id, scout.id);
-	expect((await readTask(api, theirs.id)).task.agent).toBe(undefined);
+	expect((await readTask(api, theirs.id)).task.bot).toBe(undefined);
 });

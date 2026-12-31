@@ -68,8 +68,8 @@ export function describeCompanionAction(
 		}
 		case "assign_task": {
 			const task = str(input.task) ?? "task";
-			const agent = str(input.agent);
-			return agent ? `Assign ${task} to ${agent}` : `Unassign ${task}`;
+			const bot = str(input.bot);
+			return bot ? `Assign ${task} to ${bot}` : `Unassign ${task}`;
 		}
 		case "set_task_playbook": {
 			const task = str(input.task) ?? "task";

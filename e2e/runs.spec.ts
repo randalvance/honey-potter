@@ -29,21 +29,21 @@ test("a run started over the API commits on its own branch, and a restart fails 
 			data: { name: "Checkout", repos: ["acme/api"] },
 		}),
 	);
-	const { agent } = await created<{ agent: { id: string } }>(
-		request.post("/api/agents", {
+	const { bot } = await created<{ bot: { id: string } }>(
+		request.post("/api/bots", {
 			data: {
 				name: "Scout",
 				profile: { systemPrompt: "", skills: [], mcpServers: {} },
 			},
 		}),
 	);
-	await allowEdits(request, agent.id);
+	await allowEdits(request, bot.id);
 	const start = (brief: string) =>
 		created<{ run: Run }>(
 			request.post("/api/runs", {
 				data: {
 					projectId: project.id,
-					agentId: agent.id,
+					botId: bot.id,
 					repo: "acme/api",
 					brief,
 				},

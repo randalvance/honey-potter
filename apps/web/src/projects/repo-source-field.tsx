@@ -180,7 +180,7 @@ function RepoSummary({ inspection }: { inspection: RepoInspection }) {
 				<p className="text-muted-foreground">
 					{inspection.uncommitted} uncommitted{" "}
 					{inspection.uncommitted === 1 ? "change" : "changes"}. Runs start from
-					the last commit on {repo.defaultBranch}, so agents won't see them.
+					the last commit on {repo.defaultBranch}, so bots won't see them.
 				</p>
 			)}
 			{usedBy.length > 0 && (

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AgentId } from "../agents/model.ts";
+import { BotId } from "../bots/model.ts";
 import { ProjectId, RepoKey, type RepoRef } from "../projects/model.ts";
 import type { TranscriptPart } from "../runs/model.ts";
 
@@ -9,21 +9,21 @@ export type ChatId = z.infer<typeof ChatId>;
 export const ChatMessageId = z.uuid().brand<"ChatMessageId">();
 export type ChatMessageId = z.infer<typeof ChatMessageId>;
 
-export const ChatAgent = z.discriminatedUnion("kind", [
+export const ChatBot = z.discriminatedUnion("kind", [
 	z.strictObject({ kind: z.literal("companion") }),
 	z.strictObject({
-		kind: z.literal("agent"),
-		agentId: AgentId,
+		kind: z.literal("bot"),
+		botId: BotId,
 		name: z.string().min(1),
 	}),
 ]);
-export type ChatAgent = z.infer<typeof ChatAgent>;
+export type ChatBot = z.infer<typeof ChatBot>;
 
-export const ChatAgentInput = z.discriminatedUnion("kind", [
+export const ChatBotInput = z.discriminatedUnion("kind", [
 	z.strictObject({ kind: z.literal("companion") }),
-	z.strictObject({ kind: z.literal("agent"), agentId: AgentId }),
+	z.strictObject({ kind: z.literal("bot"), botId: BotId }),
 ]);
-export type ChatAgentInput = z.infer<typeof ChatAgentInput>;
+export type ChatBotInput = z.infer<typeof ChatBotInput>;
 
 export const ChatStatus = z.enum(["idle", "running", "waiting", "failed"]);
 export type ChatStatus = z.infer<typeof ChatStatus>;
@@ -39,7 +39,7 @@ export type ChatMessageStatus = z.infer<typeof ChatMessageStatus>;
 export interface Chat {
 	readonly id: ChatId;
 	readonly title: string;
-	readonly agent: ChatAgent;
+	readonly bot: ChatBot;
 	readonly projectId?: ProjectId;
 	readonly repo?: RepoRef;
 	readonly claudeSessionId?: string;
@@ -61,7 +61,7 @@ export interface ChatMessage {
 }
 
 export const NewChat = z.strictObject({
-	agent: ChatAgentInput.default({ kind: "companion" }),
+	bot: ChatBotInput.default({ kind: "companion" }),
 	projectId: ProjectId.optional(),
 	repo: RepoKey.optional(),
 	message: z.string().trim().min(1).max(100_000),

@@ -97,8 +97,8 @@ async function startRun(api: Api, url: URL, brief: string) {
 		api.projects.$post({ json: { name: "Checkout", repos: ["acme/api"] } }),
 		201,
 	);
-	const { agent } = await ok(
-		api.agents.$post({
+	const { bot } = await ok(
+		api.bots.$post({
 			json: {
 				name: "Scout",
 				profile: { systemPrompt: "", skills: [], mcpServers: {} },
@@ -106,12 +106,12 @@ async function startRun(api: Api, url: URL, brief: string) {
 		}),
 		201,
 	);
-	await allowEdits(url, agent.id);
+	await allowEdits(url, bot.id);
 	const { run } = await ok(
 		api.runs.$post({
 			json: {
 				projectId: project.id,
-				agentId: agent.id,
+				botId: bot.id,
 				repo: "acme/api",
 				brief,
 			},
@@ -190,7 +190,7 @@ test(
 
 		const question = await asked(api, { runId: run.id });
 		expect(question).toMatchObject({
-			agentName: "Scout",
+			botName: "Scout",
 			owner: { kind: "run", runId: run.id },
 			ownerLabel: "name the events",
 			text: naming.question,
@@ -526,7 +526,7 @@ test(
 		);
 		const question = await asked(api, { chatId: chat.id });
 		expect(question).toMatchObject({
-			agentName: "Companion",
+			botName: "Companion",
 			owner: { kind: "chat", chatId: chat.id },
 		});
 		await vi.waitFor(async () => {
@@ -565,9 +565,9 @@ test("a factory task whose agent asks is waiting on you and holds its slot until
 		ready(2, "Next task"),
 	]);
 	const { api, server, gateDir } = await serveFactory(github);
-	const { factory, agent, tasks } = await factoryOn(api, server.url);
-	await assign(api, tasks(1), agent.id);
-	await assign(api, tasks(2), agent.id);
+	const { factory, bot, tasks } = await factoryOn(api, server.url);
+	await assign(api, tasks(1), bot.id);
+	await assign(api, tasks(2), bot.id);
 	await setFactory(api, factory.id, { on: true });
 
 	const first = await runOf(api, tasks(1));

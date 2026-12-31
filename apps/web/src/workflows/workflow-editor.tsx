@@ -539,7 +539,7 @@ export function WorkflowEditorDialog({
 										<Textarea
 											id={`${baseId}-step-${step.key}-instructions`}
 											rows={3}
-											placeholder="Tell the step's agent what to do and which outcomes to report."
+											placeholder="Tell the step's bot what to do and which outcomes to report."
 											value={step.instructions}
 											onChange={(event) => {
 												const instructions = event.target.value;

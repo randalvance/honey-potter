@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { AgentId } from "./modules/agents/model.ts";
 import { BoardId, TaskId } from "./modules/boards/model.ts";
+import { BotId } from "./modules/bots/model.ts";
 import { ChatId, ChatMessageId } from "./modules/chat/model.ts";
 import {
 	CompanionActionStatus,
@@ -27,7 +27,7 @@ export const ServerEvent = z.discriminatedUnion("type", [
 	z.object({ type: z.literal("settings.changed") }),
 	z.object({ type: z.literal("project.changed"), projectId: ProjectId }),
 	z.object({ type: z.literal("companion.changed") }),
-	z.object({ type: z.literal("agent.changed"), agentId: AgentId }),
+	z.object({ type: z.literal("bot.changed"), botId: BotId }),
 	z.object({ type: z.literal("run.changed"), runId: RunId }),
 	z.object({
 		type: z.literal("run.part"),
@@ -46,13 +46,13 @@ export const ServerEvent = z.discriminatedUnion("type", [
 		outcome: Outcome,
 		to: z.union([End, StepId]),
 	}),
-	/** A step visit of a factory run started, with the playbook brief delivered to its agent. */
+	/** A step visit of a factory run started, with the playbook brief delivered to its bot. */
 	z.object({
 		type: z.literal("run.step.started"),
 		runId: RunId,
 		visit: z.number().int().nonnegative(),
 		step: StepId,
-		agentId: AgentId,
+		botId: BotId,
 		playbookId: PlaybookId.optional(),
 		brief: z.string(),
 	}),
@@ -108,12 +108,12 @@ export const ServerEvent = z.discriminatedUnion("type", [
 	z.object({ type: z.literal("board.changed"), boardId: BoardId }),
 	/** An issue sync added or changed tasks of the project. */
 	z.object({ type: z.literal("tasks.synced"), projectId: ProjectId }),
-	/** A person assigned the task to the agent, or to none when `agentId` is unset. */
+	/** A person assigned the task to the bot, or to none when `botId` is unset. */
 	z.object({
 		type: z.literal("task.assigned"),
 		taskId: TaskId,
 		projectId: ProjectId,
-		agentId: AgentId.optional(),
+		botId: BotId.optional(),
 	}),
 	/**
 	 * A factory was made, switched, or given a new run limit, or a person retried, moved, or took out one of its tasks.
@@ -129,7 +129,7 @@ export const ServerEvent = z.discriminatedUnion("type", [
 	}),
 	/** Honeypot pushed a finished factory run's branch and opened its pull request, failed to, read a new state of it from GitHub, or a person asked it to try again. */
 	z.object({ type: z.literal("pull_request.changed"), runId: RunId }),
-	/** The levels or rules of the companion or one agent changed. */
+	/** The levels or rules of the companion or one bot changed. */
 	z.object({
 		type: z.literal("permissions.changed"),
 		subject: PermissionSubject,
@@ -141,7 +141,7 @@ export const ServerEvent = z.discriminatedUnion("type", [
 		chatId: ChatId.optional(),
 		runId: RunId.optional(),
 	}),
-	/** An agent of the chat or the run asked a question, the owner answered or cancelled it, it was withdrawn, or its answer reached the agent. */
+	/** A bot of the chat or the run asked a question, the owner answered or cancelled it, it was withdrawn, or its answer reached the bot. */
 	z.object({
 		type: z.literal("question.changed"),
 		questionId: QuestionId,

@@ -1,9 +1,9 @@
 import type {
-	AgentId,
-	AgentSummary,
 	Board,
 	BoardId,
 	BoardTask,
+	BotId,
+	BotSummary,
 	ProjectSummary,
 	SyncResult,
 	TaskId,
@@ -76,7 +76,7 @@ import {
 } from "@/boards/parts";
 import { IssueStateBadge, TaskSheet, useAssign } from "@/boards/task-sheet";
 import { client, unwrap } from "@/lib/api";
-import { agentQueries, boardQueries, projectQueries } from "@/lib/queries";
+import { boardQueries, botQueries, projectQueries } from "@/lib/queries";
 import { FormError } from "@/projects/form-error";
 
 export function BoardPage() {
@@ -148,15 +148,15 @@ interface Filters {
 	labels: string[];
 	/** A GitHub login, `none` for no assignee, or `any`. */
 	assignee: string;
-	/** An agent id, `none` for unassigned, or `any`. */
-	agent: string;
+	/** A bot id, `none` for unassigned, or `any`. */
+	bot: string;
 }
 const noFilters: Filters = {
 	query: "",
 	projectId: "all",
 	labels: [],
 	assignee: "any",
-	agent: "any",
+	bot: "any",
 };
 
 function BoardView({
@@ -197,10 +197,10 @@ function BoardView({
 					(filters.assignee === "none"
 						? task.assignees.length === 0
 						: task.assignees.includes(filters.assignee))) &&
-				(filters.agent === "any" ||
-					(filters.agent === "none"
-						? !task.agent
-						: task.agent?.id === filters.agent)) &&
+				(filters.bot === "any" ||
+					(filters.bot === "none"
+						? !task.bot
+						: task.bot?.id === filters.bot)) &&
 				filters.labels.every((label) => task.labels.includes(label)) &&
 				(!query ||
 					`${task.title} ${task.body} ${ticketRef(task)} ${task.issue.repo.owner}/${task.issue.repo.name}`
@@ -213,7 +213,7 @@ function BoardView({
 		filters.projectId !== "all" ||
 		filters.labels.length > 0 ||
 		filters.assignee !== "any" ||
-		filters.agent !== "any";
+		filters.bot !== "any";
 
 	return (
 		<BoardFrame>
@@ -366,7 +366,7 @@ function BoardView({
 					<p className="min-w-0 flex-1">
 						Columns come from GitHub. A closed issue is in Done, and an open
 						issue is in the column its labels name. To move a ticket, change its
-						labels or close it on GitHub, then sync. Assigning an agent stays in
+						labels or close it on GitHub, then sync. Assigning a bot stays in
 						Honeypot.
 					</p>
 					<Button
@@ -528,14 +528,12 @@ function FilterBar({
 	].sort();
 	const agents = [
 		...new Map(
-			tasks.flatMap((task) =>
-				task.agent ? [[task.agent.id, task.agent]] : [],
-			),
+			tasks.flatMap((task) => (task.bot ? [[task.bot.id, task.bot]] : [])),
 		).values(),
 	].sort((a, b) => a.name.localeCompare(b.name));
 	const patch = (change: Partial<Filters>) =>
 		onChange({ ...filters, ...change });
-	const agentName = agents.find((agent) => agent.id === filters.agent)?.name;
+	const botName = agents.find((agent) => agent.id === filters.bot)?.name;
 
 	return (
 		<div className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
@@ -642,21 +640,21 @@ function FilterBar({
 				<DropdownMenuTrigger asChild>
 					<Button size="xs" variant="outline">
 						<BotIcon />
-						{filters.agent === "any"
-							? "Agent"
-							: filters.agent === "none"
-								? "No agent"
-								: (agentName ?? "Agent")}
+						{filters.bot === "any"
+							? "Bot"
+							: filters.bot === "none"
+								? "No bot"
+								: (botName ?? "Bot")}
 						<ChevronDownIcon />
 					</Button>
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="start">
 					<DropdownMenuRadioGroup
-						value={filters.agent}
-						onValueChange={(agent) => patch({ agent })}
+						value={filters.bot}
+						onValueChange={(bot) => patch({ bot })}
 					>
-						<DropdownMenuRadioItem value="any">Any agent</DropdownMenuRadioItem>
-						<DropdownMenuRadioItem value="none">No agent</DropdownMenuRadioItem>
+						<DropdownMenuRadioItem value="any">Any bot</DropdownMenuRadioItem>
+						<DropdownMenuRadioItem value="none">No bot</DropdownMenuRadioItem>
 						<DropdownMenuSeparator />
 						{agents.map((agent) => (
 							<DropdownMenuRadioItem key={agent.id} value={agent.id}>
@@ -695,7 +693,7 @@ function Columns({
 	filtered: boolean;
 	onOpen: (task: BoardTask) => void;
 }) {
-	const agents = useQuery(agentQueries.agents.list());
+	const agents = useQuery(botQueries.bots.list());
 	return (
 		<div className="min-h-0 min-w-0 flex-1 overflow-x-auto">
 			<div className="flex h-full min-w-max gap-3 p-3">
@@ -735,7 +733,7 @@ function TicketCard({
 	onOpen,
 }: {
 	task: BoardTask;
-	agents: readonly AgentSummary[];
+	agents: readonly BotSummary[];
 	onOpen: () => void;
 }) {
 	useNow();
@@ -772,11 +770,11 @@ function TicketCard({
 								/>
 							</span>
 						)}
-						{task.agent && (
+						{task.bot && (
 							<span className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
-								<AgentAvatar name={task.agent.name} size="sm" />
-								<span className="sr-only">Assigned to agent</span>
-								{task.agent.name}
+								<AgentAvatar name={task.bot.name} size="sm" />
+								<span className="sr-only">Assigned to bot</span>
+								{task.bot.name}
 							</span>
 						)}
 					</>
@@ -797,13 +795,13 @@ function TicketCard({
 					</Button>
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end" className="w-56">
-					<DropdownMenuLabel>Assign to agent</DropdownMenuLabel>
+					<DropdownMenuLabel>Assign to bot</DropdownMenuLabel>
 					<DropdownMenuRadioGroup
-						value={task.agent?.id ?? unassigned}
+						value={task.bot?.id ?? unassigned}
 						onValueChange={(value) =>
 							assign.mutate({
 								taskId: task.id,
-								agentId: value === unassigned ? null : (value as AgentId),
+								botId: value === unassigned ? null : (value as BotId),
 							})
 						}
 					>
@@ -818,7 +816,7 @@ function TicketCard({
 					</DropdownMenuRadioGroup>
 					{agents.length === 0 && (
 						<p className="px-2 py-1 text-xs text-muted-foreground">
-							There are no agents yet. Create one under Agents.
+							There are no bots yet. Create one under Bots.
 						</p>
 					)}
 					<DropdownMenuSeparator />

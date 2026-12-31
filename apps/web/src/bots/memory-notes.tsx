@@ -1,43 +1,44 @@
-import type { Agent, MemoryNote } from "@honeypot/server/api";
-import { Button, Input, Textarea } from "@primepaw/ui";
+import type { Bot, MemoryNote } from "@honeypot/server/api";
+import { Badge, Button, Input, Textarea } from "@primepaw/ui";
 import { useMutation } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { Field } from "@/components/field";
 import { client, unwrap } from "@/lib/api";
 import { FormError } from "@/projects/form-error";
 
-const memoryApi = client.api.agents[":agentId"].memory;
+const memoryApi = client.api.bots[":botId"].memory;
 
-export function MemoryNotes({ agent }: { agent?: Agent }) {
+export function MemoryNotes({ bot }: { bot?: Bot }) {
 	return (
 		<section className="flex flex-col gap-3">
 			<h3 className="font-heading text-lg font-semibold">Memory</h3>
 			<p className="text-sm text-muted-foreground">
-				Markdown notes the agent reads at the start of a run and can append to.
+				Named markdown notes the bot reads at the start of a session and can add
+				to.
 			</p>
-			{agent ? (
+			{bot ? (
 				<>
 					<ul aria-label="Memory notes" className="flex flex-col gap-2">
-						{agent.memory.map((note) => (
-							<NoteItem key={note.id} agent={agent} note={note} />
+						{bot.memory.map((note) => (
+							<NoteItem key={note.id} bot={bot} note={note} />
 						))}
 					</ul>
-					<NoteForm agent={agent} labelPrefix="Note" action="Add note" />
+					<NoteForm bot={bot} labelPrefix="Note" action="Add note" />
 				</>
 			) : (
-				<p className="text-sm">Save the agent to add notes.</p>
+				<p className="text-sm">Save the bot to add notes.</p>
 			)}
 		</section>
 	);
 }
 
-function NoteItem({ agent, note }: { agent: Agent; note: MemoryNote }) {
+function NoteItem({ bot, note }: { bot: Bot; note: MemoryNote }) {
 	const [editing, setEditing] = useState(false);
 	const remove = useMutation({
 		mutationFn: () =>
 			unwrap(
 				memoryApi[":noteId"].$delete({
-					param: { agentId: agent.id, noteId: note.id },
+					param: { botId: bot.id, noteId: note.id },
 				}),
 			),
 	});
@@ -45,7 +46,7 @@ function NoteItem({ agent, note }: { agent: Agent; note: MemoryNote }) {
 		return (
 			<li className="rounded-lg border p-3">
 				<NoteForm
-					agent={agent}
+					bot={bot}
 					note={note}
 					labelPrefix={`Edit ${note.name}`}
 					action="Save note"
@@ -59,10 +60,17 @@ function NoteItem({ agent, note }: { agent: Agent; note: MemoryNote }) {
 			<div className="flex items-start justify-between gap-3">
 				<div>
 					<p className="font-mono text-sm">
-						memory/{agent.name.toLowerCase()}/{note.name}.md
+						memory/{bot.name.toLowerCase()}/{note.name}.md
 					</p>
-					<p className="text-sm text-muted-foreground">
-						written by you · {new Date(note.updatedAt).toLocaleString()}
+					<p className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
+						{note.source === "bot" ? (
+							<Badge variant="secondary" className="text-[10px]">
+								written by bot
+							</Badge>
+						) : (
+							<span>written by you</span>
+						)}
+						<span>· {new Date(note.updatedAt).toLocaleString()}</span>
 					</p>
 				</div>
 				<div className="flex gap-1">
@@ -92,13 +100,13 @@ function NoteItem({ agent, note }: { agent: Agent; note: MemoryNote }) {
 }
 
 function NoteForm(props: {
-	agent: Agent;
+	bot: Bot;
 	note?: MemoryNote;
 	labelPrefix: string;
 	action: string;
 	onDone?: () => void;
 }) {
-	const { agent, note, labelPrefix, action, onDone } = props;
+	const { bot, note, labelPrefix, action, onDone } = props;
 	const [name, setName] = useState(note?.name ?? "");
 	const [body, setBody] = useState(note?.body ?? "");
 	const save = useMutation({
@@ -106,13 +114,13 @@ function NoteForm(props: {
 			note
 				? unwrap(
 						memoryApi[":noteId"].$put({
-							param: { agentId: agent.id, noteId: note.id },
+							param: { botId: bot.id, noteId: note.id },
 							json: { name, body },
 						}),
 					)
 				: unwrap(
 						memoryApi.$post({
-							param: { agentId: agent.id },
+							param: { botId: bot.id },
 							json: { name, body },
 						}),
 					),

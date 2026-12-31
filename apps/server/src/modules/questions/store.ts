@@ -280,7 +280,7 @@ export function createQuestions(deps: {
 				const options = input.options ?? [];
 				const row = {
 					id: QuestionId.parse(randomUUID()),
-					agentName: scope.agentName,
+					botName: scope.botName,
 					ownerKind: scope.owner.kind,
 					ownerId: ownerId(scope.owner),
 					ownerLabel: scope.ownerLabel,
@@ -353,7 +353,7 @@ function invalid(path: string, message: string): ApiError {
 function toQuestion(row: Row): Question {
 	return {
 		id: row.id,
-		agentName: row.agentName,
+		botName: row.botName,
 		owner: ownerOf(row),
 		ownerLabel: row.ownerLabel,
 		...(row.projectId === null ? {} : { projectId: row.projectId }),

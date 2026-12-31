@@ -1,6 +1,6 @@
 import type {
-	AgentSummary,
-	AskingAgent,
+	AskingBot,
+	BotSummary,
 	DailyBudget,
 	FactoryId,
 	FactoryState,
@@ -119,7 +119,7 @@ export function SizeBadge({
 export const failureWords: Record<RunFailure, string> = {
 	workspace_failed: "The workspace failed",
 	setup_failed: "Setup failed",
-	agent_failed: "The agent failed",
+	agent_failed: "The bot failed",
 	interrupted: "Interrupted",
 	cancelled: "Stopped",
 	fix_rounds: "Out of fix rounds",
@@ -159,7 +159,7 @@ export function useTakeOut(factoryId: FactoryId, onDone?: () => void) {
 					: `Took ${ticketRef(entry.task)} out of the factory`,
 				{
 					description:
-						"It is unassigned now. Assign it to an agent again to queue it.",
+						"It is unassigned now. Assign it to a bot again to queue it.",
 				},
 			);
 			onDone?.();
@@ -396,13 +396,13 @@ export function slots(n: number): string {
 	return n === 1 ? "1 slot" : `${n} slots`;
 }
 
-/** D5: the agents whose runs will stop and ask, with one click to allow an agent's edits in a project. */
+/** D5: the bots whose runs will stop and ask, with one click to allow a bot's edits in a project. */
 export function AskingNotes({
 	asking,
 	projects,
 	className,
 }: {
-	asking: readonly AskingAgent[];
+	asking: readonly AskingBot[];
 	projects: readonly ProjectSummary[];
 	className?: string;
 }) {
@@ -414,21 +414,21 @@ export function AskingNotes({
 	return (
 		<div
 			role="note"
-			aria-label="Agents that will ask"
+			aria-label="Bots that will ask"
 			className={cn(
 				"flex flex-col gap-1.5 border-b bg-warning/10 px-4 py-2 text-xs",
 				className,
 			)}
 		>
-			{asking.flatMap(({ agent, edit }) =>
+			{asking.flatMap(({ bot, edit }) =>
 				edit.map((projectId) => (
 					<div
-						key={`${agent.id}-${projectId}`}
+						key={`${bot.id}-${projectId}`}
 						className="flex flex-wrap items-center gap-2"
 					>
 						<ShieldAlertIcon className="size-4 shrink-0 text-warning" />
 						<span className="min-w-0 flex-1 basis-56">
-							{agent.name} will stop and ask at its first edit in{" "}
+							{bot.name} will stop and ask at its first edit in{" "}
 							{projectName(projectId)}. The task holds its slot until you
 							answer.
 						</span>
@@ -439,13 +439,13 @@ export function AskingNotes({
 							disabled={allowEdits.isPending}
 							onClick={() =>
 								allowEdits.mutate({
-									agent,
+									bot,
 									projectId,
 									projectName: projectName(projectId),
 								})
 							}
 						>
-							Allow {agent.name} to edit files in {projectName(projectId)}
+							Allow {bot.name} to edit files in {projectName(projectId)}
 						</Button>
 					</div>
 				)),
@@ -453,7 +453,7 @@ export function AskingNotes({
 			{commands.length > 0 && (
 				<p className="flex items-center gap-2">
 					<ShieldAlertIcon className="size-4 shrink-0" />
-					{listWords(commands.map((entry) => entry.agent.name))}{" "}
+					{listWords(commands.map((entry) => entry.bot.name))}{" "}
 					{commands.length === 1 ? "asks" : "ask"} before each command, as{" "}
 					{commands.length === 1 ? "its" : "their"} permissions say.
 				</p>
@@ -465,16 +465,16 @@ export function AskingNotes({
 function useAllowEdits() {
 	return useMutation({
 		mutationFn: ({
-			agent,
+			bot,
 			projectId,
 		}: {
-			agent: AgentSummary;
+			bot: BotSummary;
 			projectId: string;
 			projectName: string;
 		}) =>
 			unwrap(
 				client.api.permissions.subjects[":subject"].rules.$post({
-					param: { subject: agent.id },
+					param: { subject: bot.id },
 					json: {
 						effect: "allow",
 						kind: "edit",
@@ -486,10 +486,10 @@ function useAllowEdits() {
 					},
 				}),
 			),
-		onSuccess: (_rule, { agent, projectName }) =>
-			toast.success(`${agent.name} may edit files in ${projectName}`, {
+		onSuccess: (_rule, { bot, projectName }) =>
+			toast.success(`${bot.name} may edit files in ${projectName}`, {
 				description:
-					"A project rule, the same as Always allow on a request. Remove it on the agent's page, under Permissions.",
+					"A project rule, the same as Always allow on a request. Remove it on the bot's page, under Permissions.",
 			}),
 		onError: (error) => toast.error(error.message),
 	});

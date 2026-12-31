@@ -232,7 +232,7 @@ export function createNotificationTracker(): NotificationTracker {
 				seenQuestions.add(question.id);
 				notifications.push({
 					id: question.id,
-					title: `${question.agentName} has a question`,
+					title: `${question.botName} has a question`,
 					body: `${question.ownerLabel}: ${truncate(question.text, 140)}`,
 					route: ownerRoute(question.owner),
 				});
@@ -253,7 +253,7 @@ export function createNotificationTracker(): NotificationTracker {
 				const target = truncate(request.action.target, 120);
 				notifications.push({
 					id: request.id,
-					title: `${request.agentName} needs permission`,
+					title: `${request.botName} needs permission`,
 					body: `${request.ownerLabel}: ${request.action.kind} (${target})`,
 					route: ownerRoute(request.owner),
 				});

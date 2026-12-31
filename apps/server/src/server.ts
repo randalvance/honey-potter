@@ -1,16 +1,17 @@
 import { once } from "node:events";
 import { mkdirSync } from "node:fs";
 import { createServer, type Server, type ServerResponse } from "node:http";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { getRequestListener } from "@hono/node-server";
 import { createApp } from "./app.ts";
 import { createBroadcast } from "./broadcast.ts";
 import { type Database, openDatabase } from "./db.ts";
-import { createSkillsLibrary } from "./modules/agents/skills.ts";
-import { createAgents } from "./modules/agents/store.ts";
 import { createBoards } from "./modules/boards/store.ts";
+import { createAvatarStore } from "./modules/bots/avatars.ts";
+import { createSkillsLibrary } from "./modules/bots/skills.ts";
+import { createBots } from "./modules/bots/store.ts";
 import { createChats } from "./modules/chat/store.ts";
 import { companionTools } from "./modules/companion/tools.ts";
 import {
@@ -74,7 +75,8 @@ export async function start(config: Config): Promise<RunningServer> {
 	});
 	const boards = createBoards({ db, projects, github });
 	const library = createSkillsLibrary(config.skillsDir);
-	const agents = createAgents({ db, library });
+	const avatars = createAvatarStore(join(dirname(config.dbPath), "avatars"));
+	const bots = createBots({ db, library, avatars });
 	const hiddenDirs = [
 		dirname(config.dbPath),
 		config.skillsDir,
@@ -82,7 +84,7 @@ export async function start(config: Config): Promise<RunningServer> {
 		checkoutDir,
 	].map((dir) => resolve(dir));
 	const questions = createQuestions({ db });
-	const permissions = createPermissions({ db, agents, questions });
+	const permissions = createPermissions({ db, bots, questions });
 	const settings = createSettings({ db });
 	const runtime = createRuntime(config.runtime, {
 		skillsDir: config.skillsDir,
@@ -92,7 +94,7 @@ export async function start(config: Config): Promise<RunningServer> {
 	const runs = createRuns({
 		db,
 		projects,
-		agents,
+		bots,
 		boards,
 		permissions,
 		questions,
@@ -107,7 +109,7 @@ export async function start(config: Config): Promise<RunningServer> {
 	const chats = createChats({
 		db,
 		projects,
-		agents,
+		bots,
 		boards,
 		permissions,
 		questions,
@@ -141,7 +143,7 @@ export async function start(config: Config): Promise<RunningServer> {
 		permissions,
 		questions,
 		pullRequests,
-		agents,
+		bots,
 		runtime,
 		settings,
 		workspaceDir: config.workspaceDir,
@@ -163,7 +165,7 @@ export async function start(config: Config): Promise<RunningServer> {
 				runs,
 				playbooks,
 				workflows,
-				agents,
+				bots,
 				settings,
 			},
 			context,
@@ -173,7 +175,7 @@ export async function start(config: Config): Promise<RunningServer> {
 		createApp(
 			db,
 			projects,
-			agents,
+			bots,
 			library,
 			runs,
 			chats,

@@ -1,5 +1,5 @@
 import type {
-	AgentSummary,
+	BotSummary,
 	Factory,
 	FactoryTask,
 	Outcome,
@@ -66,7 +66,7 @@ export interface TaskTrack {
 	readonly steps: readonly { readonly step: Step; readonly state: DotState }[];
 	/** What the track says in words, such as "Review, round 2 of 3". */
 	readonly label: string;
-	readonly agent?: AgentSummary;
+	readonly bot?: BotSummary;
 }
 
 export function stepName(workflow: Workflow, id: StepId): string {
@@ -142,7 +142,7 @@ export function taskTrack(
 		return {
 			steps: workflow.steps.map((step) => ({ step, state: "upcoming" })),
 			label: "Not started",
-			...(entry.task.agent ? { agent: entry.task.agent } : {}),
+			...(entry.task.bot ? { bot: entry.task.bot } : {}),
 		};
 	}
 	if (run.workflow === undefined) return undefined;
@@ -177,7 +177,7 @@ export function taskTrack(
 		return {
 			steps,
 			label: report ? `Finished · ${outcomeWord(report.outcome)}` : "Finished",
-			...(last ? { agent: last.agent } : {}),
+			...(last ? { bot: last.bot } : {}),
 		};
 	}
 	const round = roundOf(run);
@@ -188,7 +188,7 @@ export function taskTrack(
 		label: outOfRounds
 			? `${stepName(workflow, last.step)}, out of fix rounds`
 			: `${stepName(workflow, last.step)}${round > 1 ? `, round ${round} of ${fixRounds + 1}` : ""}`,
-		agent: last.agent,
+		bot: last.bot,
 	};
 }
 

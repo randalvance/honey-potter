@@ -1,22 +1,23 @@
-import type { AgentProfile } from "@honeypot/server/api";
+import type { BotProfile } from "@honeypot/server/api";
 import { Badge, Button } from "@primepaw/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link, NavLink, Outlet } from "react-router";
-import { modelLabel } from "@/agents/model-picker";
-import { agentQueries, settingsQueries } from "@/lib/queries";
+import { modelLabel } from "@/bots/model-picker";
+import { BotAvatar } from "@/components/bot-avatar";
+import { botQueries, settingsQueries } from "@/lib/queries";
 import { FormError } from "@/projects/form-error";
 
-export function AgentsPage() {
-	const companion = useQuery(agentQueries.companion());
-	const agents = useQuery(agentQueries.agents.list());
+export function BotsPage() {
+	const companion = useQuery(botQueries.companion());
+	const bots = useQuery(botQueries.bots.list());
 	const models = useQuery(settingsQueries.models());
 	return (
 		<div className="flex gap-8">
 			<div className="flex w-80 shrink-0 flex-col gap-6">
 				<div className="flex items-center justify-between">
-					<h1 className="font-heading text-2xl font-semibold">Agents</h1>
+					<h1 className="font-heading text-2xl font-semibold">Bots</h1>
 					<Button asChild>
-						<Link to="new">New agent</Link>
+						<Link to="new">New bot</Link>
 					</Button>
 				</div>
 				<section
@@ -28,9 +29,9 @@ export function AgentsPage() {
 							The companion
 						</h2>
 						<p className="text-sm text-muted-foreground">
-							{companion.data?.agent
-								? `Using agent ${companion.data.agent.name} (profile and memory).`
-								: "Pick an agent in settings, or configure a custom profile."}
+							{companion.data?.bot
+								? `Using bot ${companion.data.bot.name} (profile, soul, and memory).`
+								: "Pick a bot in settings, or configure a custom profile."}
 						</p>
 					</div>
 					<FormError error={companion.error} />
@@ -44,27 +45,36 @@ export function AgentsPage() {
 					</div>
 				</section>
 				<section className="flex flex-col gap-2">
-					<h2 className="font-heading text-lg font-semibold">Agents</h2>
-					<FormError error={agents.error} />
-					{agents.data?.length === 0 && (
-						<p className="text-muted-foreground">No agents yet.</p>
+					<h2 className="font-heading text-lg font-semibold">Bots</h2>
+					<FormError error={bots.error} />
+					{bots.data?.length === 0 && (
+						<p className="text-muted-foreground">No bots yet.</p>
 					)}
-					<ul aria-label="Agents" className="flex flex-col gap-1">
-						{agents.data?.map((agent) => (
-							<li key={agent.id}>
+					<ul aria-label="Bots" className="flex flex-col gap-1">
+						{bots.data?.map((bot) => (
+							<li key={bot.id}>
 								<Button
 									asChild
 									variant="ghost"
-									className="w-full justify-between aria-[current=page]:bg-muted"
+									className="w-full justify-between gap-2 aria-[current=page]:bg-muted"
 								>
-									<NavLink to={agent.id}>
-										<span className="truncate">{agent.name}</span>
-										{agent.model && (
+									<NavLink to={bot.id}>
+										<span className="flex min-w-0 items-center gap-2">
+											<span aria-hidden="true" className="inline-flex shrink-0">
+												<BotAvatar
+													name={bot.name}
+													avatarUrl={bot.avatarUrl}
+													size="sm"
+												/>
+											</span>
+											<span className="truncate">{bot.name}</span>
+										</span>
+										{bot.model && (
 											<Badge
 												variant="outline"
 												className="ml-2 shrink-0 text-[10px]"
 											>
-												{modelLabel(agent.model, models.data)}
+												{modelLabel(bot.model, models.data)}
 											</Badge>
 										)}
 									</NavLink>
@@ -81,15 +91,15 @@ export function AgentsPage() {
 	);
 }
 
-export function AgentsIndex() {
+export function BotsIndex() {
 	return (
 		<p className="text-muted-foreground">
-			Pick the companion or an agent to edit its profile.
+			Pick the companion or a bot to edit its profile.
 		</p>
 	);
 }
 
-function ProfileSummary({ profile }: { profile: AgentProfile }) {
+function ProfileSummary({ profile }: { profile: BotProfile }) {
 	const servers = Object.entries(profile.mcpServers);
 	return (
 		<div className="flex flex-col gap-2 text-sm">

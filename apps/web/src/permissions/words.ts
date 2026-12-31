@@ -1,6 +1,6 @@
 import type {
 	ActionKind,
-	AgentAction,
+	BotAction,
 	CompanionActionTool,
 	DecidedBy,
 	Level,
@@ -13,7 +13,7 @@ import type {
 } from "@honeypot/server/api";
 
 export const trustProfileWords: Record<TrustProfile, string> = {
-	agent: "Agent's own levels",
+	bot: "Bot's own levels",
 	careful: "Careful",
 	standard: "Standard",
 	trusted: "Trusted",
@@ -34,8 +34,8 @@ export const companionActionWords: Record<
 			"Open a GitHub issue on a project repo and sync it into Honeypot.",
 	},
 	assign_task: {
-		label: "Assign a task to an agent",
-		verb: "assign a task to an agent",
+		label: "Assign a task to a bot",
+		verb: "assign a task to a bot",
 		description: "Assign or unassign a task in Honeypot.",
 	},
 	set_task_playbook: {
@@ -72,7 +72,7 @@ export const companionActionWords: Record<
 };
 
 export function companionActionOf(
-	action: Pick<AgentAction, "kind" | "tool">,
+	action: Pick<BotAction, "kind" | "tool">,
 ): CompanionActionTool | undefined {
 	if (action.kind !== "mcp:honeypot" || action.tool === undefined) {
 		return undefined;
@@ -185,7 +185,7 @@ export function scopePhrase(scope: RuleScope): string {
 /** The rule in a sentence: "Scout may run commands matching make * everywhere without asking." */
 export function ruleSentence(
 	rule: Pick<PermissionRule, "effect" | "kind" | "pattern">,
-	agentName: string,
+	botName: string,
 	where: string,
 ): string {
 	const words = kindWords(rule.kind);
@@ -194,8 +194,8 @@ export function ruleSentence(
 		? `use every tool in ${words.label}`
 		: `${words.rule} ${rule.pattern}`;
 	return rule.effect === "allow"
-		? `${agentName} may ${what} ${where} without asking.`
-		: `${agentName} may never ${what} ${where}.`;
+		? `${botName} may ${what} ${where} without asking.`
+		: `${botName} may never ${what} ${where}.`;
 }
 
 /** Who or what decided, as the history and the transcript say it. */
@@ -243,9 +243,9 @@ export function wasAsked(by: DecidedBy): boolean {
 
 export function subjectName(
 	subject: PermissionSubject,
-	agentName: string,
+	botName: string,
 ): string {
-	return subject === "companion" ? "The companion" : agentName;
+	return subject === "companion" ? "The companion" : botName;
 }
 
 export function ownerHref(owner: PermissionRequest["owner"]): string {
@@ -255,7 +255,7 @@ export function ownerHref(owner: PermissionRequest["owner"]): string {
 }
 
 export function permissionsHref(subject: PermissionSubject): string {
-	return subject === "companion" ? "/agents/companion" : `/agents/${subject}`;
+	return subject === "companion" ? "/bots/companion" : `/bots/${subject}`;
 }
 
 export function ago(iso: string, now = Date.now()): string {
@@ -272,7 +272,7 @@ export function ago(iso: string, now = Date.now()): string {
 export const orderSteps = [
 	{
 		title: "Fixed limits",
-		body: "An action outside the agent's folders is refused, and so is the network. Nothing below changes that.",
+		body: "An action outside the bot's folders is refused, and so is the network. Nothing below changes that.",
 	},
 	{
 		title: "A deny rule",

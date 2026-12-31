@@ -10,7 +10,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test } from "vitest";
-import type { AgentSummary } from "../src/modules/agents/model.ts";
+import type { BotSummary } from "../src/modules/bots/model.ts";
 import {
 	checkFileTool,
 	type FolderAccess,
@@ -147,7 +147,7 @@ async function openWorktree() {
 	}).open(
 		runId,
 		{ kind: "local", path: source, name: "source", defaultBranch: "main" },
-		{ id: "agent", name: "Agent" } as unknown as AgentSummary,
+		{ id: "agent", name: "Agent" } as unknown as BotSummary,
 		new AbortController().signal,
 	);
 	return { root, worktree };

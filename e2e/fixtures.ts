@@ -80,13 +80,13 @@ export const test = base.extend<{ honeypot: Honeypot }>({
 
 export { expect };
 
-/** Lets the agent edit files without asking, for a test that is not about permissions. */
+/** Lets the bot edit files without asking, for a test that is not about permissions. */
 export async function allowEdits(
 	request: APIRequestContext,
-	agentId: string,
+	botId: string,
 ): Promise<void> {
 	const response = await request.put(
-		`/api/permissions/subjects/${agentId}/levels`,
+		`/api/permissions/subjects/${botId}/levels`,
 		{ data: { key: "edit", level: "allow" } },
 	);
 	expect(response.status()).toBe(200);

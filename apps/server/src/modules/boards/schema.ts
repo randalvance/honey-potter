@@ -8,8 +8,8 @@ import {
 	text,
 	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
-import type { AgentId } from "../agents/model.ts";
-import { agents } from "../agents/schema.ts";
+import type { BotId } from "../bots/model.ts";
+import { bots } from "../bots/schema.ts";
 import type { ProjectId, RepoKey } from "../projects/model.ts";
 import { projects } from "../projects/schema.ts";
 import type {
@@ -68,10 +68,10 @@ export const tasks = sqliteTable(
 		labels: text("labels", { mode: "json" }).notNull().$type<string[]>(),
 		assignees: text("assignees", { mode: "json" }).notNull().$type<string[]>(),
 		synced: text("synced").$type<"new" | "updated">(),
-		/** Deleting the agent clears it, so the task reads as unassigned. */
-		agentId: text("agent_id")
-			.$type<AgentId>()
-			.references(() => agents.id, { onDelete: "set null" }),
+		/** Deleting the bot clears it, so the task reads as unassigned. */
+		botId: text("bot_id")
+			.$type<BotId>()
+			.references(() => bots.id, { onDelete: "set null" }),
 		createdAt: text("created_at").notNull(),
 		updatedAt: text("updated_at").notNull(),
 	},

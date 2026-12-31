@@ -10,15 +10,15 @@ import {
 	internalError,
 	notFound,
 } from "./http.ts";
-import {
-	agentsRoute,
-	companionRoute,
-	skillsRoute,
-} from "./modules/agents/routes.ts";
-import type { SkillsLibrary } from "./modules/agents/skills.ts";
-import type { Agents } from "./modules/agents/store.ts";
 import { boardsRoute, tasksRoute } from "./modules/boards/routes.ts";
 import type { Boards } from "./modules/boards/store.ts";
+import {
+	botsRoute,
+	companionRoute,
+	skillsRoute,
+} from "./modules/bots/routes.ts";
+import type { SkillsLibrary } from "./modules/bots/skills.ts";
+import type { Bots } from "./modules/bots/store.ts";
 import { chatsRoute } from "./modules/chat/routes.ts";
 import type { Chats } from "./modules/chat/store.ts";
 import { factoriesRoute } from "./modules/factories/routes.ts";
@@ -43,7 +43,7 @@ import type { Workflows } from "./modules/workflows/store.ts";
 export function createApp(
 	db: Database,
 	projects: Projects,
-	agents: Agents,
+	bots: Bots,
 	library: SkillsLibrary,
 	runs: Runs,
 	chats: Chats,
@@ -78,8 +78,8 @@ export function createApp(
 		.route("/events", eventsRoute(db))
 		.route("/projects", projectsRoute(projects))
 		.route("/repo-sources", repoSourcesRoute(projects))
-		.route("/companion", companionRoute(agents, db))
-		.route("/agents", agentsRoute(agents, permissions, runs))
+		.route("/companion", companionRoute(bots, db))
+		.route("/bots", botsRoute(bots, permissions, runs))
 		.route("/skills", skillsRoute(library))
 		.route("/runs", runsRoute(runs))
 		.route("/chats", chatsRoute(chats))

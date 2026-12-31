@@ -235,8 +235,8 @@ export function FactoryFloor({
 							const StepIcon = stepIcon(step.id);
 							const staffLabel =
 								step.staff === "assignee"
-									? "Assigned agent"
-									: (factory.stepAgents[step.id]?.name ?? "Assigned agent");
+									? "Assigned bot"
+									: (factory.stepBots[step.id]?.name ?? "Assigned bot");
 							return (
 								<section
 									key={step.id}
@@ -468,7 +468,7 @@ function SeatCard({ entry, to }: { entry: FactoryTask; to: string }) {
 	if (entry.state !== "in_flight" && entry.state !== "waiting") return null;
 	const visits = entry.run.workflow?.steps ?? [];
 	const visit = visits.at(-1);
-	const agent = visit?.agent ?? entry.run.agent;
+	const agent = visit?.bot ?? entry.run.bot;
 	const round = visit
 		? visits.filter((candidate) => candidate.step === visit.step).length
 		: 1;

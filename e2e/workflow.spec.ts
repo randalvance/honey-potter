@@ -14,16 +14,16 @@ const statusLabels = {
 };
 
 async function newAgent(request: APIRequestContext, name: string) {
-	const agent = await request.post("/api/agents", {
+	const bot = await request.post("/api/bots", {
 		data: { name, profile: { systemPrompt: "", skills: [], mcpServers: {} } },
 	});
-	expect(agent.status()).toBe(201);
-	const agentId = (await agent.json()).agent.id as string;
-	await allowEdits(request, agentId);
-	return agentId;
+	expect(bot.status()).toBe(201);
+	const botId = (await bot.json()).bot.id as string;
+	await allowEdits(request, botId);
+	return botId;
 }
 
-/** A project on acme/api, a synced board with one ready issue, an agent that may edit, and the board's factory, off. */
+/** A project on acme/api, a synced board with one ready issue, a bot that may edit, and the board's factory, off. */
 async function seed(
 	request: APIRequestContext,
 	github: { issues(name: string): object[] },
@@ -46,21 +46,21 @@ async function seed(
 	expect((await request.post(`/api/boards/${boardId}/sync`)).status()).toBe(
 		200,
 	);
-	const agentId = await newAgent(request, "Scout");
+	const botId = await newAgent(request, "Scout");
 	const factory = await request.post("/api/factories", { data: { boardId } });
 	expect(factory.status()).toBe(201);
 	const factoryId = (await factory.json()).factory.id as string;
 	const { tasks } = await (await request.get(`/api/boards/${boardId}`)).json();
-	return { factoryId, agentId, taskId: tasks[0].id as string };
+	return { factoryId, botId, taskId: tasks[0].id as string };
 }
 
 async function assign(
 	request: APIRequestContext,
 	taskId: string,
-	agentId: string,
+	botId: string,
 ) {
-	const response = await request.put(`/api/tasks/${taskId}/agent`, {
-		data: { agentId },
+	const response = await request.put(`/api/tasks/${taskId}/bot`, {
+		data: { botId },
 	});
 	expect(response.status()).toBe(200);
 }
@@ -95,13 +95,13 @@ test("a task's step track follows implement and review, a review sends it back o
 	request,
 	honeypot,
 }) => {
-	const { factoryId, agentId, taskId } = await seed(request, honeypot.github, {
+	const { factoryId, botId, taskId } = await seed(request, honeypot.github, {
 		title: "Add a footer",
 		body: '@review#1 tool report_outcome {"outcome":"changes_requested","note":"Link the footer to the privacy page."}',
 	});
 	await request.put(`/api/factories/${factoryId}`, { data: { on: true } });
 	await page.goto(`/factory/${factoryId}`);
-	await assign(request, taskId, agentId);
+	await assign(request, taskId, botId);
 
 	const inFlight = section(page, "In flight");
 	await expect(
@@ -154,7 +154,7 @@ test("the owner picks the review agent and the fix rounds in settings, and a tas
 	request,
 	honeypot,
 }) => {
-	const { factoryId, agentId, taskId } = await seed(request, honeypot.github, {
+	const { factoryId, botId, taskId } = await seed(request, honeypot.github, {
 		title: "Never good enough",
 		body: '@review tool report_outcome {"outcome":"changes_requested","note":"Still wrong."}',
 	});
@@ -164,15 +164,15 @@ test("the owner picks the review agent and the fix rounds in settings, and a tas
 	const settings = page.getByRole("dialog", { name: "Factory settings" });
 	const steps = settings.getByRole("table");
 	await expect(steps.getByRole("row", { name: /^Implement/ })).toContainText(
-		"The task's assigned agent",
+		"The task's assigned bot",
 	);
-	await settings.getByLabel("Agent for Review").selectOption("Critic");
+	await settings.getByLabel("Bot for Review").selectOption("Critic");
 	await settings.getByLabel("Fix rounds before Blocked").fill("0");
 	await settings.getByRole("switch").first().click();
 	await settings.getByRole("button", { name: "Save" }).click();
 	await expect(settings).toBeHidden();
 
-	await assign(request, taskId, agentId);
+	await assign(request, taskId, botId);
 	await releaseFirstStep(request, honeypot.gateDir, taskId);
 	const blocked = section(page, "Blocked");
 	await expect(blocked).toContainText("Out of fix rounds");

@@ -1,7 +1,7 @@
 import type {
-	AgentId,
+	BotId,
 	Chat,
-	ChatAgent,
+	ChatBot,
 	ChatId,
 	ChatMessage,
 	ChatStatus,
@@ -44,7 +44,7 @@ import {
 import { TranscriptParts } from "@/components/transcript-parts";
 import { ApiRequestError, client, unwrap } from "@/lib/api";
 import {
-	agentQueries,
+	botQueries,
 	chatKeys,
 	chatQueries,
 	permissionQueries,
@@ -75,8 +75,8 @@ const chatStatusVariant: Record<
 	failed: "destructive",
 };
 
-function agentLabel(agent: ChatAgent): string {
-	return agent.kind === "companion" ? "Companion" : agent.name;
+function botLabel(bot: ChatBot): string {
+	return bot.kind === "companion" ? "Companion" : bot.name;
 }
 
 function userMessageText(message: ChatMessage): string {
@@ -155,7 +155,7 @@ function ChatListItem({
 			>
 				<span className="truncate font-medium">{chat.title}</span>
 				<span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-					<span className="truncate">{agentLabel(chat.agent)}</span>
+					<span className="truncate">{botLabel(chat.bot)}</span>
 					{chat.status !== "idle" && (
 						<Badge
 							variant={chatStatusVariant[chat.status]}
@@ -184,7 +184,7 @@ function ChatListItem({
 export function ChatNew() {
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
-	const agents = useQuery(agentQueries.agents.list());
+	const agents = useQuery(botQueries.bots.list());
 	const projects = useQuery(projectQueries.list());
 	const [agentValue, setAgentValue] = useState("companion");
 	const [projectId, setProjectId] = useState("");
@@ -196,14 +196,14 @@ export function ChatNew() {
 
 	const createChat = useMutation({
 		mutationFn: async (message: string) => {
-			const agent =
+			const bot =
 				agentValue === "companion"
 					? ({ kind: "companion" } as const)
-					: ({ kind: "agent", agentId: agentValue as AgentId } as const);
+					: ({ kind: "bot", botId: agentValue as BotId } as const);
 			return await unwrap(
 				client.api.chats.$post({
 					json: {
-						agent,
+						bot,
 						...(projectId ? { projectId: projectId as ProjectId } : {}),
 						...(projectId && selectedRepo
 							? { repo: selectedRepo as RepoKey }
@@ -224,7 +224,7 @@ export function ChatNew() {
 		<div className="flex min-h-0 flex-1 flex-col gap-4">
 			<div className="flex flex-wrap items-end gap-4 border-b pb-4">
 				<div className="flex flex-col gap-1.5">
-					<Label htmlFor="chat-agent">Agent</Label>
+					<Label htmlFor="chat-agent">Bot</Label>
 					<NativeSelect
 						id="chat-agent"
 						value={agentValue}
@@ -374,7 +374,7 @@ function ChatThreadView({ chatId }: { chatId: ChatId }) {
 				<div className="flex flex-wrap items-center justify-between gap-2">
 					<h2 className="font-heading text-lg font-semibold">{chat.title}</h2>
 					<div className="flex flex-wrap items-center gap-2">
-						<Badge variant="outline">{agentLabel(chat.agent)}</Badge>
+						<Badge variant="outline">{botLabel(chat.bot)}</Badge>
 						{chat.repo && (
 							<Badge variant="outline" className="font-mono">
 								{repoKey(chat.repo)}

@@ -28,7 +28,7 @@ import { Link } from "react-router";
 import { TranscriptParts } from "@/components/transcript-parts";
 import { ApiRequestError, client, unwrap } from "@/lib/api";
 import {
-	agentQueries,
+	botQueries,
 	chatKeys,
 	chatQueries,
 	permissionQueries,
@@ -113,12 +113,12 @@ function CompanionNewThread({
 	compact: boolean;
 }) {
 	const queryClient = useQueryClient();
-	const companion = useQuery(agentQueries.companion());
+	const companion = useQuery(botQueries.companion());
 	const createChat = useMutation({
 		mutationFn: async (message: string) =>
 			await unwrap(
 				client.api.chats.$post({
-					json: { agent: { kind: "companion" }, message },
+					json: { bot: { kind: "companion" }, message },
 				}),
 			),
 		onSuccess: (detail) => {
@@ -128,7 +128,7 @@ function CompanionNewThread({
 		},
 	});
 
-	const companionName = companion.data?.agent?.name;
+	const companionName = companion.data?.bot?.name;
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col gap-4">
@@ -140,7 +140,7 @@ function CompanionNewThread({
 					description={
 						companionName
 							? "Ask about projects, boards, tasks, playbooks, factories, runs, or budget."
-							: "Pick an agent in companion settings so the companion uses its profile and memory."
+							: "Pick a bot in companion settings so the companion uses its profile and memory."
 					}
 				>
 					<div className="mt-4 flex flex-wrap justify-center gap-2">
@@ -160,8 +160,8 @@ function CompanionNewThread({
 					{!companionName && (
 						<div className="mt-3">
 							<Button asChild variant="outline" size="sm">
-								<Link to="/agents/companion" onClick={onNavigate}>
-									Pick companion agent in settings
+								<Link to="/bots/companion" onClick={onNavigate}>
+									Pick companion bot in settings
 								</Link>
 							</Button>
 						</div>
@@ -216,7 +216,7 @@ function CompanionActiveThread({
 	compact: boolean;
 }) {
 	const queryClient = useQueryClient();
-	const companion = useQuery(agentQueries.companion());
+	const companion = useQuery(botQueries.companion());
 	const detail = useQuery(chatQueries.detail(chatId));
 	const requests = useQuery(permissionQueries.ofChat(chatId));
 	const questions = useQuery(questionQueries.ofChat(chatId));
@@ -272,7 +272,7 @@ function CompanionActiveThread({
 		(entry) => entry.state.kind === "waiting",
 	);
 	const notes = decisionNotes(decisions.data ?? []);
-	const companionName = companion.data?.agent?.name ?? "Companion";
+	const companionName = companion.data?.bot?.name ?? "Companion";
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -282,7 +282,7 @@ function CompanionActiveThread({
 				</p>
 				<div className="flex flex-wrap items-center gap-2">
 					<Link
-						to="/agents/companion"
+						to="/bots/companion"
 						onClick={onNavigate}
 						className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
 					>

@@ -31,7 +31,7 @@ function makeQuestion(
 ): Question {
 	return {
 		id: id as QuestionId,
-		agentName: "Scout",
+		botName: "Scout",
 		owner,
 		ownerLabel: owner.kind === "chat" ? "Chat: release" : "Run: acme/app",
 		callId: `call-${id}`,
@@ -51,7 +51,7 @@ function makeRequest(
 	return {
 		id: id as PermissionRequestId,
 		subject: "companion",
-		agentName: "Companion",
+		botName: "Companion",
 		owner,
 		ownerLabel: owner.kind === "chat" ? "Chat: ops" : "Run: acme/app",
 		callId: `call-${id}`,
