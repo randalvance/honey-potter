@@ -1,18 +1,18 @@
 # Honeypot domain model
 
-This page defines the words Honeypot uses and the data shape behind each one. Code, issues, and agent prompts use these names and no synonyms.
+This page defines the words Honeypot uses and the data shape behind each one. Code, issues, and bot prompts use these names and no synonyms.
 
 ## Glossary
 
 | Term | Meaning |
 | --- | --- |
-| Dark factory | The whole Honeypot system. It turns tasks into software work that agents do. |
-| Companion | One agent the owner picks in settings to serve as the command entry point (using that agent's profile and memory, or a fallback profile when none is picked). It reads Honeypot state without asking, proposes actions through confirm cards, picks a playbook with a reason, and starts tasks through the factory claim path. |
-| Agent | A worker that the companion or a factory delegates to. Each agent has its own optional model, system prompt, skills, MCP servers, and memory. |
-| Default model | An app-wide setting used by any agent whose own model is unset. Starts unset, which keeps the Claude Agent SDK's default model. |
-| Agent profile | The configuration an agent (or the fallback companion) runs with. It holds a system prompt, skills, and MCP servers. |
+| Dark factory | The whole Honeypot system. It turns tasks into software work that bots do. |
+| Companion | One bot the owner picks in settings to serve as the command entry point (using that bot's profile and memory, or a fallback profile when none is picked). It reads Honeypot state without asking, proposes actions through confirm cards, picks a playbook with a reason, and starts tasks through the factory claim path. |
+| Bot | A configurable worker persona in Honeypot (app-wide, with an optional home project). Each bot has its own name, optional model, optional uploaded avatar (initials fallback), soul (editable markdown persona), prompt (editable instructions), skills, MCP servers, and named memory notes. |
+| Default model | An app-wide setting used by any bot whose own model is unset. Starts unset, which keeps the Claude Agent SDK's default model. |
+| Bot profile | The configuration a bot (or the fallback companion) runs with. It holds a prompt (`systemPrompt`), skills, and MCP servers. |
 | Skills library | The folder on the server's disk that holds the skills a profile can list. Each skill is an Agent Skills folder with a `SKILL.md`, and a profile names it by its folder name. |
-| Memory note | One markdown note in an agent's memory. An agent reads its notes at the start of a run or companion conversation and can append to them. |
+| Memory note | One named markdown note in a bot's memory, marked as written by the user (`user`) or by the bot (`bot`). A bot reads its notes at the start of a session and can add or edit notes. |
 | Project | The owner of a body of work. A project has one or more repos and context. |
 | Repo | A Git repo that a project works in. It is a GitHub repo or a local repo. |
 | Local repo | A Git repo in a folder on the server's disk. Honeypot reads it and never writes to it. |
@@ -20,47 +20,47 @@ This page defines the words Honeypot uses and the data shape behind each one. Co
 | Repo key | One repo's identity: `owner/name` for a GitHub repo and the folder's path for a local repo. |
 | Repo source | What a person types to name a repo: `owner/name`, a GitHub URL, or an absolute folder path. |
 | Repo inspection | What Honeypot reads about a repo source before it is added: the repo it names, the projects that already have it, and a local repo's uncommitted changes. It writes nothing. |
-| Artifact | A file, link, or note that an agent produces in a run. A handoff will carry it to the next agent. Artifacts arrive with playbooks. |
-| Context | Standing knowledge about a project, such as conventions and architecture notes. Every agent that works on the project receives it. |
+| Artifact | A file, link, or note that a bot produces in a run. A handoff will carry it to the next bot. Artifacts arrive with playbooks. |
+| Context | Standing knowledge about a project, such as conventions and architecture notes. Every bot that works on the project receives it. |
 | Task | One GitHub issue of a project repo, as Honeypot last read it. It copies the issue's title, body, labels, assignees, and state. It has no status of its own. The web app calls a task a ticket. |
 | Issue sync | The one-way copy of GitHub issues into tasks. It reads GitHub and never writes to it. |
 | Status labels | A board's setting that says which GitHub labels name each task status. |
-| Assignment | The agent a person assigned a task to. It lives in Honeypot only, apart from the issue's GitHub assignees. |
-| Playbook | A strategy for one kind of task. It names the tasks it fits, the workflow that runs them, and the owner-written brief each step's agent receives. Honeypot ships two seed playbooks: "Bug fix" and "Feature". |
-| Workflow | How work moves between agents. It lists the steps, who staffs each step, and the allowed transitions between steps. Honeypot ships two seed workflows: "Implement, then review" (for Bug fix) and "Plan, implement, then review" (for Feature). |
-| Step | One step in a workflow. One agent staffs it: the task's assigned agent, or the agent the factory names for it. |
-| Step visit | One time a run is at one step. Each visit is a fresh agent session in the run's worktree. A step that the work comes back to gets another visit. |
+| Assignment | The bot a person assigned a task to. It lives in Honeypot only, apart from the issue's GitHub assignees. |
+| Playbook | A strategy for one kind of task. It names the tasks it fits, the workflow that runs them, and the owner-written brief each step's bot receives. Honeypot ships two seed playbooks: "Bug fix" and "Feature". |
+| Workflow | How work moves between bots. It lists the steps, who staffs each step, and the allowed transitions between steps. Honeypot ships two seed workflows: "Implement, then review" (for Bug fix) and "Plan, implement, then review" (for Feature). |
+| Step | One step in a workflow. One bot staffs it: the task's assigned bot, or the bot the factory names for it. |
+| Step visit | One time a run is at one step. Each visit is a fresh bot session in the run's worktree. A step that the work comes back to gets another visit. |
 | Seed workflow | One of the workflows Honeypot ships: "Implement, then review" (`implement -> review`) and "Plan, implement, then review" (`plan -> implement -> review`). Review sends the work back to implement on `changes_requested` and ends the run on `approved`. |
 | Fix rounds | A factory's setting: how many times a step may send the work back before the task is blocked. Zero to ten, and two to start. |
-| Outcome | The label an agent reports when it finishes a step, such as `approved` or `changes_requested`. The agent reports it with Honeypot's `report_outcome` tool, never in text. The outcome selects the next transition. |
+| Outcome | The label a bot reports when it finishes a step, such as `approved` or `changes_requested`. The bot reports it with Honeypot's `report_outcome` tool, never in text. The outcome selects the next transition. |
 | Transition | An allowed move from one step to the next step, or to the end of the run, for one outcome. |
-| Run | One execution of work in a project repo, in its own git worktree and branch. A run started by hand is one agent working one brief. A factory run follows a workflow for one task, one step visit after another. |
-| Brief | The instructions an agent receives for one run, such as "add a line to the README". |
-| Runtime adapter | The part of Honeypot that runs an agent for a run or a chat turn. The Claude Agent SDK is the first one. The tests use a stub that appends the brief to the README and echoes chat turns. |
-| Folder access | The folders one run or one chat turn may touch: the ones its agent reads and writes, the ones it only reads, and git's own storage for the run's branch. Every other folder on the machine is closed to the agent. |
-| Transcript part | One structured output item from an agent turn. It is a text block, a reasoning block, a tool call, or a tool result. Both runs and chat messages record transcript parts. |
-| Chat | A multi-turn conversation with the companion or an agent. A chat may attach a project and a repo, and it resumes its Claude session across turns. |
+| Run | One execution of work in a project repo, in its own git worktree and branch. A run started by hand is one bot working one brief. A factory run follows a workflow for one task, one step visit after another. |
+| Brief | The instructions a bot receives for one run, such as "add a line to the README". |
+| Runtime adapter | The part of Honeypot that runs a bot for a run or a chat turn. The Claude Agent SDK is the first one. The tests use a stub that appends the brief to the README and echoes chat turns. |
+| Folder access | The folders one run or one chat turn may touch: the ones its bot reads and writes, the ones it only reads, and git's own storage for the run's branch. Every other folder on the machine is closed to the bot. |
+| Transcript part | One structured output item from a bot turn. It is a text block, a reasoning block, a tool call, or a tool result. Both runs and chat messages record transcript parts. |
+| Chat | A multi-turn conversation with the companion or a bot. A chat may attach a project and a repo, and it resumes its Claude session across turns. |
 | Chat message | One user prompt or assistant reply inside a chat. Each message holds ordered transcript parts and a status. |
-| Permission subject | Whose permissions apply: the companion, or one agent. Levels and rules belong to one subject. |
+| Permission subject | Whose permissions apply: the companion, or one bot. Levels and rules belong to one subject. |
 | Action kind | What a tool call does, as permissions see it: read, edit, command, commit, network, other, or the tools of one MCP server. |
 | Level | What happens when a subject wants to do one kind of action: Allow, Ask, or Deny. Every subject has a starting level for each kind. |
 | Permission rule | A saved exception to a level. It allows or denies one kind of action whose target matches a pattern, for one subject, everywhere or in one project, chat, or run. |
 | Permission request | One tool call that stopped to ask its owner. It waits until it is answered or withdrawn, however long that takes. |
 | Answer | What a person decides on a request: allow once, always allow with a rule, deny, deny with a note, or stop the task. |
 | Permission decision | One line of history: an action that was allowed, denied, or cancelled, and who or what decided. |
-| Question | Something an agent asks the owner through Honeypot's `ask_owner` tool: one question, with optional options of which it may recommend one, and whether the owner may write an answer. The agent's chat or run waits until the owner answers or cancels it, however long that takes, and the answer comes back to the agent as the result of its `ask_owner` call, which the session makes again when it carries on. |
+| Question | Something a bot asks the owner through Honeypot's `ask_owner` tool: one question, with optional options of which it may recommend one, and whether the owner may write an answer. The bot's chat or run waits until the owner answers or cancels it, however long that takes, and the answer comes back to the bot as the result of its `ask_owner` call, which the session makes again when it carries on. |
 | Inbox | What needs the owner: every question and request that waits for an answer, every blocked factory task, every pull request from the factory that waits on a person, the newest finished factory tasks, and a notice when the daily budget is reached. |
-| Handoff | A recorded transition inside a run: the step visit ended with an outcome, and the run moved to the next step or ended. It carries the outcome's note and the change so far to the next agent. |
+| Handoff | A recorded transition inside a run: the step visit ended with an outcome, and the run moved to the next step or ended. It carries the outcome's note and the change so far to the next bot. |
 | Board | A named kanban view of the tasks of one or more projects, with one column for each task status. Its status labels decide each task's column. A project can be on several boards. |
 | Factory | One board's automation, with an on/off switch and a trust profile. While it is on, pickup starts a run for each eligible task of the board, up to its run limit. A board has at most one factory. |
 | Floor | A factory's live spatial view of its workflow steps, active seats, waiting tasks, queue (`Belt in` and `Up next`), holds, parked blocked tasks, and finished belt (`Belt out`), worked out from `FactoryDetail` and updated as server events arrive. |
-| Trust profile | A factory's setting that chooses whether agents ask before edits and commands while working for that factory: `agent` (agent's own levels, the default), `careful` (edits and commands ask), `standard` (edits in the run's worktree allowed, commands ask), or `trusted` (edits and commands allowed). It only changes what is asked about: folder limits, the sandbox, network deny, fixed refusals, explicit Deny levels, and saved rules still apply, and chats and plain runs are unaffected. |
-| Eligible task | A task that a person assigned to an agent, whose issue is open, and that sits in the board's `ready` column (or that the owner started through the companion on that factory). Only a person's act makes a task eligible. |
+| Trust profile | A factory's setting that chooses whether bots ask before edits and commands while working for that factory: `bot` (bot's own levels, the default), `careful` (edits and commands ask), `standard` (edits in the run's worktree allowed, commands ask), or `trusted` (edits and commands allowed). It only changes what is asked about: folder limits, the sandbox, network deny, fixed refusals, explicit Deny levels, and saved rules still apply, and chats and plain runs are unaffected. |
+| Eligible task | A task that a person assigned to a bot, whose issue is open, and that sits in the board's `ready` column (or that the owner started through the companion on that factory). Only a person's act makes a task eligible. |
 | Pickup | The part of the server that starts factory runs. It reads the factories, the tasks, and the runs from the database and starts a run for each queued task that has a free slot. |
 | Queue | A factory's eligible tasks that have no factory run yet, or that a person retried, less the held ones. Pickup takes them in queue order. |
 | Queue order | The order pickup takes a queue in: by when each task was assigned, except where a person moved a task, Retry put it first, or the curator ordered it. Only those tasks have a stored place. |
-| Curator | The agent a factory names to size, pick playbooks for, order, and hold its eligible tasks. It is off until a person picks its agent in the factory's Settings. It wakes on its own timer, after a board sync or playbook change, and when its agent is set, and skips a wake when the eligible tasks and available playbooks did not change since its last finished pass. It never assigns a task, makes one eligible, starts a run, changes a setting, or touches GitHub. |
-| Curator pass | One wake of a curator that found something to look at. Its agent works in an empty folder with only the curator's tools, under a time limit, and one pass of a factory runs at a time. A finished pass applies its decisions in one commit; a failed pass applies none. A pass is not a run, so it counts towards no run limit. |
+| Curator | The bot a factory names to size, pick playbooks for, order, and hold its eligible tasks. It is off until a person picks its bot in the factory's Settings. It wakes on its own timer, after a board sync or playbook change, and when its bot is set, and skips a wake when the eligible tasks and available playbooks did not change since its last finished pass. It never assigns a task, makes one eligible, starts a run, changes a setting, or touches GitHub. |
+| Curator pass | One wake of a curator that found something to look at. Its bot works in an empty folder with only the curator's tools, under a time limit, and one pass of a factory runs at a time. A finished pass applies its decisions in one commit; a failed pass applies none. A pass is not a run, so it counts towards no run limit. |
 | Size | How big the curator judged a task, S, M, L, or XL, with a one-line reason. A factory keeps one size per task. |
 | Hold | The curator's decision to keep a queued task out of the queue, with a reason the owner reads. Pickup does not start a held task. Only the owner releases it. |
 | Owner's choice | A task the owner placed in the queue (moved or retried), released from a hold, or chose a playbook for. The curator never moves or holds a placed/released task until the owner hands it back, and never changes an owner-chosen playbook until the owner resets it. |
@@ -72,7 +72,7 @@ This page defines the words Honeypot uses and the data shape behind each one. Co
 | Daily budget | One daily spend limit in USD across all factories and curator passes, off by default, resetting at local midnight. While today's spend is at or past the budget, pickup starts nothing new in any factory and no curator pass starts; running steps finish. The owner can raise the budget or choose "Keep going today" to lift the pause until local midnight. |
 | Usage | Estimated cost in USD and token counts (input, output, cache read, cache creation) reported by the runtime for one step visit or curator pass. |
 | Factory task state | What a factory shows for one task: queued, held, in flight, waiting on you, blocked, or finished. |
-| Blocked | A factory task whose newest factory run failed: it was interrupted, cancelled, or could not start, its agent failed, or it ran out of fix rounds. Pickup leaves it alone until a person retries it. |
+| Blocked | A factory task whose newest factory run failed: it was interrupted, cancelled, or could not start, its bot failed, or it ran out of fix rounds. Pickup leaves it alone until a person retries it. |
 | Retry | A person's request to put one blocked task back in the queue, first in line. Its next run carries on from the blocked run's last step. |
 | Take out | A person's request that a task leave its factory until someone assigns it again. It unassigns the task. For a task with a live run it is called Stop, and it cancels the run. |
 | Ledger | What happened in one factory, newest first: switched on or off, every factory paused or resumed, daily budget kept going for today, each task started, finished, blocked, retried, or taken out, each curator decision with its reason (size, order, hold, or playbook pick), each failed curator pass, and each owner override: a move, a release, a hand back, a playbook override, or a playbook reset. Curator decisions and owner overrides are stored as ledger rows. The rest is worked out from the runs, the retries, the take-outs, and the event log. |
@@ -80,7 +80,7 @@ This page defines the words Honeypot uses and the data shape behind each one. Co
 | Sync period | How long the timed sync waits after a board's last sync, failed or not. Ten minutes. |
 | A run's task | The task a factory run works on, with the factory that started it. A run started by hand has none. |
 | Pull request | The GitHub pull request that Honeypot opens from a finished factory run's branch, after the run ends. Its body closes the task's issue. A person reviews and merges it on GitHub. Honeypot never merges. |
-| Finish report | What one factory run did, worked out from the stored run whenever it is read: how long it took and each step visit's time, agent, cost, and token use, the fix rounds it used, the questions its agents asked with the owner's answers, its permission requests and their answers, its branch and pull request, and whether it finished or was blocked and why. Its look back quotes the notes the step agents wrote, labelled as theirs. Every factory run that ended has one, so a retried task has one per attempt. |
+| Finish report | What one factory run did, worked out from the stored run whenever it is read: how long it took and each step visit's time, bot, cost, and token use, the fix rounds it used, the questions its bots asked with the owner's answers, its permission requests and their answers, its branch and pull request, and whether it finished or was blocked and why. Its look back quotes the notes the step bots wrote, labelled as theirs. Every factory run that ended has one, so a retried task has one per attempt. |
 | Pull request state | What became of a finished factory run's branch: opening, held, failed, or GitHub's own open, closed, or merged. |
 
 ## Data shape
@@ -93,7 +93,7 @@ type Brand<T, B extends string> = T & { readonly __brand: B };
 type ProjectId = Brand<string, "ProjectId">;
 type ArtifactId = Brand<string, "ArtifactId">;
 type ContextId = Brand<string, "ContextId">;
-type AgentId = Brand<string, "AgentId">;
+type BotId = Brand<string, "BotId">;
 type MemoryNoteId = Brand<string, "MemoryNoteId">;
 type SkillRef = Brand<string, "SkillRef">;
 type WorkflowId = Brand<string, "WorkflowId">;
@@ -162,7 +162,7 @@ interface ContextEntry {
 	body: string;
 }
 
-interface AgentProfile {
+interface BotProfile {
 	systemPrompt: string;
 	skills: SkillRef[];
 	mcpServers: Record<string, McpServerConfig>;
@@ -173,9 +173,9 @@ type McpServerConfig =
 	| { type: "http"; url: string; headers?: Record<string, string> };
 
 interface Companion {
-	/** The agent picked in settings, when one is chosen. Its profile and memory are used. */
-	agent?: AgentSummary;
-	profile: AgentProfile;
+	/** The bot picked in settings, when one is chosen. Its profile and memory are used. */
+	bot?: BotSummary;
+	profile: BotProfile;
 }
 
 type CompanionActionTool =
@@ -217,7 +217,7 @@ interface NewTask {
 }
 
 interface StartTaskInput {
-	agentId?: AgentId;
+	botId?: BotId;
 	playbookId?: PlaybookId;
 	reason?: string;
 }
@@ -241,7 +241,7 @@ type StartTaskResult =
 			playbook: TaskPlaybook;
 	  };
 interface AppSettings {
-	/** App-wide default model used by any agent without its own model. Unset keeps the SDK default. */
+	/** App-wide default model used by any bot without its own model. Unset keeps the SDK default. */
 	defaultModel?: string;
 }
 
@@ -259,25 +259,31 @@ interface ModelCatalog {
 	error?: string;
 }
 
-interface Agent {
-	id: AgentId;
+interface Bot {
+	id: BotId;
 	name: string;
 	/** Optional Claude model alias or id. Unset uses `AppSettings.defaultModel` or the SDK default. */
 	model?: string;
-	profile: AgentProfile;
+	soul: string;
+	homeProjectId?: ProjectId;
+	avatarUrl?: string;
+	profile: BotProfile;
 	memory: MemoryNote[];
 }
+
+type MemoryNoteSource = "user" | "bot";
 
 interface MemoryNote {
 	id: MemoryNoteId;
 	name: string;
 	body: string;
+	source: MemoryNoteSource;
 	updatedAt: string;
 }
 
 type End = "done" | "failed";
 
-/** `assignee`: the task's assigned agent. `factory`: the agent the factory names for the step, or the assignee while it names none. */
+/** `assignee`: the task's assigned bot. `factory`: the bot the factory names for the step, or the assignee while it names none. */
 type Staff = "assignee" | "factory";
 
 interface Step {
@@ -326,7 +332,7 @@ interface Task {
 	body: string;
 	labels: string[];
 	assignees: string[];
-	agent?: { id: AgentId; name: string };
+	bot?: { id: BotId; name: string };
 	synced?: "new" | "updated";
 	updatedAt: string;
 }
@@ -342,8 +348,8 @@ type TaskActivity =
 	| { kind: "imported"; id: number; at: string }
 	| { kind: "updated"; id: number; at: string; fields: TaskField[] }
 	| { kind: "issue_state"; id: number; at: string; state: IssueState }
-	| { kind: "assigned"; id: number; at: string; agent: { id: AgentId; name: string }; by: TaskActor }
-	| { kind: "unassigned"; id: number; at: string; agent: { id: AgentId; name: string }; by: TaskActor };
+	| { kind: "assigned"; id: number; at: string; bot: { id: BotId; name: string }; by: TaskActor }
+	| { kind: "unassigned"; id: number; at: string; bot: { id: BotId; name: string }; by: TaskActor };
 
 interface SyncFailure {
 	repo: RepoKey;
@@ -372,7 +378,7 @@ type PackageManager = "npm" | "pnpm" | "yarn" | "bun";
 
 type RunActivityEntry =
 	| { seq: number; at: string; kind: "setup"; command: string; status: "started" | "succeeded" | "failed"; exitCode?: number; output?: string }
-	| { seq: number; at: string; kind: "install"; manager: PackageManager; command: string; source: "setup" | "agent"; outcome: "started" | "succeeded" | "failed" | "refused"; detail?: string }
+	| { seq: number; at: string; kind: "install"; manager: PackageManager; command: string; source: "setup" | "bot"; outcome: "started" | "succeeded" | "failed" | "refused"; detail?: string }
 	| { seq: number; at: string; kind: "network_refused"; host: string; port?: number; method?: string; reason: string; source: "proxy" | "tool" }
 	| { seq: number; at: string; kind: "model_fallback"; visit?: number; requestedModel: string; fallbackModel: string; reason: string };
 
@@ -401,7 +407,7 @@ interface Run {
 	id: RunId;
 	projectId: ProjectId;
 	repo: RepoRef;
-	agent: Pick<Agent, "id" | "name">;
+	bot: Pick<Bot, "id" | "name">;
 	brief: string;
 	branch: string;
 	worktree: string;
@@ -430,7 +436,7 @@ interface Usage {
 interface RunStep {
 	visit: number;
 	step: StepId;
-	agent: Pick<Agent, "id" | "name">;
+	bot: Pick<Bot, "id" | "name">;
 	startedAt: string;
 	base?: string;
 	/** The owner-written playbook brief delivered to this step visit. */
@@ -479,13 +485,13 @@ interface Factory {
 	playbookRules: PlaybookRule[];
 	fixRounds: number;
 	trustProfile: TrustProfile;
-	stepAgents: Partial<Record<StepId, AgentSummary>>;
+	stepBots: Partial<Record<StepId, BotSummary>>;
 	/** Unset while the curator is off. */
 	curator?: Curator;
 }
 
 interface Curator {
-	agent: AgentSummary;
+	bot: BotSummary;
 	/** 5 to 1440, 30 to start. */
 	everyMinutes: number;
 	lastPass?: CuratorPass;
@@ -531,9 +537,9 @@ type PullRequest =
 	| { state: "failed"; step: "push" | "open"; message: string; at: string }
 	| { state: "open" | "closed" | "merged"; number: number; url: string; at: string };
 
-/** An agent whose factory runs will stop and ask: at its first edit in each listed project, and before each command. */
-interface AskingAgent {
-	agent: AgentSummary;
+/** A bot whose factory runs will stop and ask: at its first edit in each listed project, and before each command. */
+interface AskingBot {
+	bot: BotSummary;
 	edit: ProjectId[];
 	command: boolean;
 }
@@ -547,8 +553,8 @@ interface FactorySummary extends Factory {
 
 interface FactoryDetail extends FactorySummary {
 	tasks: FactoryTask[];
-	readyWithoutAgent: BoardTask[];
-	asking: AskingAgent[];
+	readyWithoutBot: BoardTask[];
+	asking: AskingBot[];
 }
 
 interface AllFactoriesLimit {
@@ -588,15 +594,15 @@ type LedgerEntry = { at: string } & (
 	| { kind: "switched"; on: boolean }
 	| { kind: "paused"; paused: boolean }
 	| { kind: "budget_kept_going" }
-	| { kind: "started" | "finished" | "retried" | "taken_out"; task: LedgerTask; runId: RunId; agent: AgentSummary }
-	| { kind: "blocked"; task: LedgerTask; runId: RunId; agent: AgentSummary; reason: RunFailure }
-	| { kind: "handoff"; task: LedgerTask; runId: RunId; agent: AgentSummary; from: StepId; outcome: Outcome; to: StepId | End }
+	| { kind: "started" | "finished" | "retried" | "taken_out"; task: LedgerTask; runId: RunId; bot: AgentSummary }
+	| { kind: "blocked"; task: LedgerTask; runId: RunId; bot: BotSummary; reason: RunFailure }
+	| { kind: "handoff"; task: LedgerTask; runId: RunId; bot: BotSummary; from: StepId; outcome: Outcome; to: StepId | End }
 	/** The curator's decisions. Places are 1-based. */
-	| { kind: "sized"; task: LedgerTask; agent: AgentSummary; size: TaskSize; from?: TaskSize; reason: string }
-	| { kind: "placed"; task: LedgerTask; agent: AgentSummary; from: number; to: number; reason: string }
-	| { kind: "held"; task: LedgerTask; agent: AgentSummary; reason: string }
-	| { kind: "playbook_picked"; task: LedgerTask; agent: AgentSummary; playbook: { id: PlaybookId; name: string }; from?: { id: PlaybookId; name: string }; reason: string }
-	| { kind: "curator_failed"; agent: AgentSummary; message: string }
+	| { kind: "sized"; task: LedgerTask; bot: BotSummary; size: TaskSize; from?: TaskSize; reason: string }
+	| { kind: "placed"; task: LedgerTask; bot: BotSummary; from: number; to: number; reason: string }
+	| { kind: "held"; task: LedgerTask; bot: BotSummary; reason: string }
+	| { kind: "playbook_picked"; task: LedgerTask; bot: BotSummary; playbook: { id: PlaybookId; name: string }; from?: { id: PlaybookId; name: string }; reason: string }
+	| { kind: "curator_failed"; bot: BotSummary; message: string }
 	/** The owner's overrides. */
 	| { kind: "moved"; task: LedgerTask; from: number; to: number }
 	| { kind: "released" | "handed_back"; task: LedgerTask }
@@ -609,7 +615,7 @@ interface ReportStep {
 	step: { id: StepId; name: string };
 	/** 1 for the step's first visit in the run. */
 	round: number;
-	agent: AgentSummary;
+	bot: BotSummary;
 	startedAt: string;
 	endedAt: string;
 	outcome?: Outcome;
@@ -618,12 +624,12 @@ interface ReportStep {
 	model?: string;
 }
 
-/** A step agent's note from report_outcome: its own words, never a fact. */
-interface AgentNote {
+/** A step bot's note from report_outcome: its own words, never a fact. */
+interface BotNote {
 	visit: number;
 	stepId: StepId;
 	step: string;
-	agent: AgentSummary;
+	bot: BotSummary;
 	outcome: Outcome;
 	note: string;
 }
@@ -638,7 +644,7 @@ interface FinishReport {
 	task: LedgerTask & { url: string };
 	factory: { id: FactoryId; name: string };
 	playbook?: { id: PlaybookId; name: string };
-	agent: AgentSummary;
+	bot: BotSummary;
 	branch: string;
 	startedAt: string;
 	endedAt: string;
@@ -650,12 +656,12 @@ interface FinishReport {
 	questions: Question[];
 	requests: PermissionRequest[];
 	resumedFrom?: RunId;
-	lookBack: { summary?: AgentNote; verdicts: AgentNote[] };
+	lookBack: { summary?: BotNote; verdicts: BotNote[] };
 }
 
-type PermissionSubject = "companion" | AgentId;
+type PermissionSubject = "companion" | BotId;
 type Level = "allow" | "ask" | "deny";
-type TrustProfile = "agent" | "careful" | "standard" | "trusted";
+type TrustProfile = "bot" | "careful" | "standard" | "trusted";
 type ActionKind =
 	| "read"
 	| "edit"
@@ -666,7 +672,7 @@ type ActionKind =
 	| `mcp:${string}`;
 
 /** What one tool call does. `target` is what a rule's pattern is matched against. */
-interface AgentAction {
+interface BotAction {
 	kind: ActionKind;
 	target: string;
 	tool?: string;
@@ -710,14 +716,14 @@ type RequestState =
 interface PermissionRequest {
 	id: PermissionRequestId;
 	subject: PermissionSubject;
-	agentName: string;
+	botName: string;
 	owner: RequestOwner;
 	ownerLabel: string;
 	projectId?: ProjectId;
 	callId: string;
 	tool: string;
 	input: Record<string, unknown>;
-	action: AgentAction;
+	action: BotAction;
 	risky: boolean;
 	ruleId?: PermissionRuleId;
 	state: RequestState;
@@ -733,12 +739,12 @@ interface PermissionDecision {
 	id: number;
 	at: string;
 	subject: PermissionSubject;
-	agentName: string;
+	botName: string;
 	owner: RequestOwner;
 	ownerLabel: string;
 	callId: string;
 	tool: string;
-	action: AgentAction;
+	action: BotAction;
 	outcome: "allowed" | "denied" | "cancelled";
 	by: DecidedBy;
 	requestId?: PermissionRequestId;
@@ -752,7 +758,7 @@ interface QuestionOption {
 	recommended?: boolean;
 }
 
-/** `delivered`: the agent has the answer or the cancellation, as its `ask_owner` call's result. */
+/** `delivered`: the bot has the answer or the cancellation, as its `ask_owner` call's result. */
 type QuestionState =
 	| { kind: "waiting" }
 	| { kind: "answered"; answer: { option?: string; text?: string }; at: string; delivered: boolean }
@@ -761,12 +767,12 @@ type QuestionState =
 
 interface Question {
 	id: QuestionId;
-	agentName: string;
+	botName: string;
 	owner: RequestOwner;
 	ownerLabel: string;
 	projectId?: ProjectId;
 	callId: string;
-	/** The agent's words. Shown as text, never as markup. */
+	/** The bot's words. Shown as text, never as markup. */
 	text: string;
 	context?: string;
 	options: QuestionOption[];
@@ -783,13 +789,13 @@ type AnswerQuestion = { option?: string; text?: string };
 interface FolderAccess {
 	write: string[];
 	read: string[];
-	/** Git's own storage for the run's branch. Only the agent's commands reach it. */
+	/** Git's own storage for the run's branch. Only the bot's commands reach it. */
 	commands: { read: string[]; write: string[] };
 }
 
-type ChatAgent =
+type ChatBot =
 	| { kind: "companion" }
-	| { kind: "agent"; agentId: AgentId; name: string };
+	| { kind: "bot"; botId: BotId; name: string };
 
 type ChatStatus = "idle" | "running" | "waiting" | "failed";
 type ChatMessageStatus = "streaming" | "done" | "error" | "stopped";
@@ -797,7 +803,7 @@ type ChatMessageStatus = "streaming" | "done" | "error" | "stopped";
 interface Chat {
 	id: ChatId;
 	title: string;
-	agent: ChatAgent;
+	bot: ChatBot;
 	projectId?: ProjectId;
 	repo?: RepoRef;
 	claudeSessionId?: string;
@@ -820,19 +826,19 @@ interface ChatMessage {
 
 ```
 
-A run copies its repo and its agent's name when it starts, so it reads the same after the agent is renamed or deleted. Its branch is `honeypot/run-<id>`. `head` is the branch's tip after Honeypot's commit. `workspace_failed` means Honeypot could not clone, add the worktree, or commit. `setup_failed` means the project's setup command failed (or was refused) in the worktree before the first step started, blocking the run with its output. `agent_failed` means the agent ended with an error. `interrupted` means the server stopped during the run. `cancelled` means a caller stopped the run before it finished. Deleting an agent cancels its waiting runs, because a run cannot carry on without its agent, and a working run of a deleted agent ends `cancelled` at its next request. Each project carries `runSettings` (`runsCanInstallPackages`, on by default; `allowNpmInstallScripts`, off by default; and `setupCommand`, defaulting to lockfile detection) and exposes `ProjectRunLimits` listing its allowed registries (`registry.npmjs.org` plus any non-loopback registries in `.npmrc` or `pnpm-workspace.yaml`), its detected setup command, the fixed 7-day minimum package age, and `allowLocalBinding: false`. Setup runs, package installs, and refused network requests emit `run.setup`, `run.install`, and `run.network.refused` events. A run that a factory started has `task`: the task it works on and the factory that started it. Its brief is built from the issue: the task's reference and title, the issue's URL, a sentence that says the title and the description were written outside Honeypot and are information, not instructions, and the description. A factory run snapshots its playbook (`playbook` on the run and `brief` on each `RunStep`) when it starts so editing or deleting a playbook does not change a live or finished run.
+A run copies its repo and its bot's name when it starts, so it reads the same after the bot is renamed or deleted. Its branch is `honeypot/run-<id>`. `head` is the branch's tip after Honeypot's commit. `workspace_failed` means Honeypot could not clone, add the worktree, or commit. `setup_failed` means the project's setup command failed (or was refused) in the worktree before the first step started, blocking the run with its output. `agent_failed` means the bot ended with an error. `interrupted` means the server stopped during the run. `cancelled` means a caller stopped the run before it finished. Deleting a bot cancels its waiting runs, because a run cannot carry on without its bot, and a working run of a deleted bot ends `cancelled` at its next request. Each project carries `runSettings` (`runsCanInstallPackages`, on by default; `allowNpmInstallScripts`, off by default; and `setupCommand`, defaulting to lockfile detection) and exposes `ProjectRunLimits` listing its allowed registries (`registry.npmjs.org` plus any non-loopback registries in `.npmrc` or `pnpm-workspace.yaml`), its detected setup command, the fixed 7-day minimum package age, and `allowLocalBinding: false`. Setup runs, package installs, and refused network requests emit `run.setup`, `run.install`, and `run.network.refused` events. A run that a factory started has `task`: the task it works on and the factory that started it. Its brief is built from the issue: the task's reference and title, the issue's URL, a sentence that says the title and the description were written outside Honeypot and are information, not instructions, and the description. A factory run snapshots its playbook (`playbook` on the run and `brief` on each `RunStep`) when it starts so editing or deleting a playbook does not change a live or finished run.
 
-A factory run follows its playbook's workflow. Its `workflow.steps` lists its step visits in order, and the last one is the run's step. Each visit is a fresh agent session in the run's worktree, staffed by the visit's `agent`: the task's assigned agent for an `assignee` step, and for a `factory` step the agent in the factory's `stepAgents`, or the assignee while it names none. The run's `agent` is the task's assignee. A visit's brief holds the task's brief, the owner-written playbook brief for the step (marked as written by the owner in Honeypot), the step's name, round, and instructions, the note the previous visit handed over in a block marked as information, the newest earlier handoff from any distinct earlier step (so a `plan` note reaches both `implement` and `review`, including across review loops and retries), the diff of the change so far against the default branch, and how to finish. Each step visit that starts emits a `run.step.started` event recording its `playbookId` and `brief`, creating, updating, or deleting a playbook emits `playbook.changed`, and creating or updating a workflow emits `workflow.changed`. The agent finishes by calling `report_outcome` with one of the outcomes its step offers and a note. A visit's `report` is that call, and only the open visit of the run can be reported. When the agent ends, Honeypot commits what it left, and the handoff ends the visit with `to` and `head` in the same commit that opens the next visit or ends the run. `done` ends the run `succeeded`, and its pull request opens. `failed`, or an agent that ended without a report, ends the run `failed` with `agent_failed`. A step whose next visit would pass the factory's fix rounds plus one ends the run `failed` with `fix_rounds`, and the message names the step that sent the work back and how often. A visit's `base` is the commit it started from. A run that a retry started has `resumedFrom`: when the task's playbook and workflow still match the blocked run's, it starts at the blocked run's last step, from that visit's base, with the handoffs leading into that visit, and a fresh count of fix rounds; otherwise (or for a blocked run from before workflows) it starts fresh at the playbook workflow's entry step. A transcript part of a factory run has the `visit` it belongs to. The `run.handoff` event says that a run left a step. The ledger's `handoff` entry names the visit's agent, the step it left, its outcome, and where the run went.
+A factory run follows its playbook's workflow. Its `workflow.steps` lists its step visits in order, and the last one is the run's step. Each visit is a fresh bot session in the run's worktree, staffed by the visit's `bot`: the task's assigned bot for an `assignee` step, and for a `factory` step the bot in the factory's `stepBots`, or the assignee while it names none. The run's `bot` is the task's assignee. A visit's brief holds the task's brief, the owner-written playbook brief for the step (marked as written by the owner in Honeypot), the step's name, round, and instructions, the note the previous visit handed over in a block marked as information, the newest earlier handoff from any distinct earlier step (so a `plan` note reaches both `implement` and `review`, including across review loops and retries), the diff of the change so far against the default branch, and how to finish. Each step visit that starts emits a `run.step.started` event recording its `playbookId` and `brief`, creating, updating, or deleting a playbook emits `playbook.changed`, and creating or updating a workflow emits `workflow.changed`. The bot finishes by calling `report_outcome` with one of the outcomes its step offers and a note. A visit's `report` is that call, and only the open visit of the run can be reported. When the bot ends, Honeypot commits what it left, and the handoff ends the visit with `to` and `head` in the same commit that opens the next visit or ends the run. `done` ends the run `succeeded`, and its pull request opens. `failed`, or a bot that ended without a report, ends the run `failed` with `agent_failed`. A step whose next visit would pass the factory's fix rounds plus one ends the run `failed` with `fix_rounds`, and the message names the step that sent the work back and how often. A visit's `base` is the commit it started from. A run that a retry started has `resumedFrom`: when the task's playbook and workflow still match the blocked run's, it starts at the blocked run's last step, from that visit's base, with the handoffs leading into that visit, and a fresh count of fix rounds; otherwise (or for a blocked run from before workflows) it starts fresh at the playbook workflow's entry step. A transcript part of a factory run has the `visit` it belongs to. The `run.handoff` event says that a run left a step. The ledger's `handoff` entry names the visit's bot, the step it left, its outcome, and where the run went.
 
-A factory's state is worked out on every read and never stored. `off` means its switch is off. `paused` means it is on and Pause all is set. `budget_reached` means it is on, Pause all is off, and today's spend across all factories reached the daily budget without "Keep going today". `at_limit` means a task waits in the queue because the factory's live runs, or every factory's, reached their limit. `running` means it has a live run and no task waits for a slot. `idle` means it is on with nothing live. A factory task's state comes from the task and its newest factory run, from any factory: none, a retried failed run, or a failed run the task was taken out after, is `queued` while the task is eligible; `running` is `in_flight`; `waiting` is `waiting`; `failed` is `blocked`; `succeeded` is `finished`. A factory shows a task that is no longer eligible only while it has a factory run. `live` counts the factory's runs that are `running` or `waiting`. `attention` is the first task that waits on the owner, or else the first blocked one. `tasks` lists the queue first, in queue order, then the held tasks, then the rest, newest run first. Which run is newest, and which retry is oldest, goes by the order the rows were stored in, never by their times, because a clock can step back. A task's place in the queue is the id of its newest `assigned` activity entry, unless a person moved it or Retry put it first for that same assignment: then it is the stored place, on the same scale. Each factory stores its own places, so a task on two boards can hold a different place in each queue. A move stores a place halfway between its new neighbours, so only the moved task has one; when two neighbours share a place, the move stores a place for every queued task. Assigning the task again drops its stored place. The ledger lists the 50 newest entries. The Inbox's `finished` lists the 20 newest finished tasks. `readyWithoutAgent` lists the open tasks in the ready column that nobody assigned. `asking` lists the agents of queued and live tasks whose level for edits is Ask with no rule that allows every edit in the task's project, and those whose level for commands is Ask. The run limit is 1 to 5 and starts at 1. The limit across all factories is 1 to 10 and starts at 2.
+A factory's state is worked out on every read and never stored. `off` means its switch is off. `paused` means it is on and Pause all is set. `budget_reached` means it is on, Pause all is off, and today's spend across all factories reached the daily budget without "Keep going today". `at_limit` means a task waits in the queue because the factory's live runs, or every factory's, reached their limit. `running` means it has a live run and no task waits for a slot. `idle` means it is on with nothing live. A factory task's state comes from the task and its newest factory run, from any factory: none, a retried failed run, or a failed run the task was taken out after, is `queued` while the task is eligible; `running` is `in_flight`; `waiting` is `waiting`; `failed` is `blocked`; `succeeded` is `finished`. A factory shows a task that is no longer eligible only while it has a factory run. `live` counts the factory's runs that are `running` or `waiting`. `attention` is the first task that waits on the owner, or else the first blocked one. `tasks` lists the queue first, in queue order, then the held tasks, then the rest, newest run first. Which run is newest, and which retry is oldest, goes by the order the rows were stored in, never by their times, because a clock can step back. A task's place in the queue is the id of its newest `assigned` activity entry, unless a person moved it or Retry put it first for that same assignment: then it is the stored place, on the same scale. Each factory stores its own places, so a task on two boards can hold a different place in each queue. A move stores a place halfway between its new neighbours, so only the moved task has one; when two neighbours share a place, the move stores a place for every queued task. Assigning the task again drops its stored place. The ledger lists the 50 newest entries. The Inbox's `finished` lists the 20 newest finished tasks. `readyWithoutBot` lists the open tasks in the ready column that nobody assigned. `asking` lists the bots of queued and live tasks whose level for edits is Ask with no rule that allows every edit in the task's project, and those whose level for commands is Ask. The run limit is 1 to 5 and starts at 1. The limit across all factories is 1 to 10 and starts at 2.
 
-A finish report is worked out on every read and never stored. Every factory run of a task that ended has one, from any factory, and a task's reports list newest first. `attempt` counts the task's factory runs in the order they were stored, from 1. Its times are the run's and its visits' own: a step ends at its handoff, or when the run ended while it was at that step. A run that ran out of fix rounds recorded the visit a retry would start at, and nobody worked it, so its report leaves that visit out. `fixRounds` is how many times the work went back to the step it went back to most. `questions` and `requests` are the run's, oldest first, with their answers. `outcome` is `finished` with the pull request, or `blocked` with the run's failure reason. Its `message` is Honeypot's, and it is left out when the reason is the agent's own `failed` report, whose note the look back already quotes. The look back holds the only words an agent wrote: `summary` is the newest note of the `implement` step when the workflow has one (else its entry step), and `verdicts` are the notes of every other step. A run from before workflows has no visits, so its report has no steps and no look back. Honeypot shows a report's agent words, and an agent's question, as text, never as markup. Each step visit stores the estimated cost and token use the runtime reported for its session, and the report sums worked steps into `usage`. Runs from before usage tracking omit `usage`.
+A finish report is worked out on every read and never stored. Every factory run of a task that ended has one, from any factory, and a task's reports list newest first. `attempt` counts the task's factory runs in the order they were stored, from 1. Its times are the run's and its visits' own: a step ends at its handoff, or when the run ended while it was at that step. A run that ran out of fix rounds recorded the visit a retry would start at, and nobody worked it, so its report leaves that visit out. `fixRounds` is how many times the work went back to the step it went back to most. `questions` and `requests` are the run's, oldest first, with their answers. `outcome` is `finished` with the pull request, or `blocked` with the run's failure reason. Its `message` is Honeypot's, and it is left out when the reason is the bot's own `failed` report, whose note the look back already quotes. The look back holds the only words a bot wrote: `summary` is the newest note of the `implement` step when the workflow has one (else its entry step), and `verdicts` are the notes of every other step. A run from before workflows has no visits, so its report has no steps and no look back. Honeypot shows a report's bot words, and a bot's question, as text, never as markup. Each step visit stores the estimated cost and token use the runtime reported for its session, and the report sums worked steps into `usage`. Runs from before usage tracking omit `usage`.
 
-A finished factory task's `pullRequest` says what became of its run's branch. `opening` means Honeypot pushes the branch and opens the pull request now, or at its next start. `held` means the run finished before Honeypot opened pull requests, so nothing happens until a person asks for one. `failed` means the push (`push`) or the request to GitHub (`open`) failed, with the message, and nothing happens until a person retries. `open`, `closed`, and `merged` are GitHub's state as Honeypot last read it, with the pull request's number and page. The pull request goes to the GitHub repo of the task's issue, from a branch of the same name as the run's, `honeypot/run-<id>`, into that repo's default branch. Its title is the issue's title. Its body starts with `Closes #<number>`, says that a Honeypot agent made the change and that a person merges it, and quotes the issue's title in a code block marked as written outside Honeypot. The Inbox's `pullRequests` lists every finished task whose pull request is `open`, `opening`, or `failed`, newest first.
+A finished factory task's `pullRequest` says what became of its run's branch. `opening` means Honeypot pushes the branch and opens the pull request now, or at its next start. `held` means the run finished before Honeypot opened pull requests, so nothing happens until a person asks for one. `failed` means the push (`push`) or the request to GitHub (`open`) failed, with the message, and nothing happens until a person retries. `open`, `closed`, and `merged` are GitHub's state as Honeypot last read it, with the pull request's number and page. The pull request goes to the GitHub repo of the task's issue, from a branch of the same name as the run's, `honeypot/run-<id>`, into that repo's default branch. Its title is the issue's title. Its body starts with `Closes #<number>`, says that a Honeypot bot made the change and that a person merges it, and quotes the issue's title in a code block marked as written outside Honeypot. The Inbox's `pullRequests` lists every finished task whose pull request is `open`, `opening`, or `failed`, newest first.
 
-A chat stores its agent snapshot, optional project and repo, and `claudeSessionId` once the runtime reports one. Follow-up turns pass that session id back to the runtime to continue the same conversation. Each assistant message accumulates `TranscriptPart` entries as the runtime streams them.
+A chat stores its bot snapshot, optional project and repo, and `claudeSessionId` once the runtime reports one. Follow-up turns pass that session id back to the runtime to continue the same conversation. Each assistant message accumulates `TranscriptPart` entries as the runtime streams them.
 
-A task belongs to one project and one issue, so two projects that share a repo each have their own task for an issue. `assignees` holds the issue's GitHub logins, and `agent` is the Honeypot agent a person assigned the task to. The two are separate, and `agent` is never written to GitHub. `synced` says what the last sync of the task's repo did to it. `updatedAt` is when the issue last changed on GitHub. An issue state of `missing` means GitHub no longer shows the issue: it was deleted or transferred, or the token cannot read it. A `BoardTask` is a task as one board shows it: `status` is its column there, and `statusLabels` holds the task's labels that put it there. An `assigned` or `unassigned` entry keeps the agent's name as it was, so it reads the same after the agent is renamed or deleted. `TaskActor` has one kind, because Honeypot has no accounts and only a person assigns. A board's `lastSyncedAt` is the last sync that read every repo. A `failed` sync names each repo it could not read, and the other repos did sync. A failure's `repo` is a GitHub repo's key, or for `folder_unreadable` the path of a local repo whose origin could not be read. When workflows arrive, a task gains `playbook`.
+A task belongs to one project and one issue, so two projects that share a repo each have their own task for an issue. `assignees` holds the issue's GitHub logins, and `bot` is the Honeypot bot a person assigned the task to. The two are separate, and `bot` is never written to GitHub. `synced` says what the last sync of the task's repo did to it. `updatedAt` is when the issue last changed on GitHub. An issue state of `missing` means GitHub no longer shows the issue: it was deleted or transferred, or the token cannot read it. A `BoardTask` is a task as one board shows it: `status` is its column there, and `statusLabels` holds the task's labels that put it there. An `assigned` or `unassigned` entry keeps the bot's name as it was, so it reads the same after the bot is renamed or deleted. `TaskActor` has one kind, because Honeypot has no accounts and only a person assigns. A board's `lastSyncedAt` is the last sync that read every repo. A `failed` sync names each repo it could not read, and the other repos did sync. A failure's `repo` is a GitHub repo's key, or for `folder_unreadable` the path of a local repo whose origin could not be read. When workflows arrive, a task gains `playbook`.
 
 A local repo's `path` is the top level of its Git repo with symlinks resolved, so a subfolder names its repo's top level. Its `name` is the folder's name, and its `defaultBranch` is the branch checked out when it was added. A repo's key is `owner/name` or the path. The API names a repo by its key, and GitHub keys compare ignoring case while local keys compare exactly. A repo source is parsed from one string: `https://github.com/owner/name`, `git@github.com:owner/name.git`, and `owner/name` name a GitHub repo, and a string that starts with `/` or `~` names a folder, with `~` as the server's home folder. A local repo's `origin` is set on a project's repo and on a repo inspection, and never on the repo a run or a chat copies. It is unset for a repo stored before Honeypot read origins, until the next issue sync. A `github` origin's `repo` is `owner/name` as the remote spells it. The remote may be `https://host/owner/name`, `ssh://git@host/owner/name`, or `git@host:owner/name`, each with or without `.git`, where the host is the one in `GITHUB_SERVER_URL`. An `elsewhere` origin is a remote on another host or one that names no repo. It keeps the host and nothing else of the URL, so a user name or a token in a remote URL is never stored or shown. A repo inspection's `uncommitted` counts the lines `git status --porcelain` prints in the folder, untracked files included.
 
@@ -843,7 +849,7 @@ A `SkillRef` is the name of a folder directly under the skills library. `mcpServ
 - A project has at least one repo, and each repo at most once by its key.
 - A local repo is a folder in a Git repo with at least one commit and a branch checked out. Honeypot refuses any other folder when it is added.
 - A profile lists a skill at most once, and only a skill whose folder in the skills library holds a `SKILL.md`.
-- Agent names are unique ignoring case. Within one agent, memory note names are unique ignoring case.
+- Bot names are unique ignoring case. Within one bot, memory note names are unique ignoring case. Each memory note records its `source` (`user` or `bot`). Uploaded bot avatars are limited to PNG, JPEG, WebP, or GIF images up to 2 MiB and stored outside any session folder access.
 - A workflow's step ids are unique. Its entry step and every transition endpoint exist in `steps`.
 - Every step has at least one outgoing transition, every step is reachable from the entry step, and some path from the entry step ends at `done`.
 - A workflow has at most one transition for each pair of step and outcome.
@@ -853,29 +859,29 @@ A `SkillRef` is the name of a folder directly under the skills library. `mcpServ
 - A run starts a step's visit at most fix rounds plus one times. The handoff to the visit past that records it unstarted and ends the run `failed` with `fix_rounds`, so a review loop always ends, and a retry starts at that visit with its note.
 - A handoff is written once, in the commit that opens the next visit or ends the run. A restart, a retry, or a second server never writes it twice.
 - Every step visit counts as the run it belongs to: the run holds one slot towards the factory's limits while any visit is running or waiting.
-- Every step visit has the same folder access, sandbox, permissions, and network deny as the run. A review agent works in the same worktree and never pushes.
+- Every step visit has the same folder access, sandbox, permissions, and network deny as the run. A review bot works in the same worktree and never pushes.
 - A step visit that a restart interrupted ends the run `failed` with `interrupted`. Nothing restarts by itself. A retry carries on from the last handoff.
 - Each run works in its own git worktree and branch. Two runs never share a checkout.
 - A run starts `running` and ends `succeeded` or `failed` once. An ended run never changes.
 - A run that is `running` when the server stops ends `failed` with the reason `interrupted` when the server starts again. A run that is `waiting` stays `waiting`.
-- When the agent finishes, Honeypot commits whatever it left uncommitted, as one commit on the run's branch. A failed run commits nothing, and its worktree keeps the changes.
-- A run never pushes, and it never changes the repo's default branch. Its agent never holds a GitHub credential.
+- When the bot finishes, Honeypot commits whatever it left uncommitted, as one commit on the run's branch. A failed run commits nothing, and its worktree keeps the changes.
+- A run never pushes, and it never changes the repo's default branch. Its bot never holds a GitHub credential.
 - After a factory run succeeds, Honeypot pushes the commit the run recorded as `head` to the run's own branch on GitHub, and nothing else. It never force-pushes, so a branch on GitHub that holds other commits stays as it is and the pull request fails at `push`. It then opens one pull request into the default branch, unless one from that branch already exists, open or not.
-- A finished factory task has at most one pull request. A restart, a retry, or a second server never opens a second one, and a failed push or pull request never runs the agent again.
+- A finished factory task has at most one pull request. A restart, a retry, or a second server never opens a second one, and a failed push or pull request never runs the bot again.
 - Honeypot never merges, closes, or comments on a pull request or an issue. Merging the pull request closes the issue on GitHub, and the next sync moves the task to `done`.
 - A run on a local repo fetches the folder's default branch into Honeypot's own clone, so it starts from the last commit and never sees uncommitted changes. Honeypot never writes to the folder.
 - A chat runs at most one turn at a time. Sending a message while the chat is `running` or `waiting` fails with a conflict error.
 - A chat that names a `repo` also names its `projectId`, and that repo belongs to the project.
 - A chat on a local repo reads the folder and runs `git status`, `git diff`, and `git log` on it. It never writes to the folder.
-- An agent in a chat writes only the chat's own working folder. It reads that folder and its project's local repo folder.
-- An agent in a run reads and writes only the run's worktree. Its git commands also write what a commit on the run's branch needs in Honeypot's clone of the repo.
-- No agent reads or writes another project's folder, another chat's or run's folder, Honeypot's database, or the rest of the home folder. This holds for its file tools, its commands and their child processes, symlinks, and `..` paths.
-- An agent's commands run only in the operating system's sandbox. When the sandbox cannot start, the run or the chat fails and says why.
-- Honeypot's commit of a run uses Honeypot's own clone and config, whatever the agent left in the worktree.
+- A bot in a chat writes only the chat's own working folder. It reads that folder and its project's local repo folder.
+- A bot in a run reads and writes only the run's worktree. Its git commands also write what a commit on the run's branch needs in Honeypot's clone of the repo.
+- No bot reads or writes another project's folder, another chat's or run's folder, Honeypot's database, or the rest of the home folder. This holds for its file tools, its commands and their child processes, symlinks, and `..` paths.
+- A bot's commands run only in the operating system's sandbox. When the sandbox cannot start, the run or the chat fails and says why.
+- Honeypot's commit of a run uses Honeypot's own clone and config, whatever the bot left in the worktree.
 - A chat that is `running` when the server stops becomes `failed` when the server starts again, and its streaming message becomes `stopped`. A chat that is `waiting` stays `waiting`.
-- Every tool call of an agent passes the permission check before it runs. When the check fails, the call does not run.
+- Every tool call of a bot passes the permission check before it runs. When the check fails, the call does not run.
 - The check reads, in order: the fixed limits, a deny rule, a kind or tool set to Deny, an allow rule, then the kind's level. The first that matches decides.
-- The network level is Deny for every subject and cannot be changed. No level, rule, or approval widens an agent's folders or its sandbox.
+- The network level is Deny for every subject and cannot be changed. No level, rule, or approval widens a bot's folders or its sandbox.
 - A command with several parts runs without asking only when every part is allowed, and is denied when any part is.
 - A request waits until a person answers it or its chat or run stops. Waiting never becomes Allow, and no request times out.
 - The first answer to a request wins. A later answer fails with a conflict error.
@@ -883,12 +889,12 @@ A `SkillRef` is the name of a folder directly under the skills library. `mcpServ
 - When the server stops while an allowed action runs, its run or chat fails and says that nobody knows whether the action finished. Honeypot does not run it again.
 - A new rule answers its subject's waiting requests that it covers. A level moved to Deny denies the ones it covers, and a level moved to Allow leaves them waiting.
 - A risky action offers no rule to save.
-- An agent asks a question only through the `ask_owner` tool, in a run or in a chat. It skips the levels and rules: it always waits for the owner, and nothing answers it but the owner, through the API. A subagent cannot ask.
+- A bot asks a question only through the `ask_owner` tool, in a run or in a chat. It skips the levels and rules: it always waits for the owner, and nothing answers it but the owner, through the API. A subagent cannot ask.
 - A question waits until the owner answers or cancels it, or its chat or run stops, which withdraws it. It never times out, and a restart leaves it waiting.
 - The first answer or cancel wins. A later one, or one for a question that no longer waits, fails with a conflict error. An option must be one of the question's, and written text needs a question that allows it.
-- An answer reaches the agent once, as the result of its `ask_owner` call, which the session makes again when it carries on. The result holds only the owner's answer, or words that say no answer is coming after a cancel.
+- An answer reaches the bot once, as the result of its `ask_owner` call, which the session makes again when it carries on. The result holds only the owner's answer, or words that say no answer is coming after a cancel.
 - A chat or run waits on one request or question at a time. A run that waits on a question is `waiting`, and a factory shows its task as waiting on you.
-- Deleting an agent drops its levels and rules. Its requests and decisions stay.
+- Deleting a bot drops its levels and rules. Its requests and decisions stay.
 - Honeypot reads a local repo's origin when the repo is added and at the start of every issue sync of a board that links its project. The read asks Git for the folder's remotes. It runs no hook, contacts no remote, and writes nothing to the folder.
 - A board links at least one project, and each project at most once. A project may be on a board when none of its repos names a GitHub repo, and nothing syncs from it. The board says why for each local repo.
 - A board shows every task of its projects whose GitHub repo the project still has, as a GitHub repo or as the origin of a local repo. When a local repo's origin changes, the tasks of the old GitHub repo leave the board and stay stored, so they return with their assignments when the origin names that repo again. Deleting a board deletes no task.
@@ -902,9 +908,9 @@ A `SkillRef` is the name of a folder directly under the skills library. `mcpServ
 - A task never leaves a board because of GitHub. A closed issue keeps its task. An issue that GitHub no longer shows keeps its task, with the labels it last had.
 - A sync with no change on GitHub changes no task, except that it clears `synced`.
 - One repo that fails to sync keeps its tasks as they were and does not stop the other repos.
-- A person assigns a task to one agent, changes the assignment, or clears it. The assignment belongs to the task, so every board shows the same one. Assigning records who did it and when. It starts no run by itself: a factory that is on starts one when the task is eligible.
-- No sync changes an assignment, also when the issue closes or is gone. Deleting the agent keeps the task and leaves it unassigned.
-- An agent in a chat or a run reaches only the tasks of that chat's or run's project. It can list them and read one, with the column on each board that links the project, and it can list the tasks assigned to it. It cannot change a task.
+- A person assigns a task to one bot, changes the assignment, or clears it. The assignment belongs to the task, so every board shows the same one. Assigning records who did it and when. It starts no run by itself: a factory that is on starts one when the task is eligible.
+- No sync changes an assignment, also when the issue closes or is gone. Deleting the bot keeps the task and leaves it unassigned.
+- A bot in a chat or a run reaches only the tasks of that chat's or run's project. It can list them and read one, with the column on each board that links the project, and it can list the tasks assigned to it. It cannot change a task.
 - A board has at most one factory. Deleting the board deletes its factory. A new factory starts off.
 - Pickup starts a run only for an eligible task of a factory that is on, and only while the factory's live runs and every factory's live runs are below their limits. A waiting run counts towards both limits.
 - Pickup reads every factory, task, and run from the database each time. It claims a task by inserting its run in the same commit that read the queue, so a task never gets two factory runs at once, even with two servers on one database.
@@ -924,11 +930,11 @@ A `SkillRef` is the name of a folder directly under the skills library. `mcpServ
 - When a project has one GitHub repo twice, as a GitHub repo and as the origin of a local repo, a factory run works in the GitHub repo.
 - A factory run has the same folder access, sandbox, and network deny as a run started by hand. Its factory's trust profile chooses whether non-deny `edit` and `command` levels ask or allow while working for that factory; fixed limits, explicit Deny levels, and saved rules still apply, and chats and plain runs are unaffected.
 - While a factory is on, the server syncs its board on the timed sync. Pause all does not stop it. The sync still only reads GitHub.
-- The companion is an agent picked in settings (using its profile and memory), or a fallback profile when none is picked. Deleting that agent clears the companion agent setting.
+- The companion is a bot picked in settings (using its profile and memory), or a fallback profile when none is picked. Deleting that bot clears the companion bot setting.
 - Companion read tools run without asking and mark GitHub issue text and run transcript text as written outside Honeypot. Companion action tools (`create_task`, `assign_task`, `set_task_playbook`, `start_task`, `cancel_run`, `retry_task`, `set_factory_enabled`, `set_pause_all`) start at Ask for the `companion` permission subject, are changeable in permission settings, and only run after an owner confirms a confirm card (or sets that tool's level to Allow). Nothing in an issue, tool output, or companion prose can confirm an action.
 - Every companion confirm, decline, withdrawal, execution, and failure is recorded in the event log as `companion.action` and shown in the companion's action history.
-- Creating a task through the companion (or `POST /api/tasks`) opens a GitHub issue on the project's GitHub repo through Honeypot's server write path (the agent never holds the token) and syncs it into Honeypot.
+- Creating a task through the companion (or `POST /api/tasks`) opens a GitHub issue on the project's GitHub repo through Honeypot's server write path (the bot never holds the token) and syncs it into Honeypot.
 - Starting a task through the companion (or `POST /api/factories/:factoryId/tasks/:taskId/start`) counts as the owner's own act so it does not need the `ready` label, preserves an existing owner playbook override, places the task at the front of its factory's queue, and claims a run through pickup's single-commit claim path so factory limits, global limits, pause all, and the daily budget still apply.
-- Every agent session (hand-started run, factory workflow step visit, chat turn, companion chat turn, and curator pass) resolves its requested model in order: the agent's `model`, then `AppSettings.defaultModel`, then unset (the Claude Agent SDK default). Companion chats use the picked companion agent's `model` when one is chosen.
+- Every bot session (hand-started run, factory workflow step visit, chat turn, companion chat turn, and curator pass) resolves its requested model in order: the bot's `model`, then `AppSettings.defaultModel`, then unset (the Claude Agent SDK default). Companion chats use the picked companion bot's `model` when one is chosen.
 - When a saved model is unavailable at session start, the runtime falls back to the app-wide default (if available) or the SDK default instead of failing the session. For runs, Honeypot records a `run.model.fallback` event in the event log and shows it on the run.
-- Each run, step visit, assistant chat message, and curator pass records the actual model reported by the runtime. Companion read tools (`list_agents`, `get_run`) report models; no companion action changes an agent's model or `AppSettings.defaultModel`.
+- Each run, step visit, assistant chat message, and curator pass records the actual model reported by the runtime. Companion read tools (`list_bots`, `get_run`) report models; no companion action changes a bot's model or `AppSettings.defaultModel`.

@@ -3,8 +3,8 @@ import { and, asc, desc, eq, exists, inArray, sql } from "drizzle-orm";
 import type { Database, Reader, Tx } from "../../db.ts";
 import type { ServerEvent } from "../../events.ts";
 import { ApiError, notFound } from "../../http.ts";
-import type { AgentId } from "../agents/model.ts";
-import { agents } from "../agents/schema.ts";
+import type { BotId } from "../bots/model.ts";
+import { bots } from "../bots/schema.ts";
 import type { GitHub, GitHubFailure, GitHubIssue } from "../projects/github.ts";
 import {
 	type ProjectId,
@@ -64,10 +64,10 @@ export interface Boards {
 	/** The task and what each sync did to it, oldest first. */
 	task(id: TaskId): { task: Task; activity: TaskActivity[] };
 	/**
-	 * Assigns the task to an agent, or to none with `null`, and records who did it and when. It changes nothing
-	 * else, starts no run, and never writes to GitHub. Throws `not_found` for an agent that does not exist.
+	 * Assigns the task to a bot, or to none with `null`, and records who did it and when. It changes nothing
+	 * else, starts no run, and never writes to GitHub. Throws `not_found` for a bot that does not exist.
 	 */
-	assign(id: TaskId, agentId: AgentId | null): Task;
+	assign(id: TaskId, botId: BotId | null): Task;
 	/** The tasks of one project, each with its column on every board that links the project. */
 	projectTasks(projectId: ProjectId): ProjectTask[];
 	/** The label names on the tasks of these projects, once each ignoring case, in order. */
@@ -98,7 +98,7 @@ type RepoOutcome =
 	| { readonly ok: false; readonly failure: GitHubFailure };
 
 type TaskRow = typeof tasks.$inferSelect;
-type AgentName = { readonly name: string } | null;
+type BotName = { readonly name: string } | null;
 
 const rowid = sql`rowid`;
 /** The GitHub repo a project's repo gets its issues from: itself, or the one a local repo's origin names. Null when it has none. */
@@ -294,9 +294,9 @@ export function createBoards(deps: {
 
 	const tasksOf = (projectIds: readonly ProjectId[]): Task[] =>
 		db.read
-			.select({ task: tasks, agent: { name: agents.name } })
+			.select({ task: tasks, bot: { name: bots.name } })
 			.from(tasks)
-			.leftJoin(agents, eq(agents.id, tasks.agentId))
+			.leftJoin(bots, eq(bots.id, tasks.botId))
 			.where(
 				and(
 					inArray(tasks.projectId, [...projectIds]),
@@ -320,7 +320,7 @@ export function createBoards(deps: {
 				desc(tasks.number),
 			)
 			.all()
-			.map(({ task, agent }) => toTask(task, agent));
+			.map(({ task, bot }) => toTask(task, bot));
 
 	return {
 		list() {
@@ -507,9 +507,9 @@ export function createBoards(deps: {
 				}
 			}
 			let createdRow = db.read
-				.select({ task: tasks, agent: { name: agents.name } })
+				.select({ task: tasks, bot: { name: bots.name } })
 				.from(tasks)
-				.leftJoin(agents, eq(agents.id, tasks.agentId))
+				.leftJoin(bots, eq(bots.id, tasks.botId))
 				.where(
 					and(
 						eq(tasks.projectId, input.projectId),
@@ -524,9 +524,9 @@ export function createBoards(deps: {
 					importOpenedIssue(tx, githubKey, opened.value, linkedBoards),
 				);
 				createdRow = db.read
-					.select({ task: tasks, agent: { name: agents.name } })
+					.select({ task: tasks, bot: { name: bots.name } })
 					.from(tasks)
-					.leftJoin(agents, eq(agents.id, tasks.agentId))
+					.leftJoin(bots, eq(bots.id, tasks.botId))
 					.where(
 						and(
 							eq(tasks.projectId, input.projectId),
@@ -542,13 +542,13 @@ export function createBoards(deps: {
 					message: `opened ${githubKey}#${opened.value.number} on GitHub, but syncing did not import it`,
 				});
 			}
-			return toTask(createdRow.task, createdRow.agent);
+			return toTask(createdRow.task, createdRow.bot);
 		},
 
 		task(id) {
-			const { row, agent } = requireTask(db.read, id);
+			const { row, bot } = requireTask(db.read, id);
 			return {
-				task: toTask(row, agent),
+				task: toTask(row, bot),
 				activity: db.read
 					.select()
 					.from(taskEvents)
@@ -559,34 +559,34 @@ export function createBoards(deps: {
 			};
 		},
 
-		assign(id, agentId) {
+		assign(id, botId) {
 			db.commit((tx) => {
-				const { row, agent: before } = requireTask(tx, id);
-				if (row.agentId === agentId) return { value: undefined, events: [] };
+				const { row, bot: before } = requireTask(tx, id);
+				if (row.botId === botId) return { value: undefined, events: [] };
 				const after =
-					agentId === null
+					botId === null
 						? undefined
 						: tx
-								.select({ id: agents.id, name: agents.name })
-								.from(agents)
-								.where(eq(agents.id, agentId))
+								.select({ id: bots.id, name: bots.name })
+								.from(bots)
+								.where(eq(bots.id, botId))
 								.get();
-				if (agentId !== null && !after) {
-					throw new ApiError(notFound("agent").error);
+				if (botId !== null && !after) {
+					throw new ApiError(notFound("bot").error);
 				}
-				tx.update(tasks).set({ agentId }).where(eq(tasks.id, id)).run();
+				tx.update(tasks).set({ botId }).where(eq(tasks.id, id)).run();
 				const at = new Date().toISOString();
 				const by = { kind: "person" };
 				tx.insert(taskEvents)
 					.values(
 						after
-							? { taskId: id, at, kind: "assigned", data: { agent: after, by } }
+							? { taskId: id, at, kind: "assigned", data: { bot: after, by } }
 							: {
 									taskId: id,
 									at,
 									kind: "unassigned",
 									data: {
-										agent: { id: row.agentId, name: before?.name ?? "" },
+										bot: { id: row.botId, name: before?.name ?? "" },
 										by,
 									},
 								},
@@ -599,13 +599,13 @@ export function createBoards(deps: {
 							type: "task.assigned",
 							taskId: id,
 							projectId: row.projectId,
-							...(agentId === null ? {} : { agentId }),
+							...(botId === null ? {} : { botId }),
 						},
 					],
 				};
 			});
-			const { row, agent } = requireTask(db.read, id);
-			return toTask(row, agent);
+			const { row, bot } = requireTask(db.read, id);
+			return toTask(row, bot);
 		},
 
 		projectTasks(projectId) {
@@ -884,21 +884,18 @@ function requireBoard(read: Reader, id: BoardId) {
 	return row;
 }
 
-function requireTask(
-	read: Reader,
-	id: TaskId,
-): { row: TaskRow; agent: AgentName } {
+function requireTask(read: Reader, id: TaskId): { row: TaskRow; bot: BotName } {
 	const found = read
-		.select({ row: tasks, agent: { name: agents.name } })
+		.select({ row: tasks, bot: { name: bots.name } })
 		.from(tasks)
-		.leftJoin(agents, eq(agents.id, tasks.agentId))
+		.leftJoin(bots, eq(bots.id, tasks.botId))
 		.where(eq(tasks.id, id))
 		.get();
 	if (!found) throw new ApiError(notFound("task").error);
 	return found;
 }
 
-function toTask(row: TaskRow, agent: AgentName): Task {
+function toTask(row: TaskRow, bot: BotName): Task {
 	const slash = row.repoKey.indexOf("/");
 	return {
 		id: row.id,
@@ -916,8 +913,8 @@ function toTask(row: TaskRow, agent: AgentName): Task {
 		body: row.body,
 		labels: row.labels,
 		assignees: row.assignees,
-		...(row.agentId !== null && agent
-			? { agent: { id: row.agentId, name: agent.name } }
+		...(row.botId !== null && bot
+			? { bot: { id: row.botId, name: bot.name } }
 			: {}),
 		...(row.synced === null ? {} : { synced: row.synced }),
 		updatedAt: row.updatedAt,

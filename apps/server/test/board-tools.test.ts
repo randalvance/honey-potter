@@ -47,15 +47,15 @@ async function serve() {
 	const apiProject = await project("API", "acme/api");
 	const webProject = await project("Web", "acme/web");
 	const unlinked = await project("Docs", "acme/docs");
-	const agent = async (name: string) => {
-		const response = await api.agents.$post({
+	const bot = async (name: string) => {
+		const response = await api.bots.$post({
 			json: { name, profile: { systemPrompt: "", skills: [], mcpServers: {} } },
 		});
 		if (response.status !== 201) throw new Error(`agent ${response.status}`);
-		return (await response.json()).agent;
+		return (await response.json()).bot;
 	};
-	const scout = await agent("Scout");
-	const builder = await agent("Builder");
+	const scout = await bot("Scout");
+	const builder = await bot("Builder");
 	const none: StatusLabels = {
 		backlog: [],
 		ready: [],
@@ -86,12 +86,12 @@ async function serve() {
 	if (read.status !== 200) throw new Error(`board ${read.status}`);
 	for (const task of (await read.json()).tasks) {
 		const name = `${task.issue.repo.name}#${task.issue.number}`;
-		const agentId =
+		const botId =
 			name === "api#2" ? scout.id : name === "web#1" ? builder.id : undefined;
-		if (agentId === undefined) continue;
-		await api.tasks[":taskId"].agent.$put({
+		if (botId === undefined) continue;
+		await api.tasks[":taskId"].bot.$put({
 			param: { taskId: task.id },
-			json: { agentId },
+			json: { botId },
 		});
 	}
 	return { server, api, apiProject, webProject, unlinked, scout, builder };
@@ -149,7 +149,7 @@ const apiOne = {
 	title: "Api one",
 	labels: ["bug"],
 	assignees: [],
-	agent: null,
+	bot: null,
 	assigned_to_you: false,
 };
 const apiTwo = {
@@ -162,14 +162,14 @@ const apiTwo = {
 	title: "Api two",
 	labels: ["status: ready"],
 	assignees: ["mira"],
-	agent: "Scout",
+	bot: "Scout",
 	assigned_to_you: true,
 };
 
 test("an agent in a chat on a linked project lists and reads only that project's tasks, with each board's column and issue text as data", async () => {
 	const served = await serve();
 	const [list, ready, review, mine, read] = await chat(served, {
-		agent: { kind: "agent", agentId: served.scout.id },
+		bot: { kind: "bot", botId: served.scout.id },
 		projectId: served.apiProject.id,
 		message: [
 			"tool list_tasks {}",
@@ -209,7 +209,7 @@ test("an agent in a chat on a linked project lists and reads only that project's
 test("an agent cannot reach a task of another project on the same board, and has no tool that changes a task", async () => {
 	const served = await serve();
 	const calls = await chat(served, {
-		agent: { kind: "agent", agentId: served.builder.id },
+		bot: { kind: "bot", botId: served.builder.id },
 		projectId: served.apiProject.id,
 		message: [
 			'tool get_task {"task":"acme/web#1"}',
@@ -249,7 +249,7 @@ test("a chat with no project, or on a project that no board links, gets no board
 	const served = await serve();
 	for (const scope of [{}, { projectId: served.unlinked.id }]) {
 		const [call] = await chat(served, {
-			agent: { kind: "agent", agentId: served.scout.id },
+			bot: { kind: "bot", botId: served.scout.id },
 			...scope,
 			message: "tool list_tasks {}",
 		});
@@ -268,7 +268,7 @@ test("the companion in a chat and an agent in a run read their project's tasks",
 		message: 'tool list_tasks {}\ntool list_tasks {"assigned_to_you":true}',
 	});
 	expect(json(companion?.output).tasks).toMatchObject([
-		{ task: "acme/web#1", agent: "Builder", assigned_to_you: false },
+		{ task: "acme/web#1", bot: "Builder", assigned_to_you: false },
 	]);
 	expect(json(own?.output).tasks, "no task is the companion's").toEqual([]);
 
@@ -276,7 +276,7 @@ test("the companion in a chat and an agent in a run read their project's tasks",
 	const started = await api.runs.$post({
 		json: {
 			projectId: served.apiProject.id,
-			agentId: served.scout.id,
+			botId: served.scout.id,
 			repo: "acme/api",
 			brief: 'tool list_tasks {"assigned_to_you":true}',
 		},

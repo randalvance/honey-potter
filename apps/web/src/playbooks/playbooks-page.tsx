@@ -387,8 +387,8 @@ function PlaybookEditorDialog({
 							</h3>
 							<p className="text-xs text-muted-foreground">
 								Briefs are written by you in Honeypot and handed to each step's
-								agent on top of the task brief. GitHub issue text stays marked
-								as written outside Honeypot.
+								bot on top of the task brief. GitHub issue text stays marked as
+								written outside Honeypot.
 							</p>
 						</div>
 

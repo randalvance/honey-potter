@@ -123,6 +123,94 @@ const workflowColumns: Record<string, Record<string, unknown>> = {
 	},
 };
 
+/**
+ * Reads `table` from either a pre-0026 or post-0026 database, projecting post-0026 bot table/column
+ * renames back to their pre-0026 shape while asserting every newly added column has its expected default.
+ */
+function readTableAsPreBots(
+	db: BetterSqlite3.Database,
+	table: string,
+): unknown[] {
+	const hasTable = (name: string) =>
+		db
+			.prepare("select 1 from sqlite_master where type = 'table' and name = ?")
+			.get(name) !== undefined;
+	const postBots = hasTable("bots");
+	if (!postBots) {
+		return db.prepare(`select * from ${table} order by rowid`).all();
+	}
+	const actual =
+		table === "agents"
+			? "bots"
+			: table === "factory_step_agents"
+				? "factory_step_bots"
+				: table;
+	const rows = db
+		.prepare(`select * from ${actual} order by rowid`)
+		.all() as Record<string, unknown>[];
+	return rows.map((row) => {
+		const next = { ...row };
+		if (table === "agents") {
+			expect(next.soul, "migrated bot.soul").toBe("");
+			expect(next.home_project_id, "migrated bot.home_project_id").toBeNull();
+			expect(next.avatar_file, "migrated bot.avatar_file").toBeNull();
+			expect(
+				next.avatar_media_type,
+				"migrated bot.avatar_media_type",
+			).toBeNull();
+			delete next.soul;
+			delete next.home_project_id;
+			delete next.avatar_file;
+			delete next.avatar_media_type;
+		}
+		if (table === "memory_notes") {
+			expect(next.source, "migrated memory_notes.source").toBe("user");
+			delete next.source;
+		}
+		if ("bot_id" in next) {
+			next.agent_id = next.bot_id;
+			delete next.bot_id;
+		}
+		if ("bot_name" in next) {
+			next.agent_name = next.bot_name;
+			delete next.bot_name;
+		}
+		if (table === "chats" && "bot_kind" in next) {
+			next.agent_kind = next.bot_kind === "bot" ? "agent" : next.bot_kind;
+			delete next.bot_kind;
+		}
+		if (table === "factories" && next.trust_profile === "bot") {
+			next.trust_profile = "agent";
+		}
+		if (
+			table === "task_events" &&
+			(next.kind === "assigned" || next.kind === "unassigned") &&
+			typeof next.data === "string"
+		) {
+			const parsed = JSON.parse(next.data) as Record<string, unknown>;
+			if ("bot" in parsed) {
+				const { bot, ...rest } = parsed;
+				next.data = JSON.stringify({ agent: bot, ...rest });
+			}
+		}
+		if (table === "events" && typeof next.data === "string") {
+			const parsed = JSON.parse(next.data) as Record<string, unknown>;
+			if (next.type === "bot.changed") {
+				next.type = "agent.changed";
+				next.data = JSON.stringify({ agentId: parsed.botId });
+			} else if (
+				(next.type === "run.step.started" || next.type === "task.assigned") &&
+				"botId" in parsed
+			) {
+				parsed.agentId = parsed.botId;
+				delete parsed.botId;
+				next.data = JSON.stringify(parsed);
+			}
+		}
+		return next;
+	});
+}
+
 /** The rows without the workflows migration's columns, once each holds the value an old row gets. */
 function withoutWorkflowColumns(table: string, rows: unknown[]): unknown[] {
 	const added = workflowColumns[table] ?? {};
@@ -302,26 +390,33 @@ test("minions, their memory, runs, chats, and events stored before the rename re
 		return await answered.json();
 	};
 
-	expect(await ok(api.agents[":agentId"].$get({ param: { agentId } }))).toEqual(
-		{
-			agent: {
-				id: agentId,
-				name: "Scout",
-				profile,
-				memory: [
-					{ id: noteId, name: "conventions", body: "Tabs.", updatedAt: at },
-				],
-			},
+	expect(
+		await ok(api.bots[":botId"].$get({ param: { botId: agentId } })),
+	).toEqual({
+		bot: {
+			id: agentId,
+			name: "Scout",
+			soul: "",
+			profile,
+			memory: [
+				{
+					id: noteId,
+					name: "conventions",
+					body: "Tabs.",
+					source: "user",
+					updatedAt: at,
+				},
+			],
 		},
-	);
+	});
 	expect(await ok(api.runs[":runId"].$get({ param: { runId } }))).toMatchObject(
-		{ run: { agent: { id: agentId, name: "Scout" } } },
+		{ run: { bot: { id: agentId, name: "Scout" } } },
 	);
 	const agentChat = await ok(
 		api.chats[":chatId"].$get({ param: { chatId: agentChatId } }),
 	);
 	expect(agentChat).toMatchObject({
-		chat: { agent: { kind: "agent", agentId, name: "Scout" } },
+		chat: { bot: { kind: "bot", botId: agentId, name: "Scout" } },
 		messages: [
 			{ role: "user", parts: [{ kind: "text", text: "first" }] },
 			{ role: "assistant", parts: [{ kind: "text", text: "second" }] },
@@ -330,15 +425,15 @@ test("minions, their memory, runs, chats, and events stored before the rename re
 	expect(
 		await ok(api.chats[":chatId"].$get({ param: { chatId: companionChatId } })),
 	).toMatchObject({
-		chat: { agent: { kind: "companion" } },
+		chat: { bot: { kind: "companion" } },
 		messages: [{ parts: [{ kind: "text", text: "hello" }] }],
 	});
 	expect(await readEvents(server.url, { after: 0, count: 1 })).toMatchObject([
-		{ type: "agent.changed", agentId, seq: 1, at },
+		{ type: "bot.changed", botId: agentId, seq: 1, at },
 	]);
 
-	const note = await api.agents[":agentId"].memory.$post({
-		param: { agentId },
+	const note = await api.bots[":botId"].memory.$post({
+		param: { botId: agentId },
 		json: { name: "Conventions", body: "Spaces." },
 	});
 	expect(note.status, "a migrated note name is still taken").toBe(409);
@@ -418,10 +513,7 @@ test("every row stored before boards existed is still there after the upgrade, a
 		Object.fromEntries(
 			tables.map((table) => [
 				table,
-				withoutWorkflowColumns(
-					table,
-					db.prepare(`select * from ${table} order by rowid`).all(),
-				),
+				withoutWorkflowColumns(table, readTableAsPreBots(db, table)),
 			]),
 		);
 	const before = dump(old);
@@ -550,10 +642,7 @@ test("a board saved on a local project before origins were read keeps its rows a
 	const tables = ["projects", "project_repos", "boards", "board_projects"];
 	const dump = (db: BetterSqlite3.Database) =>
 		tables.map((table) =>
-			withoutWorkflowColumns(
-				table,
-				db.prepare(`select * from ${table} order by rowid`).all(),
-			),
+			withoutWorkflowColumns(table, readTableAsPreBots(db, table)),
 		);
 	const before = dump(old);
 	old.close();
@@ -665,10 +754,7 @@ test("every row stored before permissions existed is still there after the upgra
 		Object.fromEntries(
 			tables.map((table) => [
 				table,
-				withoutWorkflowColumns(
-					table,
-					db.prepare(`select * from ${table} order by rowid`).all(),
-				),
+				withoutWorkflowColumns(table, readTableAsPreBots(db, table)),
 			]),
 		);
 	const before = dump(old);
@@ -922,10 +1008,7 @@ test("every row in every table stored before factories existed is still there af
 		Object.fromEntries(
 			tables.map((table) => [
 				table,
-				withoutWorkflowColumns(
-					table,
-					db.prepare(`select * from ${table} order by rowid`).all(),
-				),
+				withoutWorkflowColumns(table, readTableAsPreBots(db, table)),
 			]),
 		);
 	const before = dump(old);
@@ -993,7 +1076,7 @@ test("every row in every table stored before factories existed is still there af
 				(run) => run.task?.id === ids.task,
 			);
 			expect(started).toMatchObject({
-				agent: { id: ids.agent, name: "Scout" },
+				bot: { id: ids.agent, name: "Scout" },
 				task: { factoryId: factory.id },
 				state: { kind: "succeeded" },
 			});
@@ -1125,10 +1208,7 @@ test("every factory row stored before queue order and Pause all existed is still
 		Object.fromEntries(
 			tables.map((table) => [
 				table,
-				withoutWorkflowColumns(
-					table,
-					db.prepare(`select * from ${table} order by rowid`).all(),
-				),
+				withoutWorkflowColumns(table, readTableAsPreBots(db, table)),
 			]),
 		);
 	const before = dump(old);
@@ -1306,10 +1386,7 @@ test("every row stored before pull requests existed is still there after the upg
 		Object.fromEntries(
 			tables.map((table) => [
 				table,
-				withoutWorkflowColumns(
-					table,
-					db.prepare(`select * from ${table} order by rowid`).all(),
-				),
+				withoutWorkflowColumns(table, readTableAsPreBots(db, table)),
 			]),
 		);
 	const before = dump(old);
@@ -1509,10 +1586,7 @@ test("every row stored before workflows existed is still there after the upgrade
 		Object.fromEntries(
 			tables.map((table) => [
 				table,
-				withoutWorkflowColumns(
-					table,
-					db.prepare(`select * from ${table} order by rowid`).all(),
-				),
+				withoutWorkflowColumns(table, readTableAsPreBots(db, table)),
 			]),
 		);
 	const before = dump(old);
@@ -1551,7 +1625,7 @@ test("every row stored before workflows existed is still there after the upgrade
 		return (await read.json()).factory;
 	};
 	const factory = await detail();
-	expect(factory).toMatchObject({ fixRounds: 2, stepAgents: {} });
+	expect(factory).toMatchObject({ fixRounds: 2, stepBots: {} });
 	const finished = factory.tasks.find(
 		(entry) => entry.task.id === ids.finishedTask,
 	);
@@ -1706,10 +1780,7 @@ test("every row stored before questions existed is still there after the upgrade
 		Object.fromEntries(
 			tables.map((table) => [
 				table,
-				withoutProjectPackageColumns(
-					table,
-					db.prepare(`select * from ${table} order by rowid`).all(),
-				),
+				withoutProjectPackageColumns(table, readTableAsPreBots(db, table)),
 			]),
 		);
 	const before = dump(old);
@@ -1891,10 +1962,7 @@ test("every factory row stored before the curator existed is still there after t
 		Object.fromEntries(
 			tables.map((table) => [
 				table,
-				withoutProjectPackageColumns(
-					table,
-					db.prepare(`select * from ${table} order by rowid`).all(),
-				),
+				withoutProjectPackageColumns(table, readTableAsPreBots(db, table)),
 			]),
 		);
 	const before = dump(old);
@@ -1957,9 +2025,9 @@ test("every factory row stored before the curator existed is still there after t
 	const factory = await read();
 	expect(factory.curator, "the curator starts off").toBeUndefined();
 	expect(factory.fixRounds).toBe(3);
-	expect(Object.values(factory.stepAgents).map((agent) => agent?.name)).toEqual(
-		["Critic"],
-	);
+	expect(Object.values(factory.stepBots).map((bot) => bot?.name)).toEqual([
+		"Critic",
+	]);
 	expect(
 		factory.tasks.map((entry) => [
 			entry.task.issue.number,
@@ -1971,7 +2039,7 @@ test("every factory row stored before the curator existed is still there after t
 		[32, false],
 	]);
 
-	const created = await api.agents.$post({
+	const created = await api.bots.$post({
 		json: {
 			name: "Clerk",
 			profile: {
@@ -1982,10 +2050,10 @@ test("every factory row stored before the curator existed is still there after t
 		},
 	});
 	if (created.status !== 201) throw new Error("expected 201");
-	const { agent } = await created.json();
+	const { bot } = await created.json();
 	const saved = await api.factories[":factoryId"].$put({
 		param: { factoryId: ids.factory },
-		json: { curator: { agentId: agent.id, everyMinutes: 30 } },
+		json: { curator: { botId: bot.id, everyMinutes: 30 } },
 	});
 	expect(saved.status).toBe(200);
 	const curated = await vi.waitFor(
@@ -2130,10 +2198,7 @@ test("every row stored before playbooks existed is still there after the upgrade
 		Object.fromEntries(
 			tables.map((table) => [
 				table,
-				withoutProjectPackageColumns(
-					table,
-					db.prepare(`select * from ${table} order by rowid`).all(),
-				),
+				withoutProjectPackageColumns(table, readTableAsPreBots(db, table)),
 			]),
 		);
 	const before = dump(old);
@@ -2329,10 +2394,7 @@ test("every row stored before playbook selection existed is still there after 00
 		Object.fromEntries(
 			tables.map((table) => [
 				table,
-				withoutProjectPackageColumns(
-					table,
-					db.prepare(`select * from ${table} order by rowid`).all(),
-				),
+				withoutProjectPackageColumns(table, readTableAsPreBots(db, table)),
 			]),
 		);
 	const before = dump(old);
@@ -2526,10 +2588,7 @@ test("every row stored before 0025_agent_models survives the upgrade with Defaul
 	];
 	const rawDump = (db: BetterSqlite3.Database) =>
 		Object.fromEntries(
-			tables.map((table) => [
-				table,
-				db.prepare(`select * from ${table} order by rowid`).all(),
-			]),
+			tables.map((table) => [table, readTableAsPreBots(db, table)]),
 		);
 	const before = rawDump(old);
 	old.close();
@@ -2561,25 +2620,25 @@ test("every row stored before 0025_agent_models survives the upgrade with Defaul
 	expect(upgraded.pragma("foreign_key_check")).toEqual([]);
 
 	const api1 = hc<AppType>(first.url.href).api;
-	const agentRes = await api1.agents[":agentId"].$get({
-		param: { agentId: ids.agent },
+	const botRes = await api1.bots[":botId"].$get({
+		param: { botId: ids.agent },
 	});
-	expect(agentRes.status).toBe(200);
-	if (agentRes.status !== 200) return;
-	const { agent } = await agentRes.json();
-	expect(agent.name).toBe("Scout");
-	expect(agent.model).toBeUndefined();
+	expect(botRes.status).toBe(200);
+	if (botRes.status !== 200) return;
+	const { bot } = await botRes.json();
+	expect(bot.name).toBe("Scout");
+	expect(bot.model).toBeUndefined();
 
 	const settingsRes = await api1.settings.$get();
 	expect(settingsRes.status).toBe(200);
 	if (settingsRes.status !== 200) return;
 	expect(await settingsRes.json()).toEqual({ settings: {} });
 
-	const updateAgent = await api1.agents[":agentId"].$put({
-		param: { agentId: ids.agent },
-		json: { name: "Scout", model: "sonnet", profile: agent.profile },
+	const updateBot = await api1.bots[":botId"].$put({
+		param: { botId: ids.agent },
+		json: { name: "Scout", model: "sonnet", profile: bot.profile },
 	});
-	expect(updateAgent.status).toBe(200);
+	expect(updateBot.status).toBe(200);
 	await first.stop();
 
 	const second = await startFresh(dbPath, {
@@ -2587,10 +2646,276 @@ test("every row stored before 0025_agent_models survives the upgrade with Defaul
 		runtime: { kind: "stub" },
 	});
 	const api2 = hc<AppType>(second.url.href).api;
-	const afterRestart = await api2.agents[":agentId"].$get({
-		param: { agentId: ids.agent },
+	const afterRestart = await api2.bots[":botId"].$get({
+		param: { botId: ids.agent },
 	});
 	expect(afterRestart.status).toBe(200);
 	if (afterRestart.status !== 200) return;
-	expect((await afterRestart.json()).agent.model).toBe("sonnet");
+	expect((await afterRestart.json()).bot.model).toBe("sonnet");
+});
+
+test("every row stored at 0025_agent_models survives migration 0026_bots with models and chat messages intact", async () => {
+	const dbPath = tempDbPath();
+	const at = "2026-12-30T10:00:00.000Z";
+	const ids = {
+		project: randomUUID(),
+		agent: randomUUID(),
+		note: randomUUID(),
+		board: randomUUID(),
+		task: randomUUID(),
+		factory: randomUUID(),
+		run: randomUUID(),
+		chat: randomUUID(),
+		msgUser: randomUUID(),
+		msgBot: randomUUID(),
+		pass: randomUUID(),
+	};
+	const github = await startGitHubStub({
+		"acme/api": {
+			defaultBranch: "main",
+			issues: [{ number: 42, title: "Migrate safely" }],
+		},
+	});
+	onTestFinished(() => github.close());
+
+	const old = databaseAt(dbPath, "0025_agent_models");
+	const insert = (sql: string, ...params: unknown[]) =>
+		old.prepare(sql).run(...params);
+	insert("insert into projects (id, name) values (?, 'Checkout')", ids.project);
+	insert(
+		"insert into project_repos (project_id, kind, key, default_branch) values (?, 'github', 'acme/api', 'main')",
+		ids.project,
+	);
+	insert(
+		"insert into agents (id, name, model, profile) values (?, 'Scout', 'sonnet', ?)",
+		ids.agent,
+		JSON.stringify({
+			systemPrompt: "Keep commits small.",
+			skills: [],
+			mcpServers: {},
+		}),
+	);
+	insert(
+		"insert into companion (id, profile, agent_id) values (1, ?, ?)",
+		JSON.stringify({ systemPrompt: "", skills: [], mcpServers: {} }),
+		ids.agent,
+	);
+	insert(
+		"insert into memory_notes (id, agent_id, name, body, updated_at) values (?, ?, 'conventions', 'Use pnpm.', ?)",
+		ids.note,
+		ids.agent,
+		at,
+	);
+	insert(
+		"insert into boards (id, name, status_labels, created_at) values (?, 'Launch', ?, ?)",
+		ids.board,
+		JSON.stringify({
+			backlog: [],
+			ready: ["status: ready"],
+			in_progress: [],
+			in_review: [],
+			done: [],
+		}),
+		at,
+	);
+	insert(
+		"insert into board_projects (board_id, project_id) values (?, ?)",
+		ids.board,
+		ids.project,
+	);
+	insert(
+		`insert into tasks (id, project_id, repo_key, number, issue_url, issue_state, title, body, labels, assignees, agent_id, created_at, updated_at)
+		values (?, ?, 'acme/api', 42, 'https://github.com/acme/api/issues/42', 'open', 'Migrate safely', 'Body', '["status: ready"]', '[]', ?, ?, ?)`,
+		ids.task,
+		ids.project,
+		ids.agent,
+		at,
+		at,
+	);
+	insert(
+		"insert into task_events (task_id, at, kind, data) values (?, ?, 'assigned', ?)",
+		ids.task,
+		at,
+		JSON.stringify({
+			agent: { id: ids.agent, name: "Scout" },
+			by: { kind: "person" },
+		}),
+	);
+	insert(
+		'insert into factories (id, board_id, "on", run_limit, created_at, fix_rounds, trust_profile, default_playbook_id) values (?, ?, 0, 1, ?, 2, ?, ?)',
+		ids.factory,
+		ids.board,
+		at,
+		"agent",
+		bugFixPlaybook.id,
+	);
+	insert(
+		"insert into factory_step_agents (factory_id, step_id, agent_id) values (?, 'review', ?)",
+		ids.factory,
+		ids.agent,
+	);
+	insert(
+		"insert into factory_curators (factory_id, agent_id, every_minutes) values (?, ?, 30)",
+		ids.factory,
+		ids.agent,
+	);
+	insert(
+		`insert into runs (id, project_id, repo_kind, repo_key, repo_default_branch, agent_id, agent_name, brief, state, head, started_at, ended_at, model)
+		values (?, ?, 'github', 'acme/api', 'main', ?, 'Scout', 'Old brief', 'succeeded', 'f00d', ?, ?, 'claude-sonnet-5-5')`,
+		ids.run,
+		ids.project,
+		ids.agent,
+		at,
+		at,
+	);
+	insert(
+		`insert into run_steps (run_id, visit, step_id, agent_id, agent_name, started_at, outcome, note, handoff_to, head, ended_at, model)
+		values (?, 0, 'implement', ?, 'Scout', ?, 'done', 'Done.', 'done', 'f00d', ?, 'claude-sonnet-5-5')`,
+		ids.run,
+		ids.agent,
+		at,
+		at,
+	);
+	insert(
+		`insert into chats (id, title, agent_kind, agent_id, agent_name, project_id, status, created_at, updated_at)
+		values (?, 'Scout chat', 'agent', ?, 'Scout', ?, 'idle', ?, ?)`,
+		ids.chat,
+		ids.agent,
+		ids.project,
+		at,
+		at,
+	);
+	insert(
+		`insert into chat_messages (id, chat_id, role, parts, status, model, created_at)
+		values (?, ?, 'user', ?, 'done', null, ?)`,
+		ids.msgUser,
+		ids.chat,
+		JSON.stringify([{ kind: "text", text: "Hi" }]),
+		at,
+	);
+	insert(
+		`insert into chat_messages (id, chat_id, role, parts, status, model, created_at)
+		values (?, ?, 'assistant', ?, 'done', 'claude-sonnet-5-5', ?)`,
+		ids.msgBot,
+		ids.chat,
+		JSON.stringify([{ kind: "text", text: "Hello" }]),
+		at,
+	);
+	insert(
+		`insert into curator_passes (id, factory_id, agent_id, started_at, ended_at, state, fingerprint, model)
+		values (?, ?, ?, ?, ?, 'finished', 'fp', 'claude-sonnet-5-5')`,
+		ids.pass,
+		ids.factory,
+		ids.agent,
+		at,
+		at,
+	);
+	insert(
+		"insert into events (type, at, data) values ('agent.changed', ?, ?)",
+		at,
+		JSON.stringify({ agentId: ids.agent }),
+	);
+	insert(
+		"insert into events (type, at, data) values ('task.assigned', ?, ?)",
+		at,
+		JSON.stringify({
+			taskId: ids.task,
+			projectId: ids.project,
+			agentId: ids.agent,
+		}),
+	);
+	old.close();
+
+	const server = await startFresh(dbPath, {
+		github: github.config,
+		runtime: { kind: "stub" },
+	});
+	const upgraded = new BetterSqlite3(dbPath, { readonly: true });
+	onTestFinished(() => {
+		upgraded.close();
+	});
+	expect(upgraded.pragma("foreign_key_check")).toEqual([]);
+
+	const api = hc<AppType>(server.url.href).api;
+	const botRes = await api.bots[":botId"].$get({ param: { botId: ids.agent } });
+	expect(botRes.status).toBe(200);
+	if (botRes.status !== 200) return;
+	expect((await botRes.json()).bot).toEqual({
+		id: ids.agent,
+		name: "Scout",
+		model: "sonnet",
+		soul: "",
+		profile: {
+			systemPrompt: "Keep commits small.",
+			skills: [],
+			mcpServers: {},
+		},
+		memory: [
+			{
+				id: ids.note,
+				name: "conventions",
+				body: "Use pnpm.",
+				source: "user",
+				updatedAt: at,
+			},
+		],
+	});
+
+	const compRes = await api.companion.$get();
+	expect(compRes.status).toBe(200);
+	if (compRes.status !== 200) return;
+	expect((await compRes.json()).companion.bot).toEqual({
+		id: ids.agent,
+		name: "Scout",
+		model: "sonnet",
+	});
+
+	const chatRes = await api.chats[":chatId"].$get({
+		param: { chatId: ids.chat },
+	});
+	expect(chatRes.status).toBe(200);
+	if (chatRes.status !== 200) return;
+	expect(await chatRes.json()).toMatchObject({
+		chat: {
+			id: ids.chat,
+			bot: { kind: "bot", botId: ids.agent, name: "Scout" },
+		},
+		messages: [
+			{ id: ids.msgUser, role: "user" },
+			{ id: ids.msgBot, role: "assistant", model: "claude-sonnet-5-5" },
+		],
+	});
+
+	const taskRes = await api.tasks[":taskId"].$get({
+		param: { taskId: ids.task },
+	});
+	expect(taskRes.status).toBe(200);
+	if (taskRes.status !== 200) return;
+	expect(await taskRes.json()).toMatchObject({
+		task: { id: ids.task, bot: { id: ids.agent, name: "Scout" } },
+		activity: [{ kind: "assigned", bot: { id: ids.agent, name: "Scout" } }],
+	});
+
+	const factoryRes = await api.factories[":factoryId"].$get({
+		param: { factoryId: ids.factory },
+	});
+	expect(factoryRes.status).toBe(200);
+	if (factoryRes.status !== 200) return;
+	expect((await factoryRes.json()).factory).toMatchObject({
+		trustProfile: "bot",
+		stepBots: { review: { id: ids.agent, name: "Scout" } },
+		curator: { bot: { id: ids.agent, name: "Scout" } },
+	});
+
+	expect(await readEvents(server.url, { after: 0, count: 2 })).toMatchObject([
+		{ type: "bot.changed", botId: ids.agent, seq: 1, at },
+		{
+			type: "task.assigned",
+			taskId: ids.task,
+			projectId: ids.project,
+			botId: ids.agent,
+			seq: 2,
+			at,
+		},
+	]);
 });

@@ -79,7 +79,7 @@ test("a chat stops to ask before a command, Allow once runs it, and the transcri
 	).toHaveCount(0);
 });
 
-test("Deny with a note sends the note to the agent, and a risky command offers no Always allow and no shortcut", async ({
+test("Deny with a note sends the note to the bot, and a risky command offers no Always allow and no shortcut", async ({
 	page,
 	honeypot,
 }) => {
@@ -155,8 +155,8 @@ test("Always allow shows the exact rule, wants a tick for a broad one, and the r
 		"the second command ran on the new rule",
 	).toBeVisible();
 
-	await page.goto("/agents/companion");
-	const permissions = page.getByTestId("agent-permissions");
+	await page.goto("/bots/companion");
+	const permissions = page.getByTestId("bot-permissions");
 	const rules = permissions.getByRole("list", { name: "Saved rules" });
 	await expect(rules).toContainText(
 		"The companion may run commands matching make * everywhere without asking.",

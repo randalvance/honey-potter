@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import type { Agent } from "../agents/model.ts";
 import { type TaskId, taskRef } from "../boards/model.ts";
+import type { Bot } from "../bots/model.ts";
 import type { Playbook, PlaybookId } from "../playbooks/model.ts";
 import {
 	type AgentToolResult,
@@ -266,13 +266,14 @@ export function curatorGate(tools: AgentToolSet): PermissionGate {
 	};
 }
 
-/** The system prompt of a pass: the agent's own prompt and memory, then its job. */
+/** The system prompt of a pass: the bot's own soul, prompt, and memory, then its job. */
 export function curatorSystemPrompt(
-	agent: Pick<Agent, "profile" | "memory">,
+	bot: Pick<Bot, "soul" | "profile" | "memory">,
 ): string {
 	return [
-		agent.profile.systemPrompt,
-		...agent.memory.map((note) => `## ${note.name}\n\n${note.body}`),
+		bot.soul.trim() !== "" ? `# Soul\n\n${bot.soul}` : "",
+		bot.profile.systemPrompt,
+		...bot.memory.map((note) => `## ${note.name}\n\n${note.body}`),
 		`# Your job\n\n${instructions}\n\nYou have no file, command, or web tools in this session. Decide from the brief, then end your turn.`,
 	]
 		.filter((section) => section.trim() !== "")

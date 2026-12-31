@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AgentId } from "../agents/model.ts";
+import { BotId } from "../bots/model.ts";
 import { ProjectId, RepoKey } from "../projects/model.ts";
 
 export const BoardId = z.uuid().brand<"BoardId">();
@@ -26,13 +26,13 @@ export type IssueState = z.infer<typeof IssueState>;
 export const TaskField = z.enum(["title", "body", "labels", "assignees"]);
 export type TaskField = z.infer<typeof TaskField>;
 
-/** The agent a task is assigned to. */
-export const TaskAgent = z.object({ id: AgentId, name: z.string() });
-export type TaskAgent = z.infer<typeof TaskAgent>;
+/** The bot a task is assigned to. */
+export const TaskBot = z.object({ id: BotId, name: z.string() });
+export type TaskBot = z.infer<typeof TaskBot>;
 
 /**
  * One GitHub issue of a project repo, as the last issue sync read it.
- * A person changes only `agent`. Everything else comes from the sync.
+ * A person changes only `bot`. Everything else comes from the sync.
  * A task has no status of its own: each board works one out, as `BoardTask` says.
  */
 export interface Task {
@@ -47,10 +47,10 @@ export interface Task {
 	readonly title: string;
 	readonly body: string;
 	readonly labels: readonly string[];
-	/** GitHub logins, copied from the issue. They are not Honeypot agents. */
+	/** GitHub logins, copied from the issue. They are not Honeypot bots. */
 	readonly assignees: readonly string[];
-	/** The Honeypot agent a person assigned the task to. It is never written to GitHub, and no sync changes it. */
-	readonly agent?: TaskAgent;
+	/** The Honeypot bot a person assigned the task to. It is never written to GitHub, and no sync changes it. */
+	readonly bot?: TaskBot;
 	/** What the last sync of its repo did to it. Unset when that sync left it as it was. */
 	readonly synced?: "new" | "updated";
 	/** When the issue last changed on GitHub. */
@@ -79,13 +79,13 @@ export const TaskActivity = z.discriminatedUnion("kind", [
 	z.object({
 		...activityBase,
 		kind: z.literal("assigned"),
-		agent: TaskAgent,
+		bot: TaskBot,
 		by: TaskActor,
 	}),
 	z.object({
 		...activityBase,
 		kind: z.literal("unassigned"),
-		agent: TaskAgent,
+		bot: TaskBot,
 		by: TaskActor,
 	}),
 ]);
@@ -196,7 +196,7 @@ export const BoardInput = z.strictObject({
 });
 export type BoardInput = z.infer<typeof BoardInput>;
 
-export const TaskAssignment = z.strictObject({ agentId: AgentId.nullable() });
+export const TaskAssignment = z.strictObject({ botId: BotId.nullable() });
 export type TaskAssignment = z.infer<typeof TaskAssignment>;
 
 export const NewTask = z.strictObject({

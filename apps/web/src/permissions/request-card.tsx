@@ -86,12 +86,12 @@ function CompanionActionView({
 			break;
 		}
 		case "assign_task": {
-			const agent = text(input.agent);
-			effect = agent
-				? `Assigns this task to ${agent} in Honeypot.`
-				: "Clears the assigned agent for this task in Honeypot.";
+			const bot = text(input.bot);
+			effect = bot
+				? `Assigns this task to ${bot} in Honeypot.`
+				: "Clears the assigned bot for this task in Honeypot.";
 			add("Task", text(input.task));
-			add("Agent", agent ?? "Unassign");
+			add("Bot", bot ?? "Unassign");
 			break;
 		}
 		case "set_task_playbook": {
@@ -110,7 +110,7 @@ function CompanionActionView({
 				"Starts a playbook run through the factory claim path if a slot and daily budget are free, or places the task at the front of the factory's queue.";
 			add("Task", text(input.task));
 			add("Factory", text(input.factory));
-			add("Agent", text(input.agent));
+			add("Bot", text(input.bot));
 			add("Playbook", text(input.playbook));
 			add("Reason", text(input.reason));
 			break;
@@ -248,8 +248,8 @@ function outcomeOf(
 			return { summary: "Withdrawn", detail: state.reason };
 		case "denied": {
 			const told = state.delivered
-				? "The agent was told."
-				: "The agent has not been told yet.";
+				? "The bot was told."
+				: "The bot has not been told yet.";
 			if (state.by.type === "person") {
 				return {
 					summary: isCompanionAction ? "You declined this" : "You denied this",
@@ -268,7 +268,7 @@ function outcomeOf(
 				finished: "It ran.",
 				unknown:
 					"Honeypot stopped while it ran. It is not known whether it finished, and it was not run again.",
-				unused: "The agent did not make the call again, so it never ran.",
+				unused: "The bot did not make the call again, so it never ran.",
 			}[state.run];
 			if (state.by.type === "person") {
 				return {
@@ -287,7 +287,7 @@ function outcomeOf(
 }
 
 /**
- * One request: what the agent wants to do, why it asks, and the choices. `undoAllow` holds an Allow
+ * One request: what the bot wants to do, why it asks, and the choices. `undoAllow` holds an Allow
  * for five seconds so it can be undone, as the Inbox does. A Deny is sent at once.
  */
 export function RequestCard({
@@ -313,7 +313,7 @@ export function RequestCard({
 	const [note, setNote] = useState("");
 	const [held, setHeld] = useState<Answer | undefined>();
 	const noteId = useId();
-	const agentName = subjectName(request.subject, request.agentName);
+	const botName = subjectName(request.subject, request.botName);
 	const companionAction = companionActionOf(request.action);
 	const actionMeta =
 		companionAction === undefined
@@ -403,7 +403,7 @@ export function RequestCard({
 		>
 			<p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
 				<span>
-					<span className="font-medium">{agentName}</span> wants to{" "}
+					<span className="font-medium">{botName}</span> wants to{" "}
 					{actionMeta ? actionMeta.verb : words.verb}
 				</span>
 				<Badge variant="outline" className="font-normal">
@@ -463,7 +463,7 @@ export function RequestCard({
 						<p>
 							{now === "allow" ? (
 								<>
-									Your settings changed since {agentName} asked: this would now
+									Your settings changed since {botName} asked: this would now
 									run without asking. It still waits for your answer here.
 								</>
 							) : (
@@ -476,7 +476,7 @@ export function RequestCard({
 												? words.label
 												: `the tool ${request.action.tool}`}
 									</span>{" "}
-									is set to {levelWords.ask} for {agentName}, and no saved rule
+									is set to {levelWords.ask} for {botName}, and no saved rule
 									covers this.
 								</>
 							)}{" "}
@@ -484,14 +484,14 @@ export function RequestCard({
 								to={permissionsHref(request.subject)}
 								className="underline underline-offset-2 hover:text-foreground"
 							>
-								{agentName}'s permissions
+								{botName}'s permissions
 							</Link>
 						</p>
 						<p>
 							{isMcp(request.action.kind) &&
 							request.action.kind !== "mcp:honeypot"
-								? `This tool runs on its MCP server, with that server's own access. ${agentName}'s folder limits and the sandbox do not cover it, and allowing it does not change them.`
-								: `Folder limits still apply. ${agentName} reaches only the folders of this ${request.owner.kind}, and no choice here widens them.`}
+								? `This tool runs on its MCP server, with that server's own access. ${botName}'s folder limits and the sandbox do not cover it, and allowing it does not change them.`
+								: `Folder limits still apply. ${botName} reaches only the folders of this ${request.owner.kind}, and no choice here widens them.`}
 						</p>
 					</div>
 				)}
@@ -531,7 +531,7 @@ export function RequestCard({
 					) : mode === "rule" ? (
 						<RulePicker
 							request={request}
-							agentName={agentName}
+							botName={botName}
 							pending={send.isPending}
 							onCancel={() => setMode("choose")}
 							onSave={(rule: { pattern: string; scope: RuleScope }) =>
@@ -547,12 +547,10 @@ export function RequestCard({
 									answer({ decision: "deny", note: note.trim() });
 							}}
 						>
-							<Label htmlFor={noteId}>
-								Tell {agentName} what to do instead
-							</Label>
+							<Label htmlFor={noteId}>Tell {botName} what to do instead</Label>
 							<p className="text-xs text-muted-foreground">
-								The action does not run. {agentName} reads your note as the
-								result of the call and carries on from it.
+								The action does not run. {botName} reads your note as the result
+								of the call and carries on from it.
 							</p>
 							<Textarea
 								id={noteId}

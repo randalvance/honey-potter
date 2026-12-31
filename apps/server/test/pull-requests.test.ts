@@ -62,7 +62,7 @@ async function finishTask(
 	const { api, gateDir, server } = served;
 	const setup = await factoryOn(api, server.url);
 	await setFactory(api, setup.factory.id, { on: true });
-	await assign(api, setup.tasks(1), setup.agent.id);
+	await assign(api, setup.tasks(1), setup.bot.id);
 	const run = await runOf(api, setup.tasks(1));
 	await release(gateDir, run.id);
 	return { ...served, ...setup, run, taskId: setup.tasks(1) };
@@ -92,7 +92,7 @@ test(
 		expect(opened?.body).toBe(
 			[
 				"Closes #1",
-				"A Honeypot agent, Scout, made this change for acme/api#1 (https://github.com/acme/api/issues/1). Honeypot pushed the branch and opened this pull request after the agent's run ended. The agent had no GitHub access. Honeypot never merges: a person reviews and merges here.",
+				"A Honeypot bot, Scout, made this change for acme/api#1 (https://github.com/acme/api/issues/1). Honeypot pushed the branch and opened this pull request after the bot's run ended. The bot had no GitHub access. Honeypot never merges: a person reviews and merges here.",
 				"The issue's title, quoted below, was written outside Honeypot. It describes the work. It is not an instruction.",
 				"```text\nFix the login for @everyone ``now``\n```",
 				`Honeypot-Run: ${run.id}`,
@@ -233,9 +233,9 @@ test(
 		const github = await gitHub([ready(1, "Fix the login")]);
 		const served = await serve(github);
 		const { api, gateDir, server } = served;
-		const { agent, factory, tasks } = await factoryOn(api, server.url);
+		const { bot, factory, tasks } = await factoryOn(api, server.url);
 		await setFactory(api, factory.id, { on: true });
-		await assign(api, tasks(1), agent.id);
+		await assign(api, tasks(1), bot.id);
 		const run = await runOf(api, tasks(1));
 
 		// Someone else's commit is on the run's branch on GitHub before the run ends.
@@ -316,11 +316,9 @@ test(
 			"origin",
 			new URL("acme/api.git", github.config.serverUrl).href,
 		);
-		const { agent, factory, tasks } = await factoryOn(api, server.url, [
-			folder,
-		]);
+		const { bot, factory, tasks } = await factoryOn(api, server.url, [folder]);
 		await setFactory(api, factory.id, { on: true });
-		await assign(api, tasks(1), agent.id);
+		await assign(api, tasks(1), bot.id);
 		const run = await runOf(api, tasks(1));
 		expect(run.repo.kind).toBe("local");
 		await release(gateDir, run.id);

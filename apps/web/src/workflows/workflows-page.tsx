@@ -41,8 +41,8 @@ export function WorkflowsPage() {
 			<div className="min-h-0 flex-1 overflow-y-auto p-6">
 				<div className="flex max-w-4xl flex-col gap-6">
 					<p className="text-sm text-muted-foreground">
-						How a factory moves each task between agents. Playbooks pair a
-						workflow with per-step briefs. Pick which agents staff factory steps
+						How a factory moves each task between bots. Playbooks pair a
+						workflow with per-step briefs. Pick which bots staff factory steps
 						and the fix rounds in a factory's settings.
 					</p>
 					<FormError error={workflows.error} />
@@ -109,8 +109,8 @@ function WorkflowCard({
 							)}
 							<span className="text-xs text-muted-foreground">
 								{step.staff === "assignee"
-									? "Staffed by the task's assigned agent"
-									: "Staffed by the agent the factory picks, or the assigned agent"}
+									? "Staffed by the task's assigned bot"
+									: "Staffed by the bot the factory picks, or the assigned bot"}
 							</span>
 						</div>
 						<p className="text-sm whitespace-pre-wrap text-muted-foreground">

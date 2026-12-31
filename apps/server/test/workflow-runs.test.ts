@@ -1,7 +1,7 @@
 import { existsSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, test } from "vitest";
-import type { AgentId } from "../src/modules/agents/model.ts";
+import type { BotId } from "../src/modules/bots/model.ts";
 import type { FactoryId } from "../src/modules/factories/model.ts";
 import type { Run, RunId } from "../src/modules/runs/model.ts";
 import {
@@ -64,9 +64,9 @@ function retry(api: Api, factoryId: FactoryId, taskId: string) {
 	);
 }
 
-async function allowCommands(url: URL, agentId: AgentId) {
+async function allowCommands(url: URL, botId: BotId) {
 	const response = await fetch(
-		new URL(`/api/permissions/subjects/${agentId}/levels`, url),
+		new URL(`/api/permissions/subjects/${botId}/levels`, url),
 		{
 			method: "PUT",
 			headers: { "content-type": "application/json" },
@@ -87,16 +87,16 @@ test(
 			),
 		]);
 		const { api, gateDir, server, dbPath } = await serve(github);
-		const { agent, factory, tasks } = await factoryOn(api, server.url);
+		const { bot, factory, tasks } = await factoryOn(api, server.url);
 		await setFactory(api, factory.id, { on: true });
-		await assign(api, tasks(1), agent.id);
+		await assign(api, tasks(1), bot.id);
 		const started = await runOf(api, tasks(1));
 		expect(
 			started.workflow?.steps.map((visit) => visit.step),
 			"the run starts at the entry step",
 		).toEqual(["implement"]);
-		expect(started.workflow?.steps[0]?.agent).toEqual({
-			id: agent.id,
+		expect(started.workflow?.steps[0]?.bot).toEqual({
+			id: bot.id,
 			name: "Scout",
 		});
 		await release(gateDir, started.id);
@@ -162,14 +162,14 @@ test(
 			),
 		]);
 		const { api, gateDir, server, dbPath } = await serve(github);
-		const { agent, factory, tasks } = await factoryOn(api, server.url);
+		const { bot, factory, tasks } = await factoryOn(api, server.url);
 		await ok(
 			api.factories[":factoryId"].$put({
 				param: { factoryId: factory.id },
 				json: { on: true, fixRounds: 1 },
 			}),
 		);
-		await assign(api, tasks(1), agent.id);
+		await assign(api, tasks(1), bot.id);
 		const first = await runOf(api, tasks(1));
 		await release(gateDir, first.id);
 
@@ -232,13 +232,13 @@ test(
 			ready(1, "Add a footer", "@review bash hold review"),
 		]);
 		const before = await serve(github);
-		const { agent, factory, tasks } = await factoryOn(
+		const { bot, factory, tasks } = await factoryOn(
 			before.api,
 			before.server.url,
 		);
-		await allowCommands(before.server.url, agent.id);
+		await allowCommands(before.server.url, bot.id);
 		await setFactory(before.api, factory.id, { on: true });
-		await assign(before.api, tasks(1), agent.id);
+		await assign(before.api, tasks(1), bot.id);
 		const run = await runOf(before.api, tasks(1));
 		await release(before.gateDir, run.id);
 		const holdFile = (gateDir: string, runId: RunId) =>
@@ -312,10 +312,10 @@ test(
 			),
 		]);
 		const { api, gateDir, server } = await serve(github);
-		const { agent, factory, tasks } = await factoryOn(api, server.url);
+		const { bot, factory, tasks } = await factoryOn(api, server.url);
 		await setFactory(api, factory.id, { on: true, runLimit: 2 });
-		await assign(api, tasks(1), agent.id);
-		await assign(api, tasks(2), agent.id);
+		await assign(api, tasks(1), bot.id);
+		await assign(api, tasks(2), bot.id);
 		const faked = await runOf(api, tasks(1));
 		const failing = await runOf(api, tasks(2));
 		await release(gateDir, faked.id);
@@ -358,9 +358,9 @@ test(
 	async () => {
 		const github = await gitHub([ready(1, "Add a footer")]);
 		const { api, gateDir, server } = await serve(github);
-		const { agent, factory, tasks } = await factoryOn(api, server.url);
-		const { agent: critic } = await ok(
-			api.agents.$post({
+		const { bot, factory, tasks } = await factoryOn(api, server.url);
+		const { bot: critic } = await ok(
+			api.bots.$post({
 				json: {
 					name: "Critic",
 					profile: { systemPrompt: "", skills: [], mcpServers: {} },
@@ -375,44 +375,40 @@ test(
 				json: json as never,
 			});
 
-		const assigneeStep = await put({ stepAgents: { implement: critic.id } });
+		const assigneeStep = await put({ stepBots: { implement: critic.id } });
 		expect(assigneeStep.status).toBe(400);
 		expect((await errorOf(assigneeStep)).message).toBe(
-			"the factory names no agent for the step implement: the task's assignee staffs it",
+			"the factory names no bot for the step implement: the task's assignee staffs it",
 		);
 		expect(
 			(
 				await put({
-					stepAgents: { review: "0b6f2a52-6a1e-4c55-9a2f-3d1c8e7b4a90" },
+					stepBots: { review: "0b6f2a52-6a1e-4c55-9a2f-3d1c8e7b4a90" },
 				})
 			).status,
 		).toBe(404);
 		expect((await put({ fixRounds: 11 })).status).toBe(400);
 
 		const { factory: saved } = await ok(
-			put({ on: true, stepAgents: { review: critic.id }, fixRounds: 3 }),
+			put({ on: true, stepBots: { review: critic.id }, fixRounds: 3 }),
 		);
 		expect(saved).toMatchObject({
 			fixRounds: 3,
-			stepAgents: { review: { id: critic.id, name: "Critic" } },
+			stepBots: { review: { id: critic.id, name: "Critic" } },
 		});
-		await assign(api, tasks(1), agent.id);
+		await assign(api, tasks(1), bot.id);
 		const run = await runOf(api, tasks(1));
 		await release(gateDir, run.id);
 		const finished = await ended(api, run.id);
 		expect(
 			finished.workflow?.steps.map(
-				(visit) => `${visit.step} ${visit.agent.name}`,
+				(visit) => `${visit.step} ${visit.bot.name}`,
 			),
 		).toEqual(["implement Scout", "review Critic"]);
-		expect(finished.agent.name, "the run's agent is the assignee").toBe(
-			"Scout",
-		);
+		expect(finished.bot.name, "the run's agent is the assignee").toBe("Scout");
 
-		const { factory: cleared } = await ok(
-			put({ stepAgents: { review: null } }),
-		);
-		expect(cleared.stepAgents).toEqual({});
+		const { factory: cleared } = await ok(put({ stepBots: { review: null } }));
+		expect(cleared.stepBots).toEqual({});
 	},
 	timeout,
 );

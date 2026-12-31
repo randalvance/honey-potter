@@ -1,6 +1,6 @@
 import type {
-	AgentProfile,
 	ApiIssue,
+	BotProfile,
 	McpServerConfig,
 	SkillRef,
 } from "@honeypot/server/api";
@@ -16,7 +16,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Field } from "@/components/field";
 import { ApiRequestError } from "@/lib/api";
-import { agentQueries } from "@/lib/queries";
+import { botQueries } from "@/lib/queries";
 import { FormError } from "@/projects/form-error";
 
 type Pairs = readonly (readonly [string, string])[];
@@ -66,7 +66,7 @@ function blankServer(): ServerRow {
 	};
 }
 
-export function toDraft(profile: AgentProfile): ProfileDraft {
+export function toDraft(profile: BotProfile): ProfileDraft {
 	return {
 		systemPrompt: profile.systemPrompt,
 		skills: profile.skills,
@@ -89,7 +89,7 @@ export function toDraft(profile: AgentProfile): ProfileDraft {
 	};
 }
 
-export function fromDraft(draft: ProfileDraft): AgentProfile {
+export function fromDraft(draft: ProfileDraft): BotProfile {
 	return {
 		systemPrompt: draft.systemPrompt,
 		skills: [...draft.skills],
@@ -197,18 +197,20 @@ export function SaveError({
 
 export function ProfileFields({
 	id,
+	promptLabel = "Prompt",
 	value,
 	onChange,
 	issues,
 }: {
 	id: string;
+	promptLabel?: string;
 	value: ProfileDraft;
 	onChange: (next: ProfileDraft) => void;
 	issues: readonly ApiIssue[];
 }) {
 	return (
 		<>
-			<Field id={`${id}-system-prompt`} label="System prompt">
+			<Field id={`${id}-system-prompt`} label={promptLabel}>
 				<Textarea
 					id={`${id}-system-prompt`}
 					value={value.systemPrompt}
@@ -240,7 +242,7 @@ function SkillsField({
 	onChange: (next: SkillRef[]) => void;
 	issues: readonly ApiIssue[];
 }) {
-	const library = useQuery(agentQueries.skills());
+	const library = useQuery(botQueries.skills());
 	const available = (library.data ?? []).filter((ref) => !skills.includes(ref));
 	const [picked, setPicked] = useState("");
 	const toAdd = available.find((ref) => ref === picked) ?? available[0];

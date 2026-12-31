@@ -34,8 +34,8 @@ import { FormError } from "@/projects/form-error";
 
 const levels: readonly Level[] = ["allow", "ask", "deny"];
 
-/** An agent's permissions: the fixed limits, a level per kind of action, its saved rules, and the order they apply in. */
-export function AgentPermissions({
+/** A bot's permissions: the fixed limits, a level per kind of action, its saved rules, and the order they apply in. */
+export function BotPermissions({
 	subject,
 	name,
 }: {
@@ -110,7 +110,7 @@ export function AgentPermissions({
 	);
 
 	return (
-		<div className="flex flex-col gap-4" data-testid="agent-permissions">
+		<div className="flex flex-col gap-4" data-testid="bot-permissions">
 			<h2 className="font-heading text-xl font-semibold">Permissions</h2>
 			<FormError
 				error={
@@ -167,11 +167,11 @@ export function AgentPermissions({
 					))}
 				</ul>
 				<p className="mt-3 text-xs text-muted-foreground">
-					Every agent starts with: read files Allow, board tools Allow, git
-					commit Allow, the network Deny, and everything else Ask. Ask stops the
-					agent until you answer. It never becomes Allow by waiting. Moving a
-					level to Deny also denies what is waiting. Moving it to Allow leaves
-					waiting requests for you to answer.
+					Every bot starts with: read files Allow, board tools Allow, git commit
+					Allow, the network Deny, and everything else Ask. Ask stops the bot
+					until you answer. It never becomes Allow by waiting. Moving a level to
+					Deny also denies what is waiting. Moving it to Allow leaves waiting
+					requests for you to answer.
 				</p>
 			</Section>
 

@@ -19,21 +19,21 @@ export function questionOutcome(question: Question): string {
 			return `Withdrawn · ${state.reason}`;
 		case "cancelled":
 			return state.delivered
-				? `You cancelled it · ${question.agentName} carried on without an answer`
+				? `You cancelled it · ${question.botName} carried on without an answer`
 				: "You cancelled it";
 		case "answered": {
 			const said = [state.answer.option, state.answer.text]
 				.filter((part) => part !== undefined)
 				.join(" · ");
 			return state.delivered
-				? `You answered: ${said} · ${question.agentName} has it`
+				? `You answered: ${said} · ${question.botName} has it`
 				: `You answered: ${said}`;
 		}
 	}
 }
 
 /**
- * One question an agent asked the owner. Its words come from the agent, which may have read text
+ * One question a bot asked the owner. Its words come from the bot, which may have read text
  * from an issue, so they render as plain text. Picking never sends on its own.
  */
 export function QuestionCard({
@@ -112,7 +112,7 @@ export function QuestionCard({
 
 	return (
 		<section
-			aria-label={`Question from ${question.agentName}`}
+			aria-label={`Question from ${question.botName}`}
 			data-state={question.state.kind}
 			className="flex flex-col rounded-xl border border-l-2 border-l-warning bg-card shadow-xs"
 		>
@@ -123,7 +123,7 @@ export function QuestionCard({
 				/>
 				<div className="flex min-w-0 flex-1 flex-col gap-0.5">
 					<p className="flex flex-wrap items-center gap-x-2 text-xs font-medium text-muted-foreground">
-						<span>Question · {question.agentName}</span>
+						<span>Question · {question.botName}</span>
 						{open && <span>· asked {ago(question.createdAt)}</span>}
 						{showOwner && (
 							<Link
@@ -246,9 +246,9 @@ export function QuestionCard({
 						</Button>
 					</footer>
 					<p className="px-4 pb-3 text-xs text-muted-foreground">
-						{question.agentName} waits until you answer, however long that
-						takes. Cancel question tells it no answer is coming, and it carries
-						on with its best judgment.
+						{question.botName} waits until you answer, however long that takes.
+						Cancel question tells it no answer is coming, and it carries on with
+						its best judgment.
 					</p>
 				</form>
 			)}

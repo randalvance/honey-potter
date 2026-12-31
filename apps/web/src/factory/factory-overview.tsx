@@ -116,7 +116,7 @@ export function FactoryOverview({
 					</h2>
 					{factory.tasks.length === 0 ? (
 						<p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-							No tasks yet. Assign an agent to a ready task on the board.
+							No tasks yet. Assign a bot to a ready task on the board.
 						</p>
 					) : (
 						<table aria-labelledby="tasks-title" className="w-full text-sm">
@@ -126,7 +126,7 @@ export function FactoryOverview({
 										Task
 									</th>
 									<th scope="col" className="py-2 pr-3 font-medium">
-										Agent and step
+										Bot and step
 									</th>
 									<th scope="col" className="py-2 font-medium">
 										State
@@ -140,8 +140,7 @@ export function FactoryOverview({
 										entry,
 										factory.fixRounds,
 									);
-									const agent =
-										track?.agent ?? entry.run?.agent ?? entry.task.agent;
+									const agent = track?.bot ?? entry.run?.bot ?? entry.task.bot;
 									return (
 										<tr key={entry.task.id} className="border-b last:border-0">
 											<td className="py-2 pr-3">
@@ -165,7 +164,7 @@ export function FactoryOverview({
 													</Badge>
 													{track && <StepTrack track={track} />}
 													<span>
-														{agent?.name ?? "No agent"}
+														{agent?.name ?? "No bot"}
 														{track ? ` · ${track.label}` : ""}
 													</span>
 												</span>
@@ -267,7 +266,7 @@ function LedgerLine({
 		case "curator_failed":
 			return (
 				<>
-					Curator {entry.agent.name}'s pass failed:{" "}
+					Curator {entry.bot.name}'s pass failed:{" "}
 					{entry.message.replace(/\.$/, "")}. Nothing changed.
 				</>
 			);
@@ -282,7 +281,7 @@ function LedgerLine({
 		case "started":
 			return (
 				<>
-					Picked up {task} for {entry.agent.name}.
+					Picked up {task} for {entry.bot.name}.
 				</>
 			);
 		case "finished":
@@ -300,32 +299,31 @@ function LedgerLine({
 		case "sized":
 			return entry.from === undefined ? (
 				<>
-					Curator {entry.agent.name} sized {task} {entry.size}: {entry.reason}
+					Curator {entry.bot.name} sized {task} {entry.size}: {entry.reason}
 				</>
 			) : (
 				<>
-					Curator {entry.agent.name} resized {task} from {entry.from} to{" "}
+					Curator {entry.bot.name} resized {task} from {entry.from} to{" "}
 					{entry.size}: {entry.reason}
 				</>
 			);
 		case "placed":
 			return (
 				<>
-					Curator {entry.agent.name} put {task} {ordinal(entry.to)} in the queue
+					Curator {entry.bot.name} put {task} {ordinal(entry.to)} in the queue
 					(was {ordinal(entry.from)}): {entry.reason}
 				</>
 			);
 		case "held":
 			return (
 				<>
-					Curator {entry.agent.name} held {task} out of the queue:{" "}
-					{entry.reason}
+					Curator {entry.bot.name} held {task} out of the queue: {entry.reason}
 				</>
 			);
 		case "playbook_picked":
 			return (
 				<>
-					{entry.agent.name} picked {entry.playbook.name} for {task}
+					{entry.bot.name} picked {entry.playbook.name} for {task}
 					{entry.from ? ` (was ${entry.from.name})` : ""}: {entry.reason}
 				</>
 			);
@@ -353,7 +351,7 @@ function LedgerLine({
 			const from = stepNameAcross(workflows, factory.workflow, entry.from);
 			return (
 				<>
-					{entry.agent.name} reported {task} {outcomeWord(entry.outcome)} in{" "}
+					{entry.bot.name} reported {task} {outcomeWord(entry.outcome)} in{" "}
 					{from}
 					{entry.to === "done"
 						? ", and it finished."

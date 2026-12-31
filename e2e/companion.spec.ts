@@ -47,12 +47,12 @@ async function checkAllThemesAxe(page: Page, context: string) {
 	}
 }
 
-test("picking an agent as the companion persists, and the panel opens by button and keyboard shortcut with stored history surviving a restart", async ({
+test("picking a bot as the companion persists, and the panel opens by button and keyboard shortcut with stored history surviving a restart", async ({
 	page,
 	request,
 	honeypot,
 }) => {
-	const created = await request.post("/api/agents", {
+	const created = await request.post("/api/bots", {
 		data: {
 			name: "Jarvis",
 			profile: {
@@ -63,29 +63,29 @@ test("picking an agent as the companion persists, and the panel opens by button 
 		},
 	});
 	expect(created.status()).toBe(201);
-	const { agent } = await created.json();
+	const { bot } = await created.json();
 	expect(
 		(
-			await request.post(`/api/agents/${agent.id}/memory`, {
+			await request.post(`/api/bots/${bot.id}/memory`, {
 				data: { name: "style", body: "Be direct." },
 			})
 		).status(),
 	).toBe(201);
 
 	// Pick Jarvis as the companion in settings.
-	await page.goto("/agents/companion");
+	await page.goto("/bots/companion");
 	await expect(page.getByRole("status", { name: "Event stream" })).toHaveText(
 		"Live",
 	);
-	await page.getByLabel("Agent", { exact: true }).selectOption(agent.id);
-	await page.getByRole("button", { name: "Use agent" }).click();
+	await page.getByLabel("Bot", { exact: true }).selectOption(bot.id);
+	await page.getByRole("button", { name: "Use bot" }).click();
 	await expect(
 		page.getByRole("heading", { name: "Jarvis's profile and memory" }),
 	).toBeVisible();
 	await expect(page.getByText("style")).toBeVisible();
 
 	await page.reload();
-	await expect(page.getByLabel("Agent", { exact: true })).toHaveValue(agent.id);
+	await expect(page.getByLabel("Bot", { exact: true })).toHaveValue(bot.id);
 
 	// Navigate to another page and open the companion panel via the header button.
 	await page.goto("/projects");
@@ -105,7 +105,7 @@ test("picking an agent as the companion persists, and the panel opens by button 
 			const res = await request.get("/api/chats");
 			const { chats } = await res.json();
 			return chats.find(
-				(c: { agent: { kind: string } }) => c.agent.kind === "companion",
+				(c: { bot: { kind: string } }) => c.bot.kind === "companion",
 			)?.id as ChatId | undefined;
 		})
 		.toBeDefined();
@@ -174,10 +174,10 @@ test("companion confirm cards explain what will happen, do nothing when declined
 	const { factory } = await factoryRes.json();
 
 	// Permission settings show the 8 companion action tools defaulting to Ask and allow changing one.
-	await page.goto("/agents/companion");
-	const perms = page.getByTestId("agent-permissions");
+	await page.goto("/bots/companion");
+	const perms = page.getByTestId("bot-permissions");
 	await expect(perms).toContainText("Create a task");
-	await expect(perms).toContainText("Assign a task to an agent");
+	await expect(perms).toContainText("Assign a task to a bot");
 	await expect(perms).toContainText("Set a task's playbook");
 	await expect(perms).toContainText("Start a task");
 	await expect(perms).toContainText("Cancel a run");
@@ -191,18 +191,18 @@ test("companion confirm cards explain what will happen, do nothing when declined
 	await page.reload();
 	await expect(
 		page
-			.getByTestId("agent-permissions")
+			.getByTestId("bot-permissions")
 			.getByRole("group", { name: "Pause all" })
 			.getByRole("radio", { name: "Deny" }),
 	).toBeChecked();
 	// Reset back to Ask.
 	await page
-		.getByTestId("agent-permissions")
+		.getByTestId("bot-permissions")
 		.getByRole("button", { name: "Reset to starting levels" })
 		.click();
 	await expect(
 		page
-			.getByTestId("agent-permissions")
+			.getByTestId("bot-permissions")
 			.getByRole("group", { name: "Pause all" })
 			.getByRole("radio", { name: "Ask" }),
 	).toBeChecked();
@@ -285,14 +285,14 @@ test("creating a task and starting it in the companion panel creates the task, p
 	expect(projectRes.status()).toBe(201);
 	const { project } = await projectRes.json();
 
-	const agentRes = await request.post("/api/agents", {
+	const agentRes = await request.post("/api/bots", {
 		data: {
 			name: "Scout",
 			profile: { systemPrompt: "", skills: [], mcpServers: {} },
 		},
 	});
 	expect(agentRes.status()).toBe(201);
-	const { agent: scout } = await agentRes.json();
+	const { bot: scout } = await agentRes.json();
 	await request.put(`/api/permissions/subjects/${scout.id}/levels`, {
 		data: { key: "edit", level: "allow" },
 	});
@@ -352,7 +352,7 @@ test("creating a task and starting it in the companion panel creates the task, p
 	await panel
 		.getByLabel("Command the companion")
 		.fill(
-			'tool start_task {"task":"acme/api#1","agent":"Scout","playbook":"Bug fix","reason":"Small typo fix"}',
+			'tool start_task {"task":"acme/api#1","bot":"Scout","playbook":"Bug fix","reason":"Small typo fix"}',
 		);
 	await panel.getByRole("button", { name: "Submit" }).click();
 

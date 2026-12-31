@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { devNull } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { agentGitEnv, git, gitConfig } from "../../git.ts";
-import type { AgentSummary } from "../agents/model.ts";
+import type { BotSummary } from "../bots/model.ts";
 import { type RepoRef, repoKey } from "../projects/model.ts";
 import type { FolderAccess } from "./access.ts";
 import { type RunId, runBranch } from "./model.ts";
@@ -15,7 +15,7 @@ export interface Worktree {
 	/** The worktree, plus the parts of Honeypot's clone that git writes for a commit on the run's branch. */
 	readonly access: FolderAccess;
 	/**
-	 * The agent as author and committer, with the email `<agentId>@agents.honeypot.invalid`,
+	 * The bot as author and committer, with the email `<botId>@bots.honeypot.invalid`,
 	 * and `commit.gpgsign=false`. Git prefers these variables over the developer's own git identity.
 	 */
 	readonly env: Readonly<Record<string, string>>;
@@ -41,12 +41,12 @@ export interface Worktrees {
 	open(
 		runId: RunId,
 		repo: RepoRef,
-		agent: AgentSummary,
+		bot: BotSummary,
 		signal: AbortSignal,
 		base?: string,
 	): Promise<Worktree>;
 	/** The worktree that `open` made for the run, for a run that carries on after it waited. It fetches nothing. */
-	reopen(runId: RunId, repo: RepoRef, agent: AgentSummary): Worktree;
+	reopen(runId: RunId, repo: RepoRef, bot: BotSummary): Worktree;
 }
 
 export function createWorktrees(deps: {
@@ -98,18 +98,14 @@ export function createWorktrees(deps: {
 			branchLogs: join(bare, "logs", "refs", "heads", dirname(branch)),
 		};
 	};
-	const handle = (
-		runId: RunId,
-		repo: RepoRef,
-		agent: AgentSummary,
-	): Worktree => {
+	const handle = (runId: RunId, repo: RepoRef, bot: BotSummary): Worktree => {
 		const { path, branch, bare, scratch, branchLogs } = place(runId, repo);
-		const env = { ...identity(agent), ...agentGitEnv(commitConfig) };
+		const env = { ...identity(bot), ...agentGitEnv(commitConfig) };
 		const adminDir = join(bare, "worktrees", basename(path));
-		// The agent can write every file in the worktree, its `.git` link included. Naming the repo here keeps
+		// The bot can write every file in the worktree, its `.git` link included. Naming the repo here keeps
 		// Honeypot's own git on Honeypot's clone and its config, whatever that link says.
 		const sealed = {
-			...identity(agent),
+			...identity(bot),
 			...gitConfig(commitConfig),
 			GIT_DIR: adminDir,
 			GIT_COMMON_DIR: bare,
@@ -181,7 +177,7 @@ export function createWorktrees(deps: {
 
 		reopen: handle,
 
-		async open(runId, repo, agent, signal, start) {
+		async open(runId, repo, bot, signal, start) {
 			const { path, branch, bare, url, scratch, branchLogs } = place(
 				runId,
 				repo,
@@ -237,7 +233,7 @@ export function createWorktrees(deps: {
 					`could not open a worktree of ${repoKey(repo)}: ${error instanceof Error ? error.message : String(error)}`,
 				);
 			}
-			return handle(runId, repo, agent);
+			return handle(runId, repo, bot);
 		},
 	};
 }
@@ -261,12 +257,12 @@ export function clonePath(dir: string, repo: RepoRef): string {
 
 const commitConfig = { "commit.gpgsign": "false", "core.hooksPath": devNull };
 
-function identity(agent: AgentSummary): Record<string, string> {
-	const email = `${agent.id}@agents.honeypot.invalid`;
+function identity(bot: BotSummary): Record<string, string> {
+	const email = `${bot.id}@bots.honeypot.invalid`;
 	return {
-		GIT_AUTHOR_NAME: agent.name,
+		GIT_AUTHOR_NAME: bot.name,
 		GIT_AUTHOR_EMAIL: email,
-		GIT_COMMITTER_NAME: agent.name,
+		GIT_COMMITTER_NAME: bot.name,
 		GIT_COMMITTER_EMAIL: email,
 	};
 }

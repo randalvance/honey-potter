@@ -1,4 +1,4 @@
-import type { AgentId, AgentProfile, AgentSummary } from "@honeypot/server/api";
+import type { BotId, BotProfile, BotSummary } from "@honeypot/server/api";
 import {
 	Badge,
 	Button,
@@ -10,7 +10,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { Link } from "react-router";
-import { modelLabel } from "@/agents/model-picker";
+import { modelLabel } from "@/bots/model-picker";
 import {
 	fromDraft,
 	hasRepeatedName,
@@ -19,31 +19,31 @@ import {
 	profilePaths,
 	SaveError,
 	toDraft,
-} from "@/agents/profile-fields";
+} from "@/bots/profile-fields";
 import { client, unwrap } from "@/lib/api";
-import { agentKeys, agentQueries, settingsQueries } from "@/lib/queries";
-import { AgentPermissions } from "@/permissions/agent-permissions";
+import { botKeys, botQueries, settingsQueries } from "@/lib/queries";
+import { BotPermissions } from "@/permissions/bot-permissions";
 import { FormError } from "@/projects/form-error";
 
 export function CompanionPage() {
-	const companion = useQuery(agentQueries.companion());
-	const agents = useQuery(agentQueries.agents.list());
+	const companion = useQuery(botQueries.companion());
+	const bots = useQuery(botQueries.bots.list());
 	if (companion.error) return <FormError error={companion.error} />;
 	if (!companion.data) return <p className="text-muted-foreground">Loading…</p>;
-	const picked = companion.data.agent;
+	const picked = companion.data.bot;
 	return (
 		<div className="flex flex-col gap-8">
-			<CompanionAgentPicker
+			<CompanionBotPicker
 				key={picked?.id ?? "none"}
 				picked={picked}
-				agents={agents.data ?? []}
+				bots={bots.data ?? []}
 			/>
 			{picked ? (
-				<PickedAgentSummary agent={picked} />
+				<PickedBotSummary bot={picked} />
 			) : (
 				<CompanionEditor saved={companion.data.profile} />
 			)}
-			<AgentPermissions
+			<BotPermissions
 				subject="companion"
 				name={picked ? `${picked.name} (Companion)` : "The companion"}
 			/>
@@ -51,51 +51,51 @@ export function CompanionPage() {
 	);
 }
 
-function CompanionAgentPicker({
+function CompanionBotPicker({
 	picked,
-	agents,
+	bots,
 }: {
-	picked?: AgentSummary;
-	agents: readonly AgentSummary[];
+	picked?: BotSummary;
+	bots: readonly BotSummary[];
 }) {
 	const queryClient = useQueryClient();
 	const [selected, setSelected] = useState<string>(picked?.id ?? "");
 	const save = useMutation({
-		mutationFn: (agentId: AgentId | null) =>
-			unwrap(client.api.companion.$put({ json: { agentId } })),
+		mutationFn: (botId: BotId | null) =>
+			unwrap(client.api.companion.$put({ json: { botId } })),
 		onSuccess: () => {
-			void queryClient.invalidateQueries({ queryKey: agentKeys.companion });
+			void queryClient.invalidateQueries({ queryKey: botKeys.companion });
 		},
 	});
 	const submit = (event: FormEvent) => {
 		event.preventDefault();
-		save.mutate(selected === "" ? null : (selected as AgentId));
+		save.mutate(selected === "" ? null : (selected as BotId));
 	};
 	return (
 		<Section
-			title="Companion agent"
-			description="Pick one agent to serve as the companion. Its profile and memory notes are used in the command panel."
+			title="Companion bot"
+			description="Pick one bot to serve as the companion. Its profile, soul, and memory notes are used in the command panel."
 		>
 			<form onSubmit={submit} className="flex flex-wrap items-end gap-3">
 				<div className="flex min-w-56 flex-1 flex-col gap-1.5">
-					<Label htmlFor="companion-agent-select">Agent</Label>
+					<Label htmlFor="companion-bot-select">Bot</Label>
 					<NativeSelect
-						id="companion-agent-select"
+						id="companion-bot-select"
 						value={selected}
 						onChange={(event) => setSelected(event.target.value)}
 					>
 						<NativeSelectOption value="">
 							None (custom profile)
 						</NativeSelectOption>
-						{agents.map((agent) => (
-							<NativeSelectOption key={agent.id} value={agent.id}>
-								{agent.name}
+						{bots.map((bot) => (
+							<NativeSelectOption key={bot.id} value={bot.id}>
+								{bot.name}
 							</NativeSelectOption>
 						))}
 					</NativeSelect>
 				</div>
 				<Button type="submit" disabled={save.isPending}>
-					Use agent
+					Use bot
 				</Button>
 			</form>
 			<FormError error={save.error} />
@@ -103,8 +103,8 @@ function CompanionAgentPicker({
 	);
 }
 
-function PickedAgentSummary({ agent }: { agent: AgentSummary }) {
-	const detail = useQuery(agentQueries.agents.detail(agent.id));
+function PickedBotSummary({ bot }: { bot: BotSummary }) {
+	const detail = useQuery(botQueries.bots.detail(bot.id));
 	const models = useQuery(settingsQueries.models());
 	if (detail.error) return <FormError error={detail.error} />;
 	if (!detail.data) return <p className="text-muted-foreground">Loading…</p>;
@@ -113,10 +113,10 @@ function PickedAgentSummary({ agent }: { agent: AgentSummary }) {
 	return (
 		<Section
 			title={`${detail.data.name}'s profile and memory`}
-			description="The companion uses this agent's model, system prompt, skills, MCP servers, and memory notes."
+			description="The companion uses this bot's model, soul, prompt, skills, MCP servers, and memory notes."
 			action={
 				<Button asChild variant="outline" size="sm">
-					<Link to={`/agents/${agent.id}`}>Edit {detail.data.name}</Link>
+					<Link to={`/bots/${bot.id}`}>Edit {detail.data.name}</Link>
 				</Button>
 			}
 		>
@@ -129,8 +129,16 @@ function PickedAgentSummary({ agent }: { agent: AgentSummary }) {
 							: "Default"}
 					</p>
 				</div>
+				{detail.data.soul && (
+					<div>
+						<p className="font-medium">Soul</p>
+						<p className="whitespace-pre-wrap text-muted-foreground">
+							{detail.data.soul}
+						</p>
+					</div>
+				)}
 				<div>
-					<p className="font-medium">System prompt</p>
+					<p className="font-medium">Prompt</p>
 					<p className="whitespace-pre-wrap text-muted-foreground">
 						{profile.systemPrompt || "None"}
 					</p>
@@ -182,7 +190,7 @@ function PickedAgentSummary({ agent }: { agent: AgentSummary }) {
 	);
 }
 
-function CompanionEditor({ saved }: { saved: AgentProfile }) {
+function CompanionEditor({ saved }: { saved: BotProfile }) {
 	const [profile, setProfile] = useState(() => toDraft(saved));
 	const save = useMutation({
 		mutationFn: () =>
@@ -206,6 +214,7 @@ function CompanionEditor({ saved }: { saved: AgentProfile }) {
 			</div>
 			<ProfileFields
 				id="companion"
+				promptLabel="Prompt"
 				value={profile}
 				onChange={setProfile}
 				issues={issuesOf(save.error)}

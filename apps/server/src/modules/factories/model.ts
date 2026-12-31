@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { AgentId, type AgentSummary } from "../agents/model.ts";
 import {
 	BoardId,
 	type BoardTask,
@@ -7,6 +6,7 @@ import {
 	type TaskId,
 	taskRef,
 } from "../boards/model.ts";
+import { BotId, type BotSummary } from "../bots/model.ts";
 import { TrustProfile } from "../permissions/model.ts";
 import {
 	bugFixPlaybook,
@@ -121,17 +121,17 @@ export interface Factory {
 	readonly playbookRules: readonly PlaybookRule[];
 	/** How many times a review may send a run's work back before the task is blocked. */
 	readonly fixRounds: number;
-	/** Which permission levels apply to agents while working for this factory. */
+	/** Which permission levels apply to bots while working for this factory. */
 	readonly trustProfile: TrustProfile;
-	/** The agent the factory names for each step it staffs. A step it names none for uses the task's assignee. */
-	readonly stepAgents: Readonly<Partial<Record<StepId, AgentSummary>>>;
-	/** Unset while the curator is off, which it is until a person picks its agent. */
+	/** The bot the factory names for each step it staffs. A step it names none for uses the task's assignee. */
+	readonly stepBots: Readonly<Partial<Record<StepId, BotSummary>>>;
+	/** Unset while the curator is off, which it is until a person picks its bot. */
 	readonly curator?: Curator;
 }
 
-/** The agent that sizes, orders, and holds a factory's eligible tasks, how often it wakes, and its newest pass. */
+/** The bot that sizes, orders, and holds a factory's eligible tasks, how often it wakes, and its newest pass. */
 export interface Curator {
-	readonly agent: AgentSummary;
+	readonly bot: BotSummary;
 	readonly everyMinutes: number;
 	readonly lastPass?: CuratorPass;
 }
@@ -221,9 +221,9 @@ export type FactoryTask = {
 	  }
 );
 
-/** An agent whose factory runs will stop and ask: at its first edit in each listed project, and before each command. */
-export interface AskingAgent {
-	readonly agent: AgentSummary;
+/** A bot whose factory runs will stop and ask: at its first edit in each listed project, and before each command. */
+export interface AskingBot {
+	readonly bot: BotSummary;
 	readonly edit: readonly ProjectId[];
 	readonly command: boolean;
 }
@@ -241,8 +241,8 @@ export interface FactoryDetail extends FactorySummary {
 	/** The queue first, in the order pickup takes it, then the held tasks, then the rest, newest run first. */
 	readonly tasks: readonly FactoryTask[];
 	/** Open tasks in the ready column that nobody assigned. Pickup leaves them alone. */
-	readonly readyWithoutAgent: readonly BoardTask[];
-	readonly asking: readonly AskingAgent[];
+	readonly readyWithoutBot: readonly BoardTask[];
+	readonly asking: readonly AskingBot[];
 }
 
 /** The limit across every factory, and how many factory runs count towards it now. */
@@ -306,11 +306,11 @@ export const FactoryChange = z
 		defaultPlaybookId: PlaybookId,
 		/** Label-to-playbook rules, checked in order when neither the owner nor the curator chose a playbook. */
 		playbookRules: z.array(PlaybookRule).max(50),
-		/** The agent for each named step the factory staffs. `null` goes back to the task's assignee. */
-		stepAgents: z.record(StepId, AgentId.nullable()),
-		/** The curator's agent and how often it wakes. `null` turns the curator off. */
+		/** The bot for each named step the factory staffs. `null` goes back to the task's assignee. */
+		stepBots: z.record(StepId, BotId.nullable()),
+		/** The curator's bot and how often it wakes. `null` turns the curator off. */
 		curator: z
-			.strictObject({ agentId: AgentId, everyMinutes: CuratorEvery })
+			.strictObject({ botId: BotId, everyMinutes: CuratorEvery })
 			.nullable(),
 	})
 	.partial();
@@ -394,12 +394,12 @@ type OwnerChange = Extract<
 export type LedgerEntry = { readonly at: string } & (
 	| (CuratorChange & {
 			readonly task: LedgerTask;
-			readonly agent: AgentSummary;
+			readonly bot: BotSummary;
 	  })
 	/** A curator pass failed, and its decisions were dropped. */
 	| {
 			readonly kind: "curator_failed";
-			readonly agent: AgentSummary;
+			readonly bot: BotSummary;
 			readonly message: string;
 	  }
 	/** The owner overrode the curator, or moved a task. */
@@ -411,21 +411,21 @@ export type LedgerEntry = { readonly at: string } & (
 			readonly kind: "started" | "finished" | "retried" | "taken_out";
 			readonly task: LedgerTask;
 			readonly runId: RunId;
-			readonly agent: AgentSummary;
+			readonly bot: BotSummary;
 	  }
 	| {
 			readonly kind: "blocked";
 			readonly task: LedgerTask;
 			readonly runId: RunId;
-			readonly agent: AgentSummary;
+			readonly bot: BotSummary;
 			readonly reason: RunFailure;
 	  }
-	/** A step's agent reported `outcome`, and the run went on to `to`. `agent` staffed the step. */
+	/** A step's bot reported `outcome`, and the run went on to `to`. `bot` staffed the step. */
 	| {
 			readonly kind: "handoff";
 			readonly task: LedgerTask;
 			readonly runId: RunId;
-			readonly agent: AgentSummary;
+			readonly bot: BotSummary;
 			readonly from: StepId;
 			readonly outcome: Outcome;
 			readonly to: StepId | End;
@@ -445,7 +445,7 @@ export const QueueMove = z.strictObject({ to: z.number().int().min(0) });
 export type QueueMove = z.infer<typeof QueueMove>;
 
 export const StartTaskInput = z.strictObject({
-	agentId: AgentId.optional(),
+	botId: BotId.optional(),
 	playbookId: PlaybookId.optional(),
 	reason: z.string().trim().min(1).max(300).optional(),
 });

@@ -1,32 +1,32 @@
 import { and, eq } from "drizzle-orm";
 import type { Reader } from "../../db.ts";
-import type { AgentSummary } from "../agents/model.ts";
-import { agents } from "../agents/schema.ts";
+import type { BotSummary } from "../bots/model.ts";
+import { bots } from "../bots/schema.ts";
 import {
 	defaultTrustProfile,
 	type TrustProfile,
 } from "../permissions/model.ts";
 import { defaultFixRounds, type Step } from "../workflows/model.ts";
 import type { FactoryId } from "./model.ts";
-import { factories, factoryStepAgents } from "./schema.ts";
+import { factories, factoryStepBots } from "./schema.ts";
 
-/** The agent that staffs the step in the factory's runs: the task's assignee, or the agent the factory names for a step it staffs. */
-export function stepAgent(
+/** The bot that staffs the step in the factory's runs: the task's assignee, or the bot the factory names for a step it staffs. */
+export function stepBot(
 	read: Reader,
 	factoryId: FactoryId,
 	step: Step,
-	assignee: AgentSummary,
-): AgentSummary {
+	assignee: BotSummary,
+): BotSummary {
 	if (step.staff === "assignee") return assignee;
 	return (
 		read
-			.select({ id: agents.id, name: agents.name })
-			.from(factoryStepAgents)
-			.innerJoin(agents, eq(agents.id, factoryStepAgents.agentId))
+			.select({ id: bots.id, name: bots.name })
+			.from(factoryStepBots)
+			.innerJoin(bots, eq(bots.id, factoryStepBots.botId))
 			.where(
 				and(
-					eq(factoryStepAgents.factoryId, factoryId),
-					eq(factoryStepAgents.stepId, step.id),
+					eq(factoryStepBots.factoryId, factoryId),
+					eq(factoryStepBots.stepId, step.id),
 				),
 			)
 			.get() ?? assignee

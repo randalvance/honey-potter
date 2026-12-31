@@ -42,9 +42,9 @@ test(
 			),
 		]);
 		const { api, gateDir, server } = await serve(github);
-		const { agent, factory, tasks } = await factoryOn(api, server.url);
+		const { bot, factory, tasks } = await factoryOn(api, server.url);
 		await setFactory(api, factory.id, { on: true });
-		await assign(api, tasks(1), agent.id);
+		await assign(api, tasks(1), bot.id);
 		const run = await runOf(api, tasks(1));
 
 		const request = await until(async () => {
@@ -144,7 +144,7 @@ test(
 			201,
 		);
 		const b = {
-			agent: a.agent,
+			bot: a.bot,
 			factory: webFactory,
 			tasks: await tasksOf(api, webBoard.id),
 		};
@@ -166,10 +166,10 @@ test(
 
 		await setFactory(api, a.factory.id, { on: true });
 		await setFactory(api, b.factory.id, { on: true });
-		await assign(api, a.tasks(1), a.agent.id);
-		await assign(api, a.tasks(2), a.agent.id);
-		await assign(api, b.tasks(3), b.agent.id);
-		await assign(api, b.tasks(4), b.agent.id);
+		await assign(api, a.tasks(1), a.bot.id);
+		await assign(api, a.tasks(2), a.bot.id);
+		await assign(api, b.tasks(3), b.bot.id);
+		await assign(api, b.tasks(4), b.bot.id);
 
 		const run1 = await runOf(api, a.tasks(1));
 		const run3 = await runOf(api, b.tasks(3));
@@ -214,8 +214,8 @@ test(
 		expect((await listRuns(api)).length).toBe(2);
 
 		// Assigning a curator while budget is reached does not start a curator pass.
-		const { agent: curator } = await ok(
-			api.agents.$post({
+		const { bot: curator } = await ok(
+			api.bots.$post({
 				json: {
 					name: "Clerk",
 					profile: {
@@ -231,7 +231,7 @@ test(
 		await ok(
 			api.factories[":factoryId"].$put({
 				param: { factoryId: a.factory.id },
-				json: { curator: { agentId: curator.id, everyMinutes: 30 } },
+				json: { curator: { botId: curator.id, everyMinutes: 30 } },
 			}),
 		);
 		const aDetail = await readFactory(api, a.factory.id);
@@ -277,12 +277,12 @@ test(
 			ready(1, "Sized first", "@implement cost 0.05\n@review cost 0.05"),
 		]);
 		const { api, gateDir, server } = await serve(github);
-		const { agent, factory, tasks } = await factoryOn(api, server.url);
+		const { bot, factory, tasks } = await factoryOn(api, server.url);
 		await ok(api.factories.budget.$put({ json: { limitUsd: 0.3 } }));
-		await assign(api, tasks(1), agent.id);
+		await assign(api, tasks(1), bot.id);
 
-		const { agent: curator } = await ok(
-			api.agents.$post({
+		const { bot: curator } = await ok(
+			api.bots.$post({
 				json: {
 					name: "Clerk",
 					profile: {
@@ -298,7 +298,7 @@ test(
 		await ok(
 			api.factories[":factoryId"].$put({
 				param: { factoryId: factory.id },
-				json: { curator: { agentId: curator.id, everyMinutes: 30 } },
+				json: { curator: { botId: curator.id, everyMinutes: 30 } },
 			}),
 		);
 		await until(async () => {
@@ -351,11 +351,11 @@ test(
 			undefined,
 			() => new Date(current.getTime()),
 		);
-		const { agent, factory, tasks } = await factoryOn(api, server.url);
+		const { bot, factory, tasks } = await factoryOn(api, server.url);
 		await ok(api.factories.budget.$put({ json: { limitUsd: 0.5 } }));
 		await setFactory(api, factory.id, { on: true });
-		await assign(api, tasks(1), agent.id);
-		await assign(api, tasks(2), agent.id);
+		await assign(api, tasks(1), bot.id);
+		await assign(api, tasks(2), bot.id);
 
 		const run1 = await runOf(api, tasks(1));
 		await release(gateDir, run1.id);
@@ -381,7 +381,7 @@ test(
 		});
 
 		// Trigger pickup on the new day (e.g., assigning task 3); task 2 starts and reaches today's budget again.
-		await assign(api, tasks(3), agent.id);
+		await assign(api, tasks(3), bot.id);
 		const run2 = await runOf(api, tasks(2));
 		await release(gateDir, run2.id);
 		await until(async () => {
@@ -451,7 +451,7 @@ test("migration 0018_daily_budget preserves every existing row in a populated da
 
 	const now = "2026-12-26T10:00:00.000Z";
 	const projectId = "11111111-1111-4111-8111-111111111111";
-	const agentId = "22222222-2222-4222-8222-222222222222";
+	const botId = "22222222-2222-4222-8222-222222222222";
 	const boardId = "33333333-3333-4333-8333-333333333333";
 	const factoryId = "44444444-4444-4444-8444-444444444444";
 	const runId = "55555555-5555-4555-8555-555555555555";
@@ -459,17 +459,17 @@ test("migration 0018_daily_budget preserves every existing row in a populated da
 
 	raw.exec(`
 		INSERT INTO projects (id, name) VALUES ('${projectId}', 'API');
-		INSERT INTO agents (id, name, profile) VALUES ('${agentId}', 'Scout', '{"systemPrompt":"","skills":[],"mcpServers":{}}');
+		INSERT INTO agents (id, name, profile) VALUES ('${botId}', 'Scout', '{"systemPrompt":"","skills":[],"mcpServers":{}}');
 		INSERT INTO boards (id, name, status_labels, created_at) VALUES ('${boardId}', 'Launch', '{"backlog":[],"ready":[],"in_progress":[],"in_review":[],"done":[]}', '${now}');
 		INSERT INTO factories (id, board_id, "on", run_limit, created_at, fix_rounds) VALUES ('${factoryId}', '${boardId}', 1, 2, '${now}', 2);
 		INSERT INTO factory_settings (id, run_limit, paused) VALUES (1, 3, 0);
 		INSERT INTO runs (id, project_id, repo_kind, repo_key, repo_default_branch, agent_id, agent_name, brief, state, head, started_at, ended_at, factory_id)
-		VALUES ('${runId}', '${projectId}', 'github', 'acme/api', 'main', '${agentId}', 'Scout', 'Fix bug', 'succeeded', 'abc123', '${now}', '${now}', '${factoryId}');
+		VALUES ('${runId}', '${projectId}', 'github', 'acme/api', 'main', '${botId}', 'Scout', 'Fix bug', 'succeeded', 'abc123', '${now}', '${now}', '${factoryId}');
 		INSERT INTO run_parts (run_id, part, at, visit) VALUES ('${runId}', '{"kind":"text","text":"Done"}', '${now}', 0);
 		INSERT INTO run_steps (run_id, visit, step_id, agent_id, agent_name, started_at, outcome, note, handoff_to, head, ended_at)
-		VALUES ('${runId}', 0, 'implement', '${agentId}', 'Scout', '${now}', 'done', 'Finished', 'done', 'abc123', '${now}');
+		VALUES ('${runId}', 0, 'implement', '${botId}', 'Scout', '${now}', 'done', 'Finished', 'done', 'abc123', '${now}');
 		INSERT INTO curator_passes (id, factory_id, agent_id, started_at, ended_at, state, fingerprint)
-		VALUES ('${passId}', '${factoryId}', '${agentId}', '${now}', '${now}', 'finished', 'fp1');
+		VALUES ('${passId}', '${factoryId}', '${botId}', '${now}', '${now}', 'finished', 'fp1');
 	`);
 	raw.close();
 
@@ -517,10 +517,10 @@ test(
 			ready(1, "Cancelled task", "@implement cost 0.75 900 100"),
 		]);
 		const { api, gateDir, server } = await serve(github);
-		const { agent, factory, tasks } = await factoryOn(api, server.url);
+		const { bot, factory, tasks } = await factoryOn(api, server.url);
 		await ok(api.factories.budget.$put({ json: { limitUsd: 0.5 } }));
 		await setFactory(api, factory.id, { on: true });
-		await assign(api, tasks(1), agent.id);
+		await assign(api, tasks(1), bot.id);
 		const run = await runOf(api, tasks(1));
 
 		const gate = join(gateDir, `${run.id}.held`);

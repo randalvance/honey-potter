@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AgentId } from "../agents/model.ts";
+import { BotId } from "../bots/model.ts";
 import { ChatId } from "../chat/model.ts";
 import { isCompanionActionTool } from "../companion/actions.ts";
 import { ProjectId } from "../projects/model.ts";
@@ -10,23 +10,23 @@ export type PermissionRuleId = z.infer<typeof PermissionRuleId>;
 export const PermissionRequestId = z.uuid().brand<"PermissionRequestId">();
 export type PermissionRequestId = z.infer<typeof PermissionRequestId>;
 
-/** Whose levels and rules apply: the companion or one agent. */
-export const PermissionSubject = z.union([z.literal("companion"), AgentId]);
+/** Whose levels and rules apply: the companion or one bot. */
+export const PermissionSubject = z.union([z.literal("companion"), BotId]);
 export type PermissionSubject = z.infer<typeof PermissionSubject>;
 
 export const Level = z.enum(["allow", "ask", "deny"]);
 export type Level = z.infer<typeof Level>;
 
-/** Per-factory override for what agents ask about while working for that factory. Never widens folder limits, the sandbox, network deny, or explicit Deny levels. */
-export const TrustProfile = z.enum(["agent", "careful", "standard", "trusted"]);
+/** Per-factory override for what bots ask about while working for that factory. Never widens folder limits, the sandbox, network deny, or explicit Deny levels. */
+export const TrustProfile = z.enum(["bot", "careful", "standard", "trusted"]);
 export type TrustProfile = z.infer<typeof TrustProfile>;
-export const defaultTrustProfile: TrustProfile = "agent";
+export const defaultTrustProfile: TrustProfile = "bot";
 
 const trustProfileLevels: Record<
 	TrustProfile,
 	Partial<Record<ActionKind, Level>> | undefined
 > = {
-	agent: undefined,
+	bot: undefined,
 	careful: { edit: "ask", command: "ask" },
 	standard: { edit: "allow", command: "ask" },
 	trusted: { edit: "allow", command: "allow" },
@@ -160,7 +160,7 @@ export type RequestOwner =
 	| { readonly kind: "run"; readonly runId: RunId };
 
 /** What one tool call does, as levels and rules see it. */
-export interface AgentAction {
+export interface BotAction {
 	readonly kind: ActionKind;
 	/** What a rule's pattern is matched against: a path, a command, an address, or a tool name. */
 	readonly target: string;
@@ -228,8 +228,8 @@ export type RequestState =
 export interface PermissionRequest {
 	readonly id: PermissionRequestId;
 	readonly subject: PermissionSubject;
-	/** The agent's name when it asked, or `Companion`. */
-	readonly agentName: string;
+	/** The bot's name when it asked, or `Companion`. */
+	readonly botName: string;
 	readonly owner: RequestOwner;
 	/** The chat's title or the run's brief when it asked. */
 	readonly ownerLabel: string;
@@ -238,7 +238,7 @@ export interface PermissionRequest {
 	readonly callId: string;
 	readonly tool: string;
 	readonly input: Record<string, unknown>;
-	readonly action: AgentAction;
+	readonly action: BotAction;
 	/** Hard to undo. The card offers no "Always allow" and no shortcut. */
 	readonly risky: boolean;
 	/** The rules "Always allow" offers, narrowest first. Empty for a risky action. */
@@ -254,13 +254,13 @@ export interface PermissionDecision {
 	readonly id: number;
 	readonly at: string;
 	readonly subject: PermissionSubject;
-	readonly agentName: string;
+	readonly botName: string;
 	readonly owner: RequestOwner;
 	readonly ownerLabel: string;
 	/** The tool call's id, as its transcript part has it. */
 	readonly callId: string;
 	readonly tool: string;
-	readonly action: AgentAction;
+	readonly action: BotAction;
 	readonly outcome: "allowed" | "denied" | "cancelled";
 	readonly by: DecidedBy;
 	readonly requestId?: PermissionRequestId;
@@ -309,20 +309,20 @@ export type ReadCall =
 	/** Refused whatever the levels say. */
 	| {
 			readonly type: "refused";
-			readonly action: AgentAction;
+			readonly action: BotAction;
 			readonly reason: string;
 	  }
 	/** One action, or for a chained command one per part. Every part must be allowed. */
 	| {
 			readonly type: "actions";
-			readonly action: AgentAction;
-			readonly parts: readonly AgentAction[];
+			readonly action: BotAction;
+			readonly parts: readonly BotAction[];
 			/** A command that substitutes, redirects, or cannot be read. Only a rule that spells it out exactly allows it. */
 			readonly opaque: boolean;
 	  };
 
 export function readCommandCall(command: string): ReadCall {
-	const action: AgentAction = { kind: "command", target: command };
+	const action: BotAction = { kind: "command", target: command };
 	const read = splitCommand(command);
 	const parts = read.segments.map(commandAction);
 	const refused = parts.find((part) => part.refused !== undefined);
@@ -348,7 +348,7 @@ const gitNever = /^git(?: -C (?:"[^"]+"|\S+))? (push|checkout|switch)(?: |$)/;
 const changesFolder = /^cd(\s+("[^"$`\\]*"|'[^']*'|[^\s"'$`]+))?$/;
 
 function commandAction(segment: string): {
-	readonly action: AgentAction;
+	readonly action: BotAction;
 	readonly refused?: string;
 } {
 	if (gitNever.test(segment)) {
@@ -476,7 +476,7 @@ function inScope(scope: RuleScope, at: ActionScope): boolean {
 	}
 }
 
-const applies = (rule: PermissionRule, action: AgentAction, at: ActionScope) =>
+const applies = (rule: PermissionRule, action: BotAction, at: ActionScope) =>
 	rule.subject === at.subject &&
 	rule.kind === action.kind &&
 	inScope(rule.scope, at);
@@ -500,7 +500,7 @@ const byRule = (rule: PermissionRule): DecidedBy => ({
  * then the kind's level. The folder limits come before all of it and are not checked here.
  */
 function evaluateOne(
-	action: AgentAction,
+	action: BotAction,
 	at: ActionScope,
 	table: LevelTable,
 	rules: readonly PermissionRule[],
@@ -534,7 +534,7 @@ function evaluateOne(
 		toolStart === undefined &&
 		baseLevel !== "deny" &&
 		profile !== undefined &&
-		profile !== "agent"
+		profile !== "bot"
 			? trustProfileLevels[profile]?.[action.kind]
 			: undefined;
 	const level = override ?? baseLevel;
@@ -619,7 +619,7 @@ export interface RuleChoice {
 }
 
 /** The rules "Always allow" offers for an action, narrowest first. A chained or opaque command gets only the exact one. */
-export function ruleChoices(call: ReadCall, action: AgentAction): RuleChoice[] {
+export function ruleChoices(call: ReadCall, action: BotAction): RuleChoice[] {
 	const exact = action.target;
 	const choices: RuleChoice[] = [];
 	const add = (choice: RuleChoice) => {

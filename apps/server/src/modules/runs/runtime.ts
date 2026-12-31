@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Agent, McpServerConfig, SkillRef } from "../agents/model.ts";
+import type { Bot, McpServerConfig, SkillRef } from "../bots/model.ts";
 import type { ChatId } from "../chat/model.ts";
 import type { Project, RepoRef } from "../projects/model.ts";
 import type { ModelCatalog, ModelFallback } from "../settings/model.ts";
@@ -168,7 +168,7 @@ export interface Session {
 	readonly packageEnv?: Readonly<Record<string, string>>;
 	/** Present only when the project allows package installs for runs. Absent means full network deny. */
 	readonly networkProxy?: RunNetworkProxy;
-	readonly agent: Agent;
+	readonly bot: Bot;
 	readonly project: Pick<Project, "name" | "context">;
 	readonly repo: RepoRef;
 	readonly brief: string;

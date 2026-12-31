@@ -66,7 +66,7 @@ export function tasksRoute(boards: Boards) {
 			c.json(boards.task(c.req.valid("param").taskId), 200),
 		)
 		.put(
-			"/:taskId/agent",
+			"/:taskId/bot",
 			validate("param", TaskParam),
 			jsonBodyLimit,
 			validate("json", TaskAssignment),
@@ -75,7 +75,7 @@ export function tasksRoute(boards: Boards) {
 					{
 						task: boards.assign(
 							c.req.valid("param").taskId,
-							c.req.valid("json").agentId,
+							c.req.valid("json").botId,
 						),
 					},
 					200,

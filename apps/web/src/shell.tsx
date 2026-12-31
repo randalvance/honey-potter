@@ -26,7 +26,7 @@ export function Shell() {
 	const chats = useQuery(chatQueries.list()).data ?? [];
 	const waiting = requests.length + questions.length;
 	const companionWaiting = chats.filter(
-		(chat) => chat.agent.kind === "companion" && chat.status === "waiting",
+		(chat) => chat.bot.kind === "companion" && chat.status === "waiting",
 	).length;
 
 	useEffect(() => {

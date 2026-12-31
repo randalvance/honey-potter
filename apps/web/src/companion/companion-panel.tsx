@@ -13,7 +13,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { CompanionActionHistory } from "@/companion/action-history";
 import { CompanionThread } from "@/companion/companion-thread";
-import { agentQueries, chatQueries } from "@/lib/queries";
+import { botQueries, chatQueries } from "@/lib/queries";
 
 export function CompanionPanel({
 	open,
@@ -22,10 +22,10 @@ export function CompanionPanel({
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }) {
-	const companion = useQuery(agentQueries.companion());
+	const companion = useQuery(botQueries.companion());
 	const chats = useQuery(chatQueries.list());
 	const companionChats = (chats.data ?? []).filter(
-		(chat) => chat.agent.kind === "companion",
+		(chat) => chat.bot.kind === "companion",
 	);
 	const [selectedId, setSelectedId] = useState<ChatId | "new" | undefined>(
 		undefined,
@@ -40,7 +40,7 @@ export function CompanionPanel({
 				? selectedId
 				: companionChats[0]?.id;
 
-	const companionName = companion.data?.agent?.name;
+	const companionName = companion.data?.bot?.name;
 
 	return (
 		<Sheet open={open} onOpenChange={onOpenChange}>

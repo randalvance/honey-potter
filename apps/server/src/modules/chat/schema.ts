@@ -1,11 +1,11 @@
 import { sql } from "drizzle-orm";
 import { check, index, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import type { AgentId } from "../agents/model.ts";
+import type { BotId } from "../bots/model.ts";
 import type { ProjectId, RepoKey, RepoRef } from "../projects/model.ts";
 import { projects } from "../projects/schema.ts";
 import type { TranscriptPart } from "../runs/model.ts";
 import type {
-	ChatAgent,
+	ChatBot,
 	ChatId,
 	ChatMessageId,
 	ChatMessageStatus,
@@ -17,9 +17,9 @@ export const chats = sqliteTable(
 	{
 		id: text("id").$type<ChatId>().primaryKey(),
 		title: text("title").notNull(),
-		agentKind: text("agent_kind").$type<ChatAgent["kind"]>().notNull(),
-		agentId: text("agent_id").$type<AgentId>(),
-		agentName: text("agent_name"),
+		botKind: text("bot_kind").$type<ChatBot["kind"]>().notNull(),
+		botId: text("bot_id").$type<BotId>(),
+		botName: text("bot_name"),
 		projectId: text("project_id")
 			.$type<ProjectId>()
 			.references(() => projects.id, { onDelete: "set null" }),
@@ -34,9 +34,9 @@ export const chats = sqliteTable(
 	},
 	(t) => [
 		check(
-			"chat_agent_columns",
-			sql`(agent_kind = 'companion' and agent_id is null and agent_name is null)
-			or (agent_kind = 'agent' and agent_id is not null and agent_name is not null)`,
+			"chat_bot_columns",
+			sql`(bot_kind = 'companion' and bot_id is null and bot_name is null)
+			or (bot_kind = 'bot' and bot_id is not null and bot_name is not null)`,
 		),
 		check(
 			"chat_repo_columns",

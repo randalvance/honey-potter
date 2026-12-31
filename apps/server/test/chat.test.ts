@@ -72,7 +72,7 @@ test(
 		const created = await createdRes.json();
 		expect(created.chat).toMatchObject({
 			title: "Explain the event log",
-			agent: { kind: "companion" },
+			bot: { kind: "companion" },
 			status: "running",
 		});
 		expect(created.messages).toHaveLength(2);
@@ -333,7 +333,7 @@ test(
 		if (projectRes.status !== 201) throw new Error("expected 201");
 		const { project } = await projectRes.json();
 
-		const agentRes = await api.agents.$post({
+		const agentRes = await api.bots.$post({
 			json: {
 				name: "Scout",
 				profile: { systemPrompt: "", skills: [], mcpServers: {} },
@@ -341,7 +341,7 @@ test(
 		});
 		expect(agentRes.status).toBe(201);
 		if (agentRes.status !== 201) throw new Error("expected 201");
-		const { agent } = await agentRes.json();
+		const { bot } = await agentRes.json();
 
 		const beforeBad = await headSeq(server.url);
 		const repoWithoutProject = await fetch(new URL("/api/chats", server.url), {
@@ -353,10 +353,7 @@ test(
 		expect((await errorOf(repoWithoutProject)).code).toBe("invalid_request");
 
 		const missingAgent = await api.chats.$post({
-			json: {
-				agent: { kind: "agent", agentId: randomUUID() },
-				message: "hello",
-			},
+			json: { bot: { kind: "bot", botId: randomUUID() }, message: "hello" },
 		});
 		expect(missingAgent.status).toBe(404);
 		expect((await errorOf(missingAgent)).code).toBe("not_found");
@@ -366,7 +363,7 @@ test(
 
 		const created = await api.chats.$post({
 			json: {
-				agent: { kind: "agent", agentId: agent.id },
+				bot: { kind: "bot", botId: bot.id },
 				projectId: project.id,
 				repo: "acme/api",
 				message: "Inspect checkout",
@@ -375,9 +372,9 @@ test(
 		expect(created.status).toBe(201);
 		if (created.status !== 201) throw new Error("expected 201");
 		const { chat } = await created.json();
-		expect(chat.agent).toEqual({
-			kind: "agent",
-			agentId: agent.id,
+		expect(chat.bot).toEqual({
+			kind: "bot",
+			botId: bot.id,
 			name: "Scout",
 		});
 		expect(chat.projectId).toBe(project.id);

@@ -114,9 +114,9 @@ export async function headSeq(url: URL): Promise<number> {
 }
 
 /** Lets the agent edit files without asking, for a test that is not about permissions. */
-export async function allowEdits(url: URL, agentId: string): Promise<void> {
+export async function allowEdits(url: URL, botId: string): Promise<void> {
 	const response = await fetch(
-		new URL(`/api/permissions/subjects/${agentId}/levels`, url),
+		new URL(`/api/permissions/subjects/${botId}/levels`, url),
 		{
 			method: "PUT",
 			headers: { "content-type": "application/json" },

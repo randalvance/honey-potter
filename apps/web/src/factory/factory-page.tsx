@@ -87,7 +87,7 @@ import {
 } from "@/factory/step-track";
 import { ApiRequestError } from "@/lib/api";
 import {
-	agentQueries,
+	botQueries,
 	factoryQueries,
 	playbookQueries,
 	projectQueries,
@@ -232,7 +232,7 @@ function FactoryView({
 				<span className="text-xs text-muted-foreground tabular-nums">
 					{factory.live} of {slots(factory.runLimit)} at work
 				</span>
-				{factory.trustProfile !== "agent" && (
+				{factory.trustProfile !== "bot" && (
 					<span className="text-xs text-muted-foreground">
 						· {trustProfileWords[factory.trustProfile]}
 					</span>
@@ -397,8 +397,8 @@ function FactoryView({
 									)}
 									{entries.length === 0 ? (
 										<p className="px-1 text-xs text-muted-foreground">
-											Nothing queued. Assign an agent to a ready task and it
-											lands here.
+											Nothing queued. Assign a bot to a ready task and it lands
+											here.
 										</p>
 									) : (
 										<ol className="flex flex-col gap-1.5">
@@ -503,7 +503,7 @@ function TaskRow({
 	const { task, run } = entry;
 	const workflow = taskWorkflow(factory, entry, workflows);
 	const track = taskTrack(workflow, entry, factory.fixRounds);
-	const agent = track?.agent ?? run?.agent ?? task.agent;
+	const agent = track?.bot ?? run?.bot ?? task.bot;
 	const badge =
 		entry.state === "in_flight" && run ? (
 			<TaskStateBadge state="in_flight">
@@ -655,15 +655,15 @@ function CuratorNotes({
 }
 
 function ReadyWithoutAgent({ factory }: { factory: FactoryDetail }) {
-	const agents = useQuery(agentQueries.agents.list());
+	const agents = useQuery(botQueries.bots.list());
 	const assign = useAssign();
-	const tasks = factory.readyWithoutAgent;
+	const tasks = factory.readyWithoutBot;
 	if (tasks.length === 0) return null;
 	return (
 		<section aria-labelledby="sec-unassigned" className="px-3 py-3">
 			<div className="mb-1 flex items-baseline gap-2 px-1">
 				<h2 id="sec-unassigned" className="text-sm font-medium">
-					Ready, no agent
+					Ready, no bot
 				</h2>
 				<span className="text-xs text-muted-foreground tabular-nums">
 					{tasks.length}
@@ -699,13 +699,13 @@ function ReadyWithoutAgent({ factory }: { factory: FactoryDetail }) {
 							</DropdownMenuTrigger>
 							<DropdownMenuContent align="end">
 								{agents.data?.length === 0 && (
-									<DropdownMenuItem disabled>No agents yet</DropdownMenuItem>
+									<DropdownMenuItem disabled>No bots yet</DropdownMenuItem>
 								)}
 								{agents.data?.map((agent) => (
 									<DropdownMenuItem
 										key={agent.id}
 										onSelect={() =>
-											assign.mutate({ taskId: task.id, agentId: agent.id })
+											assign.mutate({ taskId: task.id, botId: agent.id })
 										}
 									>
 										<AgentAvatar name={agent.name} size="sm" />
@@ -736,7 +736,7 @@ function TaskPane({
 	const { task, run } = entry;
 	const workflow = taskWorkflow(factory, entry, workflows);
 	const track = taskTrack(workflow, entry, factory.fixRounds);
-	const agent = track?.agent ?? run?.agent ?? task.agent;
+	const agent = track?.bot ?? run?.bot ?? task.bot;
 	const takeOut = useTakeOut(factory.id, onGone);
 	const playbooks = useQuery(playbookQueries.list());
 	const setTaskPlaybook = useSetTaskPlaybook(factory.id);
@@ -757,8 +757,8 @@ function TaskPane({
 				<TaskStateBadge state={entry.state} />
 				<span className="ml-auto text-xs text-muted-foreground">
 					{run
-						? `${agent?.name ?? run.agent.name} · started ${duration(run.startedAt)} ago`
-						: `${agent?.name ?? "No agent"} · no run yet`}
+						? `${agent?.name ?? run.bot.name} · started ${duration(run.startedAt)} ago`
+						: `${agent?.name ?? "No bot"} · no run yet`}
 				</span>
 				{track && (
 					<span className="flex w-full items-center gap-2 text-xs">
@@ -831,7 +831,7 @@ function TaskPane({
 							)}
 						</div>
 						<p className="text-muted-foreground">
-							{playbookSourceText(entry.playbook, factory.curator?.agent.name)}
+							{playbookSourceText(entry.playbook, factory.curator?.bot.name)}
 						</p>
 						{run?.playbook && run.playbook.id !== entry.playbook.id && (
 							<p className="text-foreground">
@@ -847,7 +847,7 @@ function TaskPane({
 						>
 							<p className="mb-1 text-xs font-medium text-muted-foreground">
 								{run.workflow
-									? "The task's brief, built from the issue. Each step's agent gets it with its step's instructions and the handoff before it."
+									? "The task's brief, built from the issue. Each step's bot gets it with its step's instructions and the handoff before it."
 									: "Brief, built from the issue"}
 							</p>
 							<p className="text-sm whitespace-pre-wrap">{run.brief}</p>
@@ -889,7 +889,7 @@ function TaskEnd({
 	const retry = useRetry(factory.id);
 	const release = useRelease(factory.id);
 	const visit = entry.run?.workflow?.steps.at(-1);
-	const working = visit?.agent ?? entry.run?.agent;
+	const working = visit?.bot ?? entry.run?.bot;
 	const at = visit ? ` on ${stepName(workflow, visit.step)}` : "";
 	const runLink = entry.run && (
 		<Button variant="outline" size="sm" asChild>
@@ -1063,7 +1063,7 @@ function TaskEnd({
 						<div className="min-w-0 flex-1 space-y-1.5">
 							<h3 className="text-sm font-medium">
 								{visit?.report?.outcome === "approved"
-									? `Finished · ${visit.agent.name} approved it`
+									? `Finished · ${visit.bot.name} approved it`
 									: "Finished"}
 							</h3>
 							<div className="flex flex-wrap items-center gap-2">
@@ -1073,7 +1073,7 @@ function TaskEnd({
 							<p className="text-xs text-muted-foreground">
 								Head <code className="font-mono">{state.head.slice(0, 7)}</code>
 								. Honeypot made the final commit, then pushes the branch and
-								opens a pull request. The agent never pushes.
+								opens a pull request. The bot never pushes.
 							</p>
 							<PullRequestStatus
 								runId={entry.run.id}

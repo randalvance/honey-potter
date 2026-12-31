@@ -21,7 +21,7 @@ export function DecisionList({
 	compact = false,
 }: {
 	decisions: readonly PermissionDecision[];
-	/** Leaves the agent out, for a list that is all one agent's. */
+	/** Leaves the bot out, for a list that is all one bot's. */
 	compact?: boolean;
 }) {
 	return (
@@ -61,7 +61,7 @@ export function DecisionList({
 							</p>
 							<p className="text-xs text-muted-foreground">
 								{!compact &&
-									`${subjectName(decision.subject, decision.agentName)} · `}
+									`${subjectName(decision.subject, decision.botName)} · `}
 								<Link
 									to={ownerHref(decision.owner)}
 									className="underline underline-offset-2 hover:text-foreground"

@@ -103,7 +103,7 @@ export function InboxPage() {
 				</TabsList>
 				<TabsContent value="needs" className="flex flex-col gap-4 pt-2">
 					<p className="text-sm text-muted-foreground">
-						Agents that stopped to ask you something or to ask before an action.
+						Bots that stopped to ask you something or to ask before an action.
 						Each one waits until you answer, and waiting never turns into Allow.
 						An Allow here is sent after five seconds, so you can undo it. A Deny
 						is sent at once.
@@ -343,8 +343,8 @@ export function PermissionHistoryPage() {
 				</Link>
 			</div>
 			<p className="text-sm text-muted-foreground">
-				Every action an agent was allowed or denied, newest first, with who or
-				what decided. Most never asked: a level or a saved rule decided them.
+				Every action a bot was allowed or denied, newest first, with who or what
+				decided. Most never asked: a level or a saved rule decided them.
 			</p>
 			<div className="flex flex-wrap gap-3">
 				<NativeSelect

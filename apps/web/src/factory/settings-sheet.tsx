@@ -1,5 +1,5 @@
 import type {
-	AgentId,
+	BotId,
 	FactoryDetail,
 	PlaybookId,
 	PlaybookRule,
@@ -38,7 +38,7 @@ import {
 } from "@/factory/step-track";
 import { client, unwrap } from "@/lib/api";
 import {
-	agentQueries,
+	botQueries,
 	factoryQueries,
 	playbookQueries,
 	workflowQueries,
@@ -52,10 +52,10 @@ const trustProfiles: readonly {
 	readonly summary: string;
 }[] = [
 	{
-		value: "agent",
-		label: trustProfileWords.agent,
+		value: "bot",
+		label: trustProfileWords.bot,
 		summary:
-			"Each agent uses its own permission levels and saved rules (default).",
+			"Each bot uses its own permission levels and saved rules (default).",
 	},
 	{
 		value: "careful",
@@ -97,7 +97,7 @@ export function FactorySettingsSheet({
 }) {
 	const id = useId();
 	const list = useQuery(factoryQueries.list());
-	const agents = useQuery(agentQueries.agents.list());
+	const agents = useQuery(botQueries.bots.list());
 	const playbooks = useQuery(playbookQueries.list());
 	const workflows = useQuery(workflowQueries.list());
 	const keepGoing = useKeepGoingToday();
@@ -119,15 +119,15 @@ export function FactorySettingsSheet({
 		playbookRules: factory.playbookRules.map(
 			(rule): PlaybookRule => ({ ...rule }),
 		),
-		stepAgents: Object.fromEntries(
+		stepBots: Object.fromEntries(
 			allSteps
 				.filter((step) => step.staff === "factory")
-				.map((step): [StepId, AgentId | null] => [
+				.map((step): [StepId, BotId | null] => [
 					step.id,
-					factory.stepAgents[step.id]?.id ?? null,
+					factory.stepBots[step.id]?.id ?? null,
 				]),
 		),
-		curatorAgent: factory.curator?.agent.id ?? null,
+		curatorAgent: factory.curator?.bot.id ?? null,
 		// Kept as typed, so a person can clear the field on the way to another number.
 		curatorEvery: String(factory.curator?.everyMinutes ?? curatorDefault),
 	};
@@ -164,7 +164,7 @@ export function FactorySettingsSheet({
 				: null
 			: draft.curatorAgent !== saved.curatorAgent ||
 					curatorEvery !== Number(saved.curatorEvery)
-				? { agentId: draft.curatorAgent, everyMinutes: curatorEvery }
+				? { botId: draft.curatorAgent, everyMinutes: curatorEvery }
 				: undefined;
 
 	const save = useMutation({
@@ -172,11 +172,11 @@ export function FactorySettingsSheet({
 			const changedStepAgents = Object.fromEntries(
 				allSteps
 					.filter((step) => step.staff === "factory")
-					.flatMap((step): [StepId, AgentId | null][] => {
-						const before = factory.stepAgents[step.id]?.id ?? null;
+					.flatMap((step): [StepId, BotId | null][] => {
+						const before = factory.stepBots[step.id]?.id ?? null;
 						const after =
-							step.id in draft.stepAgents
-								? (draft.stepAgents[step.id] ?? null)
+							step.id in draft.stepBots
+								? (draft.stepBots[step.id] ?? null)
 								: before;
 						return before === after ? [] : [[step.id, after]];
 					}),
@@ -199,7 +199,7 @@ export function FactorySettingsSheet({
 							? {}
 							: { defaultPlaybookId: draft.defaultPlaybookId }),
 						...(rulesChanged ? { playbookRules: nextRules } : {}),
-						stepAgents: changedStepAgents,
+						stepBots: changedStepAgents,
 						...(curatorChange === undefined ? {} : { curator: curatorChange }),
 					},
 				}),
@@ -249,8 +249,8 @@ export function FactorySettingsSheet({
 							<Label htmlFor={`${id}-on`}>On</Label>
 							<p className="text-xs text-muted-foreground">
 								While it is on, the factory starts a run for each task on the
-								board that you assigned to an agent, whose issue is open, and
-								that sits in the ready column. Off lets runs at work finish and
+								board that you assigned to a bot, whose issue is open, and that
+								sits in the ready column. Off lets runs at work finish and
 								starts nothing new.
 							</p>
 						</div>
@@ -360,7 +360,7 @@ export function FactorySettingsSheet({
 					<fieldset className="space-y-2">
 						<legend className="text-sm font-medium">Trust profile</legend>
 						<p className="text-xs text-muted-foreground">
-							Which permission levels apply to agents while they work for this
+							Which permission levels apply to bots while they work for this
 							factory. Only changes what is asked about: folder limits, the
 							sandbox, network deny, git push blocks, explicit Deny levels, and
 							saved rules still apply. Chats and runs started by hand are not
@@ -412,8 +412,8 @@ export function FactorySettingsSheet({
 						</p>
 						{factory.asking.length === 0 ? (
 							<p className="text-xs text-muted-foreground">
-								No agent of a queued or live task will stop to ask before an
-								edit or a command.
+								No bot of a queued or live task will stop to ask before an edit
+								or a command.
 							</p>
 						) : (
 							<AskingNotes
@@ -423,7 +423,7 @@ export function FactorySettingsSheet({
 							/>
 						)}
 						<p className="text-xs text-muted-foreground">
-							Each agent keeps its own levels. A rule saved here is a project
+							Each bot keeps its own levels. A rule saved here is a project
 							rule, the same as Always allow on a request, and is saved at once,
 							without Save.
 						</p>
@@ -440,20 +440,20 @@ export function FactorySettingsSheet({
 								Curator
 							</h3>
 							<p className="text-xs text-muted-foreground">
-								The agent that wakes, sizes tasks, and decides what the factory
+								The bot that wakes, sizes tasks, and decides what the factory
 								takes next.
 							</p>
 						</div>
 						<div className="grid grid-cols-2 gap-3">
 							<div className="space-y-1.5">
-								<Label htmlFor={`${id}-curator-agent`}>Curator agent</Label>
+								<Label htmlFor={`${id}-curator-agent`}>Curator bot</Label>
 								<NativeSelect
 									id={`${id}-curator-agent`}
 									className="w-full"
 									value={draft.curatorAgent ?? ""}
 									onChange={(event) => {
 										const curatorAgent = (event.target.value ||
-											null) as AgentId | null;
+											null) as BotId | null;
 										setDraft((d) => ({ ...d, curatorAgent }));
 									}}
 								>
@@ -510,8 +510,8 @@ export function FactorySettingsSheet({
 								Steps
 							</h3>
 							<p className="text-xs text-muted-foreground">
-								Pick the default playbook and which agent staffs each factory
-								step. The agent you assign a task to implements it.
+								Pick the default playbook and which bot staffs each factory
+								step. The bot you assign a task to implements it.
 							</p>
 						</div>
 						{playbooks.data && playbooks.data.length > 0 && (
@@ -645,7 +645,7 @@ export function FactorySettingsSheet({
 										Step
 									</th>
 									<th scope="col" className="py-1.5 pr-2 font-medium">
-										Agent
+										Bot
 									</th>
 									<th scope="col" className="py-1.5 font-medium">
 										Then
@@ -662,9 +662,9 @@ export function FactorySettingsSheet({
 												w.steps.some((s) => s.id === step.id),
 											) ?? activeWorkflow);
 									const stepAgentValue =
-										step.id in draft.stepAgents
-											? (draft.stepAgents[step.id] ?? "")
-											: (factory.stepAgents[step.id]?.id ?? "");
+										step.id in draft.stepBots
+											? (draft.stepBots[step.id] ?? "")
+											: (factory.stepBots[step.id]?.id ?? "");
 									return (
 										<tr
 											key={step.id}
@@ -676,27 +676,27 @@ export function FactorySettingsSheet({
 											<td className="py-2 pr-2">
 												{step.staff === "assignee" ? (
 													<span className="text-xs text-muted-foreground">
-														The task's assigned agent
+														The task's assigned bot
 													</span>
 												) : (
 													<NativeSelect
 														size="sm"
-														aria-label={`Agent for ${step.name}`}
+														aria-label={`Bot for ${step.name}`}
 														value={stepAgentValue}
 														onChange={(event) => {
-															const agentId = (event.target.value ||
-																null) as AgentId | null;
+															const botId = (event.target.value ||
+																null) as BotId | null;
 															setDraft((d) => ({
 																...d,
-																stepAgents: {
-																	...d.stepAgents,
-																	[step.id]: agentId,
+																stepBots: {
+																	...d.stepBots,
+																	[step.id]: botId,
 																},
 															}));
 														}}
 													>
 														<NativeSelectOption value="">
-															The task's assigned agent
+															The task's assigned bot
 														</NativeSelectOption>
 														{agents.data?.map((agent) => (
 															<NativeSelectOption

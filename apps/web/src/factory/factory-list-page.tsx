@@ -147,8 +147,8 @@ export function FactoryListPage() {
 							<EmptyTitle>No factories yet</EmptyTitle>
 							<EmptyDescription>
 								A factory starts a run by itself for each task on its board that
-								you assigned to an agent and that sits in the ready column, a
-								few at a time.
+								you assigned to a bot and that sits in the ready column, a few
+								at a time.
 							</EmptyDescription>
 						</EmptyHeader>
 						<EmptyContent>
@@ -392,7 +392,7 @@ function FactoryCard({ factory }: { factory: FactorySummary }) {
 				<span>
 					{factory.live} of {slots(factory.runLimit)} at work
 				</span>
-				{factory.trustProfile !== "agent" && (
+				{factory.trustProfile !== "bot" && (
 					<span>Trust: {trustProfileWords[factory.trustProfile]}</span>
 				)}
 				<Link

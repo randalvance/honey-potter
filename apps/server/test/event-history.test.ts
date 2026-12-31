@@ -19,10 +19,10 @@ const storedRows: { [Type in ServerEventType]: [unknown, ...unknown[]] } = {
 	"companion.changed": [
 		{ type: "companion.changed", seq: 3, at: "2026-11-08T02:14:09.330Z" },
 	],
-	"agent.changed": [
+	"bot.changed": [
 		{
-			type: "agent.changed",
-			agentId: "5d2c9e71-0f4a-4b8e-9c63-7a1e2b4f8d05",
+			type: "bot.changed",
+			botId: "5d2c9e71-0f4a-4b8e-9c63-7a1e2b4f8d05",
 			seq: 4,
 			at: "2026-11-08T02:15:27.904Z",
 		},
@@ -79,7 +79,7 @@ const storedRows: { [Type in ServerEventType]: [unknown, ...unknown[]] } = {
 			runId: "8e3f1a2b-7c4d-4e5f-9a6b-1c2d3e4f5a6b",
 			visit: 0,
 			step: "plan",
-			agentId: "5d2c9e71-0f4a-4b8e-9c63-7a1e2b4f8d05",
+			botId: "5d2c9e71-0f4a-4b8e-9c63-7a1e2b4f8d05",
 			playbookId: "3e8f5b1c-4a2d-4e9f-8b6a-7c1d9e3f5a20",
 			brief: "Outline the design before writing code.",
 			seq: 42,
@@ -90,7 +90,7 @@ const storedRows: { [Type in ServerEventType]: [unknown, ...unknown[]] } = {
 			runId: "8e3f1a2b-7c4d-4e5f-9a6b-1c2d3e4f5a6b",
 			visit: 1,
 			step: "implement",
-			agentId: "5d2c9e71-0f4a-4b8e-9c63-7a1e2b4f8d05",
+			botId: "5d2c9e71-0f4a-4b8e-9c63-7a1e2b4f8d05",
 			brief: "",
 			seq: 43,
 			at: "2026-12-28T10:00:01.000Z",
@@ -242,7 +242,7 @@ const storedRows: { [Type in ServerEventType]: [unknown, ...unknown[]] } = {
 			type: "task.assigned",
 			taskId: "5d0c8a4e-2b7f-4e19-8c3a-9f6e1d2b7c40",
 			projectId: "0b6f2a52-6a1e-4c55-9a2f-3d1c8e7b4a90",
-			agentId: "7a1e3c9d-4f2b-4a68-b5d0-2c8e6f1a9b30",
+			botId: "7a1e3c9d-4f2b-4a68-b5d0-2c8e6f1a9b30",
 			seq: 12,
 			at: "2026-12-19T09:30:02.000Z",
 		},

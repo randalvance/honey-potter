@@ -1,7 +1,7 @@
 import { Button, Section } from "@primepaw/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
-import { ModelPicker } from "@/agents/model-picker";
+import { ModelPicker } from "@/bots/model-picker";
 import { client, unwrap } from "@/lib/api";
 import { settingsKeys, settingsQueries } from "@/lib/queries";
 import { FormError } from "@/projects/form-error";
@@ -74,7 +74,7 @@ function SettingsForm({
 			<form onSubmit={submit} className="flex flex-col gap-4">
 				<Section
 					title="Default model"
-					description="Used by any agent whose own model is set to Default. Leave as Default to keep the Claude Agent SDK's default model."
+					description="Used by any bot whose own model is set to Default. Leave as Default to keep the Claude Agent SDK's default model."
 				>
 					<div className="max-w-md">
 						<ModelPicker

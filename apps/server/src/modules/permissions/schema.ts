@@ -9,7 +9,7 @@ import {
 import type { ProjectId } from "../projects/model.ts";
 import type {
 	ActionKind,
-	AgentAction,
+	BotAction,
 	DecidedBy,
 	Level,
 	PermissionDecision,
@@ -21,7 +21,7 @@ import type {
 	RuleScope,
 } from "./model.ts";
 
-/** A row exists only for a level that differs from the starting level. No foreign key to agents: the subject is an agent's id or `companion`. */
+/** A row exists only for a level that differs from the starting level. No foreign key to bots: the subject is a bot's id or `companion`. */
 export const permissionLevels = sqliteTable(
 	"permission_levels",
 	{
@@ -53,18 +53,18 @@ export const permissionRequests = sqliteTable(
 	{
 		id: text("id").$type<PermissionRequestId>().primaryKey(),
 		subject: text("subject").$type<PermissionSubject>().notNull(),
-		agentName: text("agent_name").notNull(),
+		botName: text("bot_name").notNull(),
 		ownerKind: text("owner_kind").$type<RequestOwner["kind"]>().notNull(),
 		ownerId: text("owner_id").notNull(),
 		ownerLabel: text("owner_label").notNull(),
 		projectId: text("project_id").$type<ProjectId>(),
-		/** The tool call's id in the agent's session. A call made again after a restart replaces it. */
+		/** The tool call's id in the bot's session. A call made again after a restart replaces it. */
 		callId: text("call_id").notNull(),
 		tool: text("tool").notNull(),
 		input: text("input", { mode: "json" })
 			.$type<Record<string, unknown>>()
 			.notNull(),
-		action: text("action", { mode: "json" }).$type<AgentAction>().notNull(),
+		action: text("action", { mode: "json" }).$type<BotAction>().notNull(),
 		risky: integer("risky", { mode: "boolean" }).notNull(),
 		ruleId: text("rule_id").$type<PermissionRuleId>(),
 		state: text("state", { mode: "json" }).$type<RequestState>().notNull(),
@@ -86,13 +86,13 @@ export const permissionDecisions = sqliteTable(
 		id: integer("id").primaryKey({ autoIncrement: true }),
 		at: text("at").notNull(),
 		subject: text("subject").$type<PermissionSubject>().notNull(),
-		agentName: text("agent_name").notNull(),
+		botName: text("bot_name").notNull(),
 		ownerKind: text("owner_kind").$type<RequestOwner["kind"]>().notNull(),
 		ownerId: text("owner_id").notNull(),
 		ownerLabel: text("owner_label").notNull(),
 		callId: text("call_id").notNull(),
 		tool: text("tool").notNull(),
-		action: text("action", { mode: "json" }).$type<AgentAction>().notNull(),
+		action: text("action", { mode: "json" }).$type<BotAction>().notNull(),
 		outcome: text("outcome").$type<PermissionDecision["outcome"]>().notNull(),
 		by: text("by", { mode: "json" }).$type<DecidedBy>().notNull(),
 		/** `by.type`, so the history can filter on who decided. */

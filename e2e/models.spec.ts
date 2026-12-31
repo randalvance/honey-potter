@@ -46,7 +46,7 @@ async function expectNoViolations(
 test("agent model picker and app-wide default model save, reload, and degrade gracefully when /api/models is unavailable", async ({
 	page,
 }) => {
-	await page.goto("/agents");
+	await page.goto("/bots");
 	await expect(page.getByRole("status", { name: "Event stream" })).toHaveText(
 		"Live",
 	);
@@ -63,21 +63,21 @@ test("agent model picker and app-wide default model save, reload, and degrade gr
 	await page.reload();
 	await expect(page.getByLabel("Default model")).toHaveValue("haiku");
 
-	await page.getByRole("link", { name: "Agents" }).click();
-	await page.getByRole("link", { name: "New agent" }).click();
+	await page.getByRole("link", { name: "Bots" }).click();
+	await page.getByRole("link", { name: "New bot" }).click();
 	await page.getByLabel("Name", { exact: true }).fill("Planner");
 	await expect(page.getByLabel("Model")).toHaveValue("");
 	await expect(page.getByLabel("Model").locator('option[value=""]')).toHaveText(
 		"Default (Haiku 5.5)",
 	);
 	await page.getByLabel("Model").selectOption("sonnet");
-	await page.getByRole("button", { name: "Save agent" }).click();
-	await expect(page).toHaveURL(/\/agents\/[0-9a-f-]{36}$/);
+	await page.getByRole("button", { name: "Save bot" }).click();
+	await expect(page).toHaveURL(/\/bots\/[0-9a-f-]{36}$/);
 
 	await page.reload();
 	await expect(page.getByLabel("Model")).toHaveValue("sonnet");
 	await expect(
-		page.getByRole("list", { name: "Agents" }).getByRole("listitem"),
+		page.getByRole("list", { name: "Bots" }).getByRole("listitem"),
 	).toHaveText([/Planner\s*Sonnet 5\.5/]);
 
 	await page.route("**/api/models*", (route) =>
@@ -96,17 +96,17 @@ test("agent model picker and app-wide default model save, reload, and degrade gr
 	await expect(
 		page.getByText(/Could not load available models from Claude/),
 	).toBeVisible();
-	await page.getByLabel("System prompt").fill("Plan carefully.");
+	await page.getByLabel("Prompt").fill("Plan carefully.");
 	const saved = page.waitForResponse(
 		(response) =>
 			response.request().method() === "PUT" &&
-			/\/api\/agents\/[0-9a-f-]{36}$/.test(response.url()),
+			/\/api\/bots\/[0-9a-f-]{36}$/.test(response.url()),
 	);
-	await page.getByRole("button", { name: "Save agent" }).click();
+	await page.getByRole("button", { name: "Save bot" }).click();
 	expect((await saved).status()).toBe(200);
 	const savedBody = await (await saved).json();
-	expect(savedBody.agent.model).toBe("sonnet");
-	expect(savedBody.agent.profile.systemPrompt).toBe("Plan carefully.");
+	expect(savedBody.bot.model).toBe("sonnet");
+	expect(savedBody.bot.profile.systemPrompt).toBe("Plan carefully.");
 });
 
 test("run transcript, finish report, and chat show the model used and any model fallback", async ({
@@ -121,13 +121,13 @@ test("run transcript, finish report, and chat show the model used and any model 
 	const { project } = await projectRes.json();
 
 	const createAgent = async (name: string, model: string) => {
-		const res = await page.request.post("/api/agents", {
+		const res = await page.request.post("/api/bots", {
 			data: { name, model, profile: emptyProfile },
 		});
 		expect(res.status()).toBe(201);
-		const { agent } = await res.json();
-		await allowEdits(page.request, agent.id);
-		return agent;
+		const { bot } = await res.json();
+		await allowEdits(page.request, bot.id);
+		return bot;
 	};
 	const retired = await createAgent("Retired", "claude-retired-99");
 	const impl = await createAgent("Implementer", "haiku");
@@ -137,7 +137,7 @@ test("run transcript, finish report, and chat show the model used and any model 
 	const runRes = await page.request.post("/api/runs", {
 		data: {
 			projectId: project.id,
-			agentId: retired.id,
+			botId: retired.id,
 			repo: "acme/api",
 			brief: "Check fallback display",
 		},
@@ -190,10 +190,10 @@ test("run transcript, finish report, and chat show the model used and any model 
 	});
 	const { factory } = await facRes.json();
 	await page.request.put(`/api/factories/${factory.id}`, {
-		data: { stepAgents: { review: rev.id }, on: true },
+		data: { stepBots: { review: rev.id }, on: true },
 	});
-	await page.request.put(`/api/tasks/${task.id}/agent`, {
-		data: { agentId: impl.id },
+	await page.request.put(`/api/tasks/${task.id}/bot`, {
+		data: { botId: impl.id },
 	});
 
 	let factoryRunId = "";
@@ -230,7 +230,7 @@ test("run transcript, finish report, and chat show the model used and any model 
 	// 3. Chat turn shows the recorded model on the assistant reply.
 	const chatRes = await page.request.post("/api/chats", {
 		data: {
-			agent: { kind: "agent", agentId: impl.id },
+			bot: { kind: "bot", botId: impl.id },
 			message: "Say hi",
 		},
 	});
@@ -252,14 +252,14 @@ test("model picker on Agent page and Settings page passes axe in all five themes
 	page,
 }, testInfo) => {
 	await page.emulateMedia({ reducedMotion: "reduce" });
-	const created = await page.request.post("/api/agents", {
+	const created = await page.request.post("/api/bots", {
 		data: { name: "Scout", model: "sonnet", profile: emptyProfile },
 	});
 	expect(created.status()).toBe(201);
-	const { agent } = await created.json();
+	const { bot } = await created.json();
 
 	for (const theme of themes) {
-		await page.goto(`/agents/${agent.id}`);
+		await page.goto(`/bots/${bot.id}`);
 		await expect(page.getByLabel("Model")).toHaveValue("sonnet");
 		await setTheme(page, theme);
 		await page.waitForTimeout(200);

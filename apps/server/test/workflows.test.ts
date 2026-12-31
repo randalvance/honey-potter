@@ -367,9 +367,9 @@ test(
 	async () => {
 		const github = await gitHub([ready(1, "Keep active run stable")]);
 		const { api, gateDir, server } = await serve(github);
-		const { agent, factory, tasks } = await factoryOn(api, server.url);
+		const { bot, factory, tasks } = await factoryOn(api, server.url);
 		await setFactory(api, factory.id, { on: true });
-		await assign(api, tasks(1), agent.id);
+		await assign(api, tasks(1), bot.id);
 		const run = await runOf(api, tasks(1));
 
 		const editedInput = {

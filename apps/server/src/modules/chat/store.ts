@@ -6,14 +6,10 @@ import type { Database, Reader } from "../../db.ts";
 import type { ServerEvent } from "../../events.ts";
 import { agentGitEnv } from "../../git.ts";
 import { ApiError, notFound } from "../../http.ts";
-import {
-	type AgentId,
-	emptyProfile,
-	type MemoryNote,
-} from "../agents/model.ts";
-import type { Agents } from "../agents/store.ts";
 import type { Boards } from "../boards/store.ts";
 import { boardTools } from "../boards/tools.ts";
+import { type BotId, emptyProfile, type MemoryNote } from "../bots/model.ts";
+import type { Bots } from "../bots/store.ts";
 import type { RequestOwner } from "../permissions/model.ts";
 import type { GateScope, PermissionsStore } from "../permissions/store.ts";
 import {
@@ -37,7 +33,7 @@ import { resolveSessionModels } from "../settings/model.ts";
 import type { Settings } from "../settings/store.ts";
 import {
 	type Chat,
-	type ChatAgent,
+	type ChatBot,
 	ChatId,
 	type ChatMessage,
 	ChatMessageId,
@@ -55,7 +51,7 @@ export interface ChatDetail {
 export interface CompanionToolContext {
 	readonly chatId: ChatId;
 	readonly projectId?: ProjectId;
-	readonly companionAgentId?: AgentId;
+	readonly companionBotId?: BotId;
 }
 
 export interface Chats {
@@ -93,7 +89,7 @@ const rowid = sql`rowid`;
 export function createChats(deps: {
 	readonly db: Database;
 	readonly projects: Projects;
-	readonly agents: Agents;
+	readonly bots: Bots;
 	readonly boards: Boards;
 	readonly permissions: PermissionsStore;
 	readonly questions: QuestionsStore;
@@ -104,7 +100,7 @@ export function createChats(deps: {
 	const {
 		db,
 		projects,
-		agents,
+		bots,
 		boards,
 		permissions,
 		questions,
@@ -140,19 +136,22 @@ export function createChats(deps: {
 
 	const buildTurnContext = (chat: Chat) => {
 		let profile = emptyProfile;
+		let soul = "";
 		let memory: readonly MemoryNote[] = [];
-		let agentModel: string | undefined;
-		if (chat.agent.kind === "companion") {
-			const comp = agents.companionRuntime();
+		let botModel: string | undefined;
+		if (chat.bot.kind === "companion") {
+			const comp = bots.companionRuntime();
 			profile = comp.profile;
+			soul = comp.soul;
 			memory = comp.memory;
-			agentModel = comp.agent?.model;
+			botModel = comp.bot?.model;
 		} else {
 			try {
-				const agent = agents.getAgent(chat.agent.agentId);
-				profile = agent.profile;
-				memory = agent.memory;
-				agentModel = agent.model;
+				const bot = bots.getBot(chat.bot.botId);
+				profile = bot.profile;
+				soul = bot.soul;
+				memory = bot.memory;
+				botModel = bot.model;
 			} catch (error) {
 				if (
 					!(error instanceof ApiError && error.body.error.code === "not_found")
@@ -173,7 +172,13 @@ export function createChats(deps: {
 				}
 			}
 		}
-		const sections = [profile.systemPrompt];
+		const sections: string[] = [];
+		if (soul.trim() !== "") {
+			sections.push(`# Soul\n\n${soul}`);
+		}
+		if (profile.systemPrompt !== "") {
+			sections.push(profile.systemPrompt);
+		}
 		if (project !== undefined && project.context.length > 0) {
 			sections.push(
 				`# Context for the project ${project.name}`,
@@ -201,17 +206,17 @@ export function createChats(deps: {
 			systemPrompt: sections.filter((section) => section !== "").join("\n\n"),
 			skills: profile.skills,
 			mcpServers: profile.mcpServers,
-			agentModel,
+			botModel,
 		};
 	};
 
 	const ownerOf = (id: ChatId): RequestOwner => ({ kind: "chat", chatId: id });
 	const scopeOf = (chat: Chat): GateScope => ({
-		subject: chat.agent.kind === "agent" ? chat.agent.agentId : "companion",
-		agentName:
-			chat.agent.kind === "agent"
-				? chat.agent.name
-				: (agents.companion().agent?.name ?? "Companion"),
+		subject: chat.bot.kind === "bot" ? chat.bot.botId : "companion",
+		botName:
+			chat.bot.kind === "bot"
+				? chat.bot.name
+				: (bots.companion().bot?.name ?? "Companion"),
 		owner: ownerOf(chat.id),
 		ownerLabel: chat.title,
 		...(chat.projectId === undefined ? {} : { projectId: chat.projectId }),
@@ -230,25 +235,23 @@ export function createChats(deps: {
 		const scratch = join(chatDir, "scratch");
 		const context = buildTurnContext(chat);
 		const repoPath = chat.repo && readablePath(chat.repo);
-		const companionAgentId =
-			chat.agent.kind === "companion"
-				? agents.companion().agent?.id
-				: undefined;
+		const companionBotId =
+			chat.bot.kind === "companion" ? bots.companion().bot?.id : undefined;
 		const honeypotTools =
-			chat.agent.kind === "companion" && buildCompanionTools !== undefined
+			chat.bot.kind === "companion" && buildCompanionTools !== undefined
 				? buildCompanionTools({
 						chatId: chat.id,
 						...(chat.projectId === undefined
 							? {}
 							: { projectId: chat.projectId }),
-						...(companionAgentId === undefined ? {} : { companionAgentId }),
+						...(companionBotId === undefined ? {} : { companionBotId }),
 					})
 				: chat.projectId === undefined
 					? undefined
 					: boardTools(
 							boards,
 							chat.projectId,
-							chat.agent.kind === "agent" ? chat.agent.agentId : undefined,
+							chat.bot.kind === "bot" ? chat.bot.botId : undefined,
 						);
 		const tools = joinTools(honeypotTools, questions.tools(scope.owner));
 
@@ -309,7 +312,7 @@ export function createChats(deps: {
 		};
 
 		const turnModels = resolveSessionModels(
-			context.agentModel,
+			context.botModel,
 			settings.get().defaultModel,
 		);
 		const end = await runtime.chat(
@@ -556,12 +559,12 @@ export function createChats(deps: {
 					repo = matched;
 				}
 			}
-			let agent: ChatAgent;
-			if (input.agent.kind === "agent") {
-				const { id, name } = agents.getAgent(input.agent.agentId);
-				agent = { kind: "agent", agentId: id, name };
+			let bot: ChatBot;
+			if (input.bot.kind === "bot") {
+				const { id, name } = bots.getBot(input.bot.botId);
+				bot = { kind: "bot", botId: id, name };
 			} else {
-				agent = { kind: "companion" };
+				bot = { kind: "companion" };
 			}
 
 			const id = ChatId.parse(randomUUID());
@@ -573,9 +576,9 @@ export function createChats(deps: {
 					.values({
 						id,
 						title: chatTitle(input.message),
-						agentKind: agent.kind,
-						agentId: agent.kind === "agent" ? agent.agentId : null,
-						agentName: agent.kind === "agent" ? agent.name : null,
+						botKind: bot.kind,
+						botId: bot.kind === "bot" ? bot.botId : null,
+						botName: bot.kind === "bot" ? bot.name : null,
 						projectId: input.projectId ?? null,
 						repoKind: repo?.kind ?? null,
 						repoKey: repo ? repoKey(repo) : null,
@@ -827,9 +830,9 @@ function chatTitle(message: string): string {
 }
 
 function toChat(row: typeof chats.$inferSelect): Chat {
-	const agent: ChatAgent =
-		row.agentKind === "agent" && row.agentId !== null && row.agentName !== null
-			? { kind: "agent", agentId: row.agentId, name: row.agentName }
+	const bot: ChatBot =
+		row.botKind === "bot" && row.botId !== null && row.botName !== null
+			? { kind: "bot", botId: row.botId, name: row.botName }
 			: { kind: "companion" };
 	const repo =
 		row.repoKind !== null &&
@@ -840,7 +843,7 @@ function toChat(row: typeof chats.$inferSelect): Chat {
 	return {
 		id: row.id,
 		title: row.title,
-		agent,
+		bot,
 		...(row.projectId === null ? {} : { projectId: row.projectId }),
 		...(repo === undefined ? {} : { repo }),
 		...(row.claudeSessionId === null

@@ -39,9 +39,7 @@ async function ended(api: Api, runId: RunId) {
 /** Each step of the report as `Step round outcome agent`. */
 function steps(report: FinishReport): string[] {
 	return report.steps.map((step) =>
-		[step.step.name, step.round, step.outcome ?? "-", step.agent.name].join(
-			" ",
-		),
+		[step.step.name, step.round, step.outcome ?? "-", step.bot.name].join(" "),
 	);
 }
 
@@ -68,9 +66,9 @@ test(
 			),
 		]);
 		const { api, gateDir, server } = await serve(github);
-		const { agent, factory, tasks } = await factoryOn(api, server.url);
+		const { bot, factory, tasks } = await factoryOn(api, server.url);
 		await on(api, factory.id);
-		await assign(api, tasks(1), agent.id);
+		await assign(api, tasks(1), bot.id);
 		const run = await runOf(api, tasks(1));
 		expect(
 			await reports(api, factory.id, tasks(1)),
@@ -118,7 +116,7 @@ test(
 				visit: 0,
 				stepId: "implement",
 				step: "Implement",
-				agent: { id: agent.id, name: "Scout" },
+				bot: { id: bot.id, name: "Scout" },
 				outcome: "done",
 				note: "<b>Added</b> the footer.",
 			},
@@ -127,7 +125,7 @@ test(
 					visit: 1,
 					stepId: "review",
 					step: "Review",
-					agent: { id: agent.id, name: "Scout" },
+					bot: { id: bot.id, name: "Scout" },
 					outcome: "approved",
 					note: "Looks right.",
 				},
@@ -153,9 +151,9 @@ test(
 			),
 		]);
 		const { api, gateDir, server } = await serve(github);
-		const { agent, factory, tasks } = await factoryOn(api, server.url);
+		const { bot, factory, tasks } = await factoryOn(api, server.url);
 		await on(api, factory.id);
-		await assign(api, tasks(1), agent.id);
+		await assign(api, tasks(1), bot.id);
 		const run = await runOf(api, tasks(1));
 		await release(gateDir, run.id);
 		await ended(api, run.id);
@@ -194,9 +192,9 @@ test(
 			),
 		]);
 		const { api, gateDir, server } = await serve(github);
-		const { agent, factory, tasks } = await factoryOn(api, server.url);
+		const { bot, factory, tasks } = await factoryOn(api, server.url);
 		await on(api, factory.id, 1);
-		await assign(api, tasks(1), agent.id);
+		await assign(api, tasks(1), bot.id);
 		const run = await runOf(api, tasks(1));
 		await release(gateDir, run.id);
 		const blocked = await ended(api, run.id);
@@ -247,9 +245,9 @@ test(
 			),
 		]);
 		const { api, gateDir, server } = await serve(github);
-		const { agent, factory, tasks } = await factoryOn(api, server.url);
+		const { bot, factory, tasks } = await factoryOn(api, server.url);
 		await on(api, factory.id);
-		await assign(api, tasks(1), agent.id);
+		await assign(api, tasks(1), bot.id);
 		const run = await runOf(api, tasks(1));
 
 		const waiting = async () =>
@@ -310,7 +308,7 @@ test(
 			],
 			["Which shade?", expect.objectContaining({ kind: "cancelled" })],
 		]);
-		expect(report?.questions[0]?.agentName).toBe("Scout");
+		expect(report?.questions[0]?.botName).toBe("Scout");
 		expect(report?.requests).toHaveLength(1);
 		expect(report?.requests[0]).toMatchObject({
 			tool: "Bash",
@@ -332,9 +330,9 @@ test(
 			),
 		]);
 		const { api, gateDir, server } = await serve(github);
-		const { agent, factory, tasks } = await factoryOn(api, server.url);
+		const { bot, factory, tasks } = await factoryOn(api, server.url);
 		await on(api, factory.id, 0);
-		await assign(api, tasks(1), agent.id);
+		await assign(api, tasks(1), bot.id);
 		const first = await runOf(api, tasks(1));
 		await release(gateDir, first.id);
 		await ended(api, first.id);
@@ -395,9 +393,9 @@ test(
 			),
 		]);
 		const { api, gateDir, server } = await serve(github);
-		const { agent, factory, tasks } = await factoryOn(api, server.url);
+		const { bot, factory, tasks } = await factoryOn(api, server.url);
 		await on(api, factory.id);
-		await assign(api, tasks(1), agent.id);
+		await assign(api, tasks(1), bot.id);
 		const run = await runOf(api, tasks(1));
 		await release(gateDir, run.id);
 		await ended(api, run.id);

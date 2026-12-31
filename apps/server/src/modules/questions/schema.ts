@@ -9,7 +9,7 @@ export const questions = sqliteTable(
 	"questions",
 	{
 		id: text("id").$type<QuestionId>().primaryKey(),
-		agentName: text("agent_name").notNull(),
+		botName: text("bot_name").notNull(),
 		ownerKind: text("owner_kind").$type<RequestOwner["kind"]>().notNull(),
 		ownerId: text("owner_id").notNull(),
 		ownerLabel: text("owner_label").notNull(),

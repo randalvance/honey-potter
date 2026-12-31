@@ -1,5 +1,5 @@
 import type {
-	AgentNote,
+	BotNote,
 	FactoryId,
 	FinishReport,
 	PermissionRequest,
@@ -198,7 +198,7 @@ function ReportBody({
 						<AgentWords note={report.lookBack.summary} />
 					) : report.steps.length === 0 ? (
 						<p className="text-sm text-muted-foreground">
-							This run is from before steps, so no agent wrote a step report.
+							This run is from before steps, so no bot wrote a step report.
 						</p>
 					) : summaryIn ? (
 						<p className="text-sm text-muted-foreground">
@@ -221,7 +221,7 @@ function ReportBody({
 			<Section title="Questions asked">
 				{report.questions.length === 0 ? (
 					<p className="text-sm text-muted-foreground">
-						No agent asked you anything.
+						No bot asked you anything.
 					</p>
 				) : (
 					<ol className="flex flex-col">
@@ -231,7 +231,7 @@ function ReportBody({
 								className="flex flex-col gap-1.5 border-b py-2.5 last:border-b-0"
 							>
 								<p className="text-xs text-muted-foreground">
-									Asked by {question.agentName} · {when(question.createdAt)}
+									Asked by {question.botName} · {when(question.createdAt)}
 								</p>
 								<p className="text-sm whitespace-pre-wrap">{question.text}</p>
 								{question.options.length > 0 && (
@@ -254,7 +254,7 @@ function ReportBody({
 			<Section title="Permission requests">
 				{report.requests.length === 0 ? (
 					<p className="text-sm text-muted-foreground">
-						No agent stopped to ask for a permission.
+						No bot stopped to ask for a permission.
 					</p>
 				) : (
 					<ol className="flex flex-col">
@@ -264,7 +264,7 @@ function ReportBody({
 								className="flex flex-wrap items-baseline gap-x-2 gap-y-1 border-b py-2 text-sm last:border-b-0"
 							>
 								<span className="text-xs text-muted-foreground">
-									{request.agentName} · {request.tool}
+									{request.botName} · {request.tool}
 								</span>
 								<code className="min-w-0 font-mono text-xs break-all">
 									{request.action.target}
@@ -279,8 +279,8 @@ function ReportBody({
 			</Section>
 			<Section title="Look back">
 				<p className="-mt-1 text-xs text-muted-foreground">
-					Each reviewer's verdict, in the words its agent wrote. Honeypot did
-					not write or check them.
+					Each reviewer's verdict, in the words its bot wrote. Honeypot did not
+					write or check them.
 				</p>
 				{report.lookBack.verdicts.length === 0 ? (
 					<p className="text-sm text-muted-foreground">
@@ -386,8 +386,8 @@ function StepTimes({ report }: { report: FinishReport }) {
 	if (report.steps.length === 0) {
 		return (
 			<p className="text-sm text-muted-foreground">
-				{report.agent.name} worked the whole run in one session. Runs from
-				before steps have no step times.
+				{report.bot.name} worked the whole run in one session. Runs from before
+				steps have no step times.
 			</p>
 		);
 	}
@@ -405,8 +405,8 @@ function StepTimes({ report }: { report: FinishReport }) {
 							{step.round > 1 ? ` · round ${step.round}` : ""}
 						</span>
 						<span className="flex items-center gap-1 truncate text-muted-foreground">
-							<AgentAvatar name={step.agent.name} size="sm" />
-							{step.agent.name}
+							<AgentAvatar name={step.bot.name} size="sm" />
+							{step.bot.name}
 							{step.outcome ? ` · ${step.outcome}` : " · no report"}
 						</span>
 						{step.model && (
@@ -443,13 +443,13 @@ function StepTimes({ report }: { report: FinishReport }) {
 	);
 }
 
-/** A step agent's note, labelled as its words. It renders as text, never as markup. */
-function AgentWords({ note }: { note: AgentNote }) {
+/** A step bot's note, labelled as its words. It renders as text, never as markup. */
+function AgentWords({ note }: { note: BotNote }) {
 	return (
 		<figure className="flex flex-col gap-1.5">
 			<figcaption className="flex items-center gap-1.5 text-xs text-muted-foreground">
-				<AgentAvatar name={note.agent.name} size="sm" />
-				Written by {note.agent.name}, the {note.step} agent · reported{" "}
+				<AgentAvatar name={note.bot.name} size="sm" />
+				Written by {note.bot.name}, the {note.step} bot · reported{" "}
 				<code className="font-mono">{note.outcome}</code>
 			</figcaption>
 			<blockquote className="border-l-2 pl-3 text-sm whitespace-pre-wrap">

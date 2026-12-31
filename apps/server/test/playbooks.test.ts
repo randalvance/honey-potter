@@ -317,7 +317,7 @@ test(
 			),
 		]);
 		const { api, gateDir, server } = await serve(github);
-		const { agent, factory, tasks } = await factoryOn(api, server.url);
+		const { bot, factory, tasks } = await factoryOn(api, server.url);
 		expect(factory.defaultPlaybookId).toBe(bugFixPlaybook.id);
 
 		await ok(
@@ -326,7 +326,7 @@ test(
 				json: { on: true },
 			}),
 		);
-		await assign(api, tasks(1), agent.id);
+		await assign(api, tasks(1), bot.id);
 		const run = await runOf(api, tasks(1));
 		await release(gateDir, run.id);
 		const finished = await ended(api, run.id);
@@ -361,7 +361,7 @@ test(
 				runId: run.id,
 				visit: 0,
 				step: "implement",
-				agentId: agent.id,
+				botId: bot.id,
 				playbookId: bugFixPlaybook.id,
 				brief: briefOf(bugFixPlaybook, "implement"),
 			},
@@ -370,7 +370,7 @@ test(
 				runId: run.id,
 				visit: 1,
 				step: "review",
-				agentId: agent.id,
+				botId: bot.id,
 				playbookId: bugFixPlaybook.id,
 				brief: briefOf(bugFixPlaybook, "review"),
 			},
@@ -380,7 +380,7 @@ test(
 );
 
 test(
-	"a Feature task runs plan -> implement -> review with a review loop, staffs plan and review from stepAgents, and propagates the plan to both implement and review",
+	"a Feature task runs plan -> implement -> review with a review loop, staffs plan and review from stepBots, and propagates the plan to both implement and review",
 	async () => {
 		const planNote =
 			"PLAN_MARKER: Add PlaybooksStore, wire /api/playbooks, and add tests.";
@@ -399,12 +399,12 @@ test(
 		]);
 		const { api, gateDir, server } = await serve(github);
 		const {
-			agent: implementer,
+			bot: implementer,
 			factory,
 			tasks,
 		} = await factoryOn(api, server.url);
-		const { agent: planner } = await ok(
-			api.agents.$post({
+		const { bot: planner } = await ok(
+			api.bots.$post({
 				json: {
 					name: "Planner",
 					profile: { systemPrompt: "", skills: [], mcpServers: {} },
@@ -412,8 +412,8 @@ test(
 			}),
 			201,
 		);
-		const { agent: reviewer } = await ok(
-			api.agents.$post({
+		const { bot: reviewer } = await ok(
+			api.bots.$post({
 				json: {
 					name: "Reviewer",
 					profile: { systemPrompt: "", skills: [], mcpServers: {} },
@@ -430,7 +430,7 @@ test(
 				json: {
 					on: true,
 					defaultPlaybookId: featurePlaybook.id,
-					stepAgents: { plan: planner.id, review: reviewer.id },
+					stepBots: { plan: planner.id, review: reviewer.id },
 				},
 			}),
 		);
@@ -447,7 +447,7 @@ test(
 		});
 		expect(finished.workflow?.id).toBe(featureWorkflow.id);
 		expect(
-			finished.workflow?.steps.map((s) => [s.step, s.agent.name, s.brief]),
+			finished.workflow?.steps.map((s) => [s.step, s.bot.name, s.brief]),
 		).toEqual([
 			["plan", "Planner", briefOf(featurePlaybook, "plan")],
 			["implement", "Scout", briefOf(featurePlaybook, "implement")],
@@ -487,7 +487,7 @@ test(
 
 		const started = await stepStartedEvents(server.url, run.id);
 		expect(
-			started.map((e) => [e.visit, e.step, e.agentId, e.playbookId, e.brief]),
+			started.map((e) => [e.visit, e.step, e.botId, e.playbookId, e.brief]),
 		).toEqual([
 			[
 				0,
@@ -567,7 +567,7 @@ test(
 			),
 		]);
 		const { api, gateDir, server } = await serve(github);
-		const { agent, factory, tasks } = await factoryOn(api, server.url);
+		const { bot, factory, tasks } = await factoryOn(api, server.url);
 
 		await ok(
 			api.factories[":factoryId"].$put({
@@ -575,7 +575,7 @@ test(
 				json: { on: true, fixRounds: 0 },
 			}),
 		);
-		await assign(api, tasks(1), agent.id);
+		await assign(api, tasks(1), bot.id);
 		const first = await runOf(api, tasks(1));
 
 		// Switch the factory's default playbook to Feature while the Bug fix run is live at visit 0.
@@ -664,14 +664,14 @@ test(
 			),
 		]);
 		const { api, gateDir, server, dbPath } = await serve(github);
-		const { agent, factory, tasks } = await factoryOn(api, server.url);
+		const { bot, factory, tasks } = await factoryOn(api, server.url);
 		await ok(
 			api.factories[":factoryId"].$put({
 				param: { factoryId: factory.id },
 				json: { on: true },
 			}),
 		);
-		await assign(api, tasks(1), agent.id);
+		await assign(api, tasks(1), bot.id);
 		const first = await runOf(api, tasks(1));
 		await release(gateDir, first.id);
 		const blocked = await ended(api, first.id);

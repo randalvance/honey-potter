@@ -127,7 +127,7 @@ export function PullRequestStatus({
 				<div className="flex flex-col gap-1.5">
 					<p className="text-xs text-muted-foreground">
 						{pullRequest.state === "failed"
-							? `${stepWords[pullRequest.step]}: ${pullRequest.message}. Retry pushes the same commit again and never runs the agent.`
+							? `${stepWords[pullRequest.step]}: ${pullRequest.message}. Retry pushes the same commit again and never runs the bot.`
 							: "This task finished before Honeypot opened pull requests. Honeypot pushes its branch and opens one when you ask."}
 					</p>
 					<FormError error={open.error} />

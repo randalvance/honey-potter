@@ -9,7 +9,7 @@ import {
 	type SDKResultMessage,
 	type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import type { McpServerConfig, SkillRef } from "../agents/model.ts";
+import type { McpServerConfig, SkillRef } from "../bots/model.ts";
 import {
 	type AvailableModel,
 	isModelAvailable,
@@ -337,7 +337,7 @@ export function createClaudeRuntime(deps: Deps): RuntimeAdapter {
 			try {
 				signal.throwIfAborted();
 				const plugin = await copySkillsIntoPlugin(
-					session.agent.profile.skills,
+					session.bot.profile.skills,
 					session.scratch,
 					deps.skillsDir,
 				);
@@ -764,7 +764,7 @@ function runOptions(
 	deps: Deps,
 	model: string | undefined,
 ): { options: Options; access: FolderAccess } {
-	const { profile } = session.agent;
+	const { profile } = session.bot;
 	const access = withClaudeFolders(
 		session.access,
 		session.cwd,
@@ -1084,18 +1084,24 @@ async function copySkillsIntoPlugin(
 }
 
 function briefing(session: Session): string {
-	const { agent, project, cwd, branch } = session;
-	const sections = [agent.profile.systemPrompt];
+	const { bot, project, cwd, branch } = session;
+	const sections: string[] = [];
+	if (bot.soul.trim() !== "") {
+		sections.push(`# Soul\n\n${bot.soul}`);
+	}
+	if (bot.profile.systemPrompt !== "") {
+		sections.push(bot.profile.systemPrompt);
+	}
 	if (project.context.length > 0) {
 		sections.push(
 			`# Context for the project ${project.name}`,
 			...project.context.map((entry) => `## ${entry.title}\n\n${entry.body}`),
 		);
 	}
-	if (agent.memory.length > 0) {
+	if (bot.memory.length > 0) {
 		sections.push(
 			"# Your memory notes",
-			...agent.memory.map((note) => `## ${note.name}\n\n${note.body}`),
+			...bot.memory.map((note) => `## ${note.name}\n\n${note.body}`),
 		);
 	}
 	sections.push(

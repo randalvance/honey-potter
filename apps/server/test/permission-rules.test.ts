@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test } from "vitest";
-import type { AgentId } from "../src/modules/agents/model.ts";
+import type { BotId } from "../src/modules/bots/model.ts";
 import type { ChatId } from "../src/modules/chat/model.ts";
 import { readCall } from "../src/modules/permissions/calls.ts";
 import {
@@ -21,11 +21,11 @@ import {
 import type { ProjectId } from "../src/modules/projects/model.ts";
 import type { RunId } from "../src/modules/runs/model.ts";
 
-const agent = randomUUID() as AgentId;
+const bot = randomUUID() as BotId;
 const projectId = randomUUID() as ProjectId;
 const runId = randomUUID() as RunId;
 const at: ActionScope = {
-	subject: agent,
+	subject: bot,
 	owner: { kind: "run", runId },
 	projectId,
 };
@@ -36,7 +36,7 @@ function rule(
 	kind: ActionKind,
 	pattern: string,
 	scope: RuleScope = { kind: "all" },
-	subject = agent,
+	subject = bot,
 ): PermissionRule {
 	return {
 		id: randomUUID() as PermissionRuleId,
@@ -194,7 +194,7 @@ test("one MCP tool's own level wins over its server's level", () => {
 });
 
 test("a rule applies only to its agent and inside its scope", () => {
-	const other = randomUUID() as AgentId;
+	const other = randomUUID() as BotId;
 	expect(
 		bash("pnpm test", [rule("allow", "command", "pnpm *", undefined, other)]),
 	).toBe("ask by level");

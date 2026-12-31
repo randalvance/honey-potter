@@ -241,9 +241,9 @@ function StepSection({
 			className="flex flex-col gap-3 border-l-2 pl-3"
 		>
 			<h3 className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-muted-foreground">
-				<AgentAvatar name={visit.agent.name} size="sm" />
+				<AgentAvatar name={visit.bot.name} size="sm" />
 				<span className="text-foreground">{label}</span>
-				<span>· {visit.agent.name}</span>
+				<span>· {visit.bot.name}</span>
 				{visit.model && <span className="font-mono">· {visit.model}</span>}
 				{visit.usage && (
 					<span className="tabular-nums">

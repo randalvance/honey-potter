@@ -36,16 +36,16 @@ test(
 			ready(2, "Add a footer"),
 		]);
 		const { api, gateDir, server } = await serve(github);
-		const { agent, factory, tasks, project } = await factoryOn(api, server.url);
+		const { bot, factory, tasks, project } = await factoryOn(api, server.url);
 		await setFactory(api, factory.id, { on: true });
 
-		await assign(api, tasks(1), agent.id);
-		await assign(api, tasks(2), agent.id);
+		await assign(api, tasks(1), bot.id);
+		await assign(api, tasks(2), bot.id);
 		const first = await runOf(api, tasks(1));
 		expect(first).toMatchObject({
 			projectId: project.id,
 			repo: { kind: "github", owner: "acme", name: "api" },
-			agent: { id: agent.id, name: "Scout" },
+			bot: { id: bot.id, name: "Scout" },
 			task: { id: tasks(1), factoryId: factory.id },
 			state: { kind: "running" },
 		});
@@ -117,7 +117,7 @@ test(
 			ready(5, "Queued, then unassigned"),
 		]);
 		const { api, gateDir, server } = await serve(github);
-		const { agent, board, factory, tasks } = await factoryOn(api, server.url);
+		const { bot, board, factory, tasks } = await factoryOn(api, server.url);
 		const closed = github
 			.issues("acme/api")
 			.find((issue) => issue.number === 3);
@@ -125,13 +125,12 @@ test(
 		await ok(
 			api.boards[":boardId"].sync.$post({ param: { boardId: board.id } }),
 		);
-		for (const number of [1, 2, 3, 5])
-			await assign(api, tasks(number), agent.id);
+		for (const number of [1, 2, 3, 5]) await assign(api, tasks(number), bot.id);
 
 		let detail = await readFactory(api, factory.id);
 		expect(detail.state).toBe("off");
 		expect(await states(api, factory.id)).toEqual(["#1 queued", "#5 queued"]);
-		expect(detail.readyWithoutAgent.map((task) => task.issue.number)).toEqual([
+		expect(detail.readyWithoutBot.map((task) => task.issue.number)).toEqual([
 			4,
 		]);
 		expect(await listRuns(api), "an off factory starts nothing").toEqual([]);
@@ -150,7 +149,7 @@ test(
 			"the unassigned, backlog, and closed tasks never started",
 		).toEqual([tasks(1)]);
 		expect(
-			detail.readyWithoutAgent.map((task) => task.issue.number).sort(),
+			detail.readyWithoutBot.map((task) => task.issue.number).sort(),
 		).toEqual([4, 5]);
 	},
 	timeout,
@@ -161,12 +160,12 @@ test(
 	async () => {
 		const github = await gitHub([ready(1, "Fix the login")]);
 		const first = await serve(github);
-		const { agent, factory, tasks } = await factoryOn(
+		const { bot, factory, tasks } = await factoryOn(
 			first.api,
 			first.server.url,
 		);
 		await setFactory(first.api, factory.id, { on: true });
-		await assign(first.api, tasks(1), agent.id);
+		await assign(first.api, tasks(1), bot.id);
 		const run = await runOf(first.api, tasks(1));
 		await until(async () => {
 			if (!existsSync(stubGateFile(first.gateDir, run.id)))
@@ -221,9 +220,9 @@ test(
 			ready(3, "Assigned third"),
 		]);
 		const { api, gateDir, server } = await serve(github);
-		const { agent, factory, tasks } = await factoryOn(api, server.url);
+		const { bot, factory, tasks } = await factoryOn(api, server.url);
 		await setFactory(api, factory.id, { on: true });
-		for (const number of [1, 2, 3]) await assign(api, tasks(number), agent.id);
+		for (const number of [1, 2, 3]) await assign(api, tasks(number), bot.id);
 		const stopped = await runOf(api, tasks(1));
 
 		const notBlocked = await api.factories[":factoryId"].tasks[
@@ -242,7 +241,7 @@ test(
 			"#1 blocked",
 		]);
 		await assign(api, tasks(1), null);
-		await assign(api, tasks(1), agent.id);
+		await assign(api, tasks(1), bot.id);
 		expect(
 			await states(api, factory.id),
 			"assigning a blocked task again does not queue it",
@@ -285,9 +284,9 @@ test(
 	async () => {
 		const github = await gitHub([ready(1, "Fix the login")]);
 		const { api, gateDir, server, dbPath } = await serve(github);
-		const { agent, factory, tasks } = await factoryOn(api, server.url);
+		const { bot, factory, tasks } = await factoryOn(api, server.url);
 		await setFactory(api, factory.id, { on: true });
-		await assign(api, tasks(1), agent.id);
+		await assign(api, tasks(1), bot.id);
 		const blocked = await runOf(api, tasks(1));
 		await ok(api.runs[":runId"].cancel.$post({ param: { runId: blocked.id } }));
 		await until(async () => {
@@ -330,9 +329,9 @@ test(
 	async () => {
 		const github = await gitHub([ready(1, "Retried first"), ready(2, "Two")]);
 		const { api, server, dbPath } = await serve(github);
-		const { agent, factory, tasks } = await factoryOn(api, server.url);
+		const { bot, factory, tasks } = await factoryOn(api, server.url);
 		await setFactory(api, factory.id, { on: true, runLimit: 2 });
-		for (const number of [1, 2]) await assign(api, tasks(number), agent.id);
+		for (const number of [1, 2]) await assign(api, tasks(number), bot.id);
 		for (const number of [1, 2]) {
 			const run = await runOf(api, tasks(number));
 			await ok(api.runs[":runId"].cancel.$post({ param: { runId: run.id } }));
@@ -360,7 +359,7 @@ test(
 		stored.close();
 		for (const number of [1, 2]) {
 			await assign(api, tasks(number), null);
-			await assign(api, tasks(number), agent.id);
+			await assign(api, tasks(number), bot.id);
 		}
 
 		expect(
@@ -376,10 +375,10 @@ test(
 	async () => {
 		const github = await gitHub([ready(1, "First"), ready(2, "Second")]);
 		const { api, gateDir, server } = await serve(github);
-		const { agent, factory, tasks } = await factoryOn(api, server.url);
+		const { bot, factory, tasks } = await factoryOn(api, server.url);
 		await setFactory(api, factory.id, { on: true });
-		await assign(api, tasks(1), agent.id);
-		await assign(api, tasks(2), agent.id);
+		await assign(api, tasks(1), bot.id);
+		await assign(api, tasks(2), bot.id);
 		const run = await runOf(api, tasks(1));
 
 		await setFactory(api, factory.id, { on: false });
@@ -422,8 +421,8 @@ test(
 			201,
 		);
 		const webTasks = await tasksOf(api, webBoard.id);
-		const { agent: asker } = await ok(
-			api.agents.$post({
+		const { bot: asker } = await ok(
+			api.bots.$post({
 				json: {
 					name: "Asker",
 					profile: { systemPrompt: "", skills: [], mcpServers: {} },
@@ -434,11 +433,11 @@ test(
 
 		await ok(api.factories.limit.$put({ json: { runLimit: 1 } }));
 		await assign(api, api1.tasks(1), asker.id);
-		await assign(api, webTasks(7), api1.agent.id);
+		await assign(api, webTasks(7), api1.bot.id);
 		const asking = await readFactory(api, api1.factory.id);
 		expect(asking.asking, "the factory warns before the agent asks").toEqual([
 			{
-				agent: { id: asker.id, name: "Asker" },
+				bot: { id: asker.id, name: "Asker" },
 				edit: [api1.project.id],
 				command: true,
 			},
@@ -492,7 +491,7 @@ test(
 			(await readFactory(api, api1.factory.id)).asking,
 			"the saved project rule answers the waiting edit, and the live run warns only of commands",
 		).toEqual([
-			{ agent: { id: asker.id, name: "Asker" }, edit: [], command: true },
+			{ bot: { id: asker.id, name: "Asker" }, edit: [], command: true },
 		]);
 	},
 	timeout,
@@ -512,12 +511,12 @@ test(
 			"origin",
 			new URL("acme/api.git", github.config.serverUrl).href,
 		);
-		const { agent, factory, tasks } = await factoryOn(api, server.url, [
+		const { bot, factory, tasks } = await factoryOn(api, server.url, [
 			realpathSync(folder),
 			"acme/api",
 		]);
 		await setFactory(api, factory.id, { on: true });
-		await assign(api, tasks(1), agent.id);
+		await assign(api, tasks(1), bot.id);
 		const run = await runOf(api, tasks(1));
 		expect(run.repo).toMatchObject({
 			kind: "github",
@@ -535,9 +534,9 @@ test(
 		const github = await gitHub([ready(1, "Fix the login")]);
 		const a = await serve(github);
 		const b = await serve(github, a.dbPath);
-		const { agent, factory, tasks } = await factoryOn(a.api, a.server.url);
+		const { bot, factory, tasks } = await factoryOn(a.api, a.server.url);
 		await setFactory(a.api, factory.id, { on: true, runLimit: 2 });
-		await assign(a.api, tasks(1), agent.id);
+		await assign(a.api, tasks(1), bot.id);
 		const run = await runOf(a.api, tasks(1));
 
 		await setFactory(b.api, factory.id, { runLimit: 3 });
@@ -642,8 +641,8 @@ test(
 			ready(4, "Four"),
 		]);
 		const { api, gateDir, server, dbPath } = await serve(github);
-		const { agent, factory, tasks } = await factoryOn(api, server.url);
-		for (const number of [1, 2, 3]) await assign(api, tasks(number), agent.id);
+		const { bot, factory, tasks } = await factoryOn(api, server.url);
+		for (const number of [1, 2, 3]) await assign(api, tasks(number), bot.id);
 		expect(await states(api, factory.id)).toEqual([
 			"#1 queued",
 			"#2 queued",
@@ -661,7 +660,7 @@ test(
 			"#1 queued",
 		]);
 		await ok(move(api, factory.id, tasks(1), 1));
-		await assign(api, tasks(4), agent.id);
+		await assign(api, tasks(4), bot.id);
 		expect(
 			await states(api, factory.id),
 			"a task assigned later joins the end",
@@ -692,7 +691,7 @@ test(
 	async () => {
 		const github = await gitHub([ready(1, "One"), ready(2, "Two")]);
 		const { api, server } = await serve(github);
-		const { project, agent, factory, tasks } = await factoryOn(api, server.url);
+		const { project, bot, factory, tasks } = await factoryOn(api, server.url);
 		const { board: other } = await ok(
 			api.boards.$post({
 				json: { name: "Review", projectIds: [project.id], statusLabels },
@@ -706,7 +705,7 @@ test(
 			api.factories.$post({ json: { boardId: other.id } }),
 			201,
 		);
-		for (const number of [1, 2]) await assign(api, tasks(number), agent.id);
+		for (const number of [1, 2]) await assign(api, tasks(number), bot.id);
 
 		await ok(move(api, factory.id, tasks(2), 0));
 		expect(await states(api, factory.id)).toEqual(["#2 queued", "#1 queued"]);
@@ -734,9 +733,9 @@ test(
 			ready(4, "Taken out of the queue"),
 		]);
 		const { api, gateDir, server } = await serve(github);
-		const { agent, board, factory, tasks } = await factoryOn(api, server.url);
+		const { bot, board, factory, tasks } = await factoryOn(api, server.url);
 		await setFactory(api, factory.id, { on: true });
-		for (const number of [1, 2, 4]) await assign(api, tasks(number), agent.id);
+		for (const number of [1, 2, 4]) await assign(api, tasks(number), bot.id);
 		const first = await runOf(api, tasks(1));
 
 		const stopped = await ok(takeOut(api, factory.id, tasks(1)));
@@ -751,7 +750,7 @@ test(
 			api.boards[":boardId"].$get({ param: { boardId: board.id } }),
 		);
 		expect(
-			onBoard.find((task) => task.id === tasks(1))?.agent,
+			onBoard.find((task) => task.id === tasks(1))?.bot,
 			"Stop unassigned the task",
 		).toBeUndefined();
 		const second = await runOf(api, tasks(2));
@@ -763,12 +762,12 @@ test(
 		await ok(takeOut(api, factory.id, tasks(4)));
 		expect(await states(api, factory.id)).toEqual(["#2 in_flight"]);
 		expect(
-			(await readFactory(api, factory.id)).readyWithoutAgent
+			(await readFactory(api, factory.id)).readyWithoutBot
 				.map((task) => task.issue.number)
 				.sort(),
 		).toEqual([1, 3, 4]);
 
-		await assign(api, tasks(1), agent.id);
+		await assign(api, tasks(1), bot.id);
 		expect(
 			await states(api, factory.id),
 			"assigned again, the stopped task is queued, not blocked",
@@ -813,9 +812,9 @@ test(
 			ready(4, "Assigned on the other server"),
 		]);
 		const { api, gateDir, server, dbPath } = await serve(github);
-		const { agent, factory, tasks } = await factoryOn(api, server.url);
+		const { bot, factory, tasks } = await factoryOn(api, server.url);
 		await setFactory(api, factory.id, { on: true });
-		for (const number of [1, 2, 3]) await assign(api, tasks(number), agent.id);
+		for (const number of [1, 2, 3]) await assign(api, tasks(number), bot.id);
 		const first = await runOf(api, tasks(1));
 
 		expect(await pause(api, true)).toEqual({ paused: true });
@@ -837,7 +836,7 @@ test(
 		).toEqual([tasks(1)]);
 
 		const other = await serve(github, dbPath);
-		await assign(other.api, tasks(4), agent.id);
+		await assign(other.api, tasks(4), bot.id);
 		await setFactory(other.api, factory.id, { runLimit: 2 });
 		await delay(300);
 		expect(
@@ -867,8 +866,8 @@ test(
 			{ number: 1, title: "Not ready yet", labels: [] },
 		]);
 		const { api, server } = await serve(github, tempDbPath(), syncEveryMs);
-		const { agent, board, factory, tasks } = await factoryOn(api, server.url);
-		await assign(api, tasks(1), agent.id);
+		const { bot, board, factory, tasks } = await factoryOn(api, server.url);
+		await assign(api, tasks(1), bot.id);
 		const boardOf = async () =>
 			ok(api.boards[":boardId"].$get({ param: { boardId: board.id } }));
 		const syncedAt = (await boardOf()).board.lastSyncedAt;
@@ -913,10 +912,10 @@ test(
 			ready(4, "Stopped while it works"),
 		]);
 		const { api, gateDir, server } = await serve(github);
-		const { agent, factory, tasks } = await factoryOn(api, server.url);
+		const { bot, factory, tasks } = await factoryOn(api, server.url);
 		await ok(api.factories.limit.$put({ json: { runLimit: 3 } }));
 		await setFactory(api, factory.id, { on: true, runLimit: 3 });
-		for (const number of [1, 2, 3]) await assign(api, tasks(number), agent.id);
+		for (const number of [1, 2, 3]) await assign(api, tasks(number), bot.id);
 		const one = await runOf(api, tasks(1));
 		const two = await runOf(api, tasks(2));
 		const three = await runOf(api, tasks(3));
@@ -988,11 +987,11 @@ test(
 		).toEqual(["review approved done", "implement done review"]);
 		expect(ledger.find((entry) => entry.kind === "blocked")).toMatchObject({
 			reason: "cancelled",
-			agent: { name: "Scout" },
+			bot: { name: "Scout" },
 			task: { title: expect.any(String) },
 		});
 
-		await assign(api, tasks(4), agent.id);
+		await assign(api, tasks(4), bot.id);
 		const four = await runOf(api, tasks(4));
 		await ok(takeOut(api, factory.id, tasks(4)));
 		await until(async () => {

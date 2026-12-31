@@ -1,6 +1,6 @@
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { real } from "../runs/access.ts";
-import { type AgentAction, type ReadCall, readCommandCall } from "./model.ts";
+import { type BotAction, type ReadCall, readCommandCall } from "./model.ts";
 
 export interface CallContext {
 	/** The session's working folder. A relative path in a call starts here. */
@@ -64,7 +64,7 @@ export function readCall(
 	}
 	const mcp = /^mcp__(.+?)__(.+)$/.exec(tool);
 	if (mcp?.[1] !== undefined && mcp[2] !== undefined) {
-		const action: AgentAction = {
+		const action: BotAction = {
 			kind: `mcp:${mcp[1]}`,
 			target: mcp[2],
 			tool: mcp[2],

@@ -74,14 +74,14 @@ test("a run started by hand streams its live transcript, and cancels when held",
 		data: { name: "Checkout", repos: ["acme/api"] },
 	});
 	expect(projectResponse.status()).toBe(201);
-	const agentResponse = await request.post("/api/agents", {
+	const agentResponse = await request.post("/api/bots", {
 		data: {
 			name: "Scout",
 			profile: { systemPrompt: "", skills: [], mcpServers: {} },
 		},
 	});
 	expect(agentResponse.status()).toBe(201);
-	await allowEdits(request, (await agentResponse.json()).agent.id);
+	await allowEdits(request, (await agentResponse.json()).bot.id);
 
 	await page.goto("/runs");
 	await expect(page.getByRole("status", { name: "Event stream" })).toHaveText(

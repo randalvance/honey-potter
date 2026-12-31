@@ -10,7 +10,7 @@ async function waitingCount(request: APIRequestContext): Promise<number> {
 	return (await response.json()).questions.length;
 }
 
-test("the Inbox lists a question nobody is watching, shows the agent's words as text, sends the answer, and cancels the next", async ({
+test("the Inbox lists a question nobody is watching, shows the bot's words as text, sends the answer, and cancels the next", async ({
 	page,
 	request,
 	honeypot,
@@ -103,8 +103,7 @@ test("the Inbox lists a question nobody is watching, shows the agent's words as 
 			output.startsWith("The owner cancelled this question"),
 		),
 	).toBe(true);
-	expect(
-		results.join("\n"),
-		"the agent's words are not sent back",
-	).not.toContain("<b>now</b>");
+	expect(results.join("\n"), "the bot's words are not sent back").not.toContain(
+		"<b>now</b>",
+	);
 });

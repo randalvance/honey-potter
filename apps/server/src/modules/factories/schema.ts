@@ -8,10 +8,10 @@ import {
 	text,
 	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
-import type { AgentId } from "../agents/model.ts";
-import { agents } from "../agents/schema.ts";
 import type { BoardId, TaskId } from "../boards/model.ts";
 import { boards, tasks } from "../boards/schema.ts";
+import type { BotId } from "../bots/model.ts";
+import { bots } from "../bots/schema.ts";
 import type { TrustProfile } from "../permissions/model.ts";
 import { bugFixPlaybook, type PlaybookId } from "../playbooks/model.ts";
 import { playbooks } from "../playbooks/schema.ts";
@@ -41,11 +41,11 @@ export const factories = sqliteTable(
 		createdAt: text("created_at").notNull(),
 		/** How many times a review may send a run's work back before the task is blocked. */
 		fixRounds: integer("fix_rounds").notNull().default(2),
-		/** Which permission levels apply to agents while working for this factory. */
+		/** Which permission levels apply to bots while working for this factory. */
 		trustProfile: text("trust_profile")
 			.$type<TrustProfile>()
 			.notNull()
-			.default("agent"),
+			.default("bot"),
 		/** The playbook new tasks of this factory run with unless overridden. */
 		defaultPlaybookId: text("default_playbook_id")
 			.$type<PlaybookId>()
@@ -59,19 +59,19 @@ export const factories = sqliteTable(
 	(t) => [uniqueIndex("factories_board").on(t.boardId)],
 );
 
-/** The agent a factory names for a step that the factory staffs. A step with no row uses the task's assignee. Deleting the agent deletes its rows. */
-export const factoryStepAgents = sqliteTable(
-	"factory_step_agents",
+/** The bot a factory names for a step that the factory staffs. A step with no row uses the task's assignee. Deleting the bot deletes its rows. */
+export const factoryStepBots = sqliteTable(
+	"factory_step_bots",
 	{
 		factoryId: text("factory_id")
 			.$type<FactoryId>()
 			.notNull()
 			.references(() => factories.id, { onDelete: "cascade" }),
 		stepId: text("step_id").$type<StepId>().notNull(),
-		agentId: text("agent_id")
-			.$type<AgentId>()
+		botId: text("bot_id")
+			.$type<BotId>()
 			.notNull()
-			.references(() => agents.id, { onDelete: "cascade" }),
+			.references(() => bots.id, { onDelete: "cascade" }),
 	},
 	(t) => [primaryKey({ columns: [t.factoryId, t.stepId] })],
 );
@@ -135,16 +135,16 @@ export const factoryTakeOuts = sqliteTable("factory_take_outs", {
 	at: text("at").notNull(),
 });
 
-/** The factory's curator: the agent that sizes, orders, and holds its eligible tasks. No row means the curator is off. Deleting the agent turns it off. */
+/** The factory's curator: the bot that sizes, orders, and holds its eligible tasks. No row means the curator is off. Deleting the bot turns it off. */
 export const factoryCurators = sqliteTable("factory_curators", {
 	factoryId: text("factory_id")
 		.$type<FactoryId>()
 		.primaryKey()
 		.references(() => factories.id, { onDelete: "cascade" }),
-	agentId: text("agent_id")
-		.$type<AgentId>()
+	botId: text("bot_id")
+		.$type<BotId>()
 		.notNull()
-		.references(() => agents.id, { onDelete: "cascade" }),
+		.references(() => bots.id, { onDelete: "cascade" }),
 	everyMinutes: integer("every_minutes").notNull(),
 });
 
@@ -155,7 +155,7 @@ export const curatorPasses = sqliteTable("curator_passes", {
 		.$type<FactoryId>()
 		.notNull()
 		.references(() => factories.id, { onDelete: "cascade" }),
-	agentId: text("agent_id").$type<AgentId>().notNull(),
+	botId: text("bot_id").$type<BotId>().notNull(),
 	startedAt: text("started_at").notNull(),
 	endedAt: text("ended_at"),
 	state: text("state").$type<CuratorPassState>().notNull(),
@@ -244,9 +244,9 @@ export const factoryLedger = sqliteTable("factory_ledger", {
 		.notNull()
 		.references(() => factories.id, { onDelete: "cascade" }),
 	at: text("at").notNull(),
-	/** The curator agent, kept by name too so the entry reads the same after the agent is deleted. Null for the owner. */
-	agentId: text("agent_id").$type<AgentId>(),
-	agentName: text("agent_name"),
+	/** The curator bot, kept by name too so the entry reads the same after the bot is deleted. Null for the owner. */
+	botId: text("bot_id").$type<BotId>(),
+	botName: text("bot_name"),
 	taskId: text("task_id")
 		.$type<TaskId>()
 		.references(() => tasks.id),

@@ -12,13 +12,13 @@ const statusLabels = {
 };
 
 async function newAgent(request: APIRequestContext, name: string) {
-	const response = await request.post("/api/agents", {
+	const response = await request.post("/api/bots", {
 		data: { name, profile: { systemPrompt: "", skills: [], mcpServers: {} } },
 	});
 	expect(response.status()).toBe(201);
-	const agentId = (await response.json()).agent.id as string;
-	await allowEdits(request, agentId);
-	return agentId;
+	const botId = (await response.json()).bot.id as string;
+	await allowEdits(request, botId);
+	return botId;
 }
 
 async function checkAllThemesAxe(page: Page, context: string) {
@@ -348,8 +348,8 @@ test("factory settings configure default playbook, label rules, and step agents,
 
 	const { tasks } = await (await request.get(`/api/boards/${boardId}`)).json();
 	for (const task of tasks as { id: string }[]) {
-		const res = await request.put(`/api/tasks/${task.id}/agent`, {
-			data: { agentId: scoutId },
+		const res = await request.put(`/api/tasks/${task.id}/bot`, {
+			data: { botId: scoutId },
 		});
 		expect(res.status()).toBe(200);
 	}
@@ -360,12 +360,8 @@ test("factory settings configure default playbook, label rules, and step agents,
 	await settings
 		.getByLabel("Default playbook")
 		.selectOption({ label: "Feature" });
-	await settings
-		.getByLabel("Agent for Plan")
-		.selectOption({ label: "Planner" });
-	await settings
-		.getByLabel("Agent for Review")
-		.selectOption({ label: "Critic" });
+	await settings.getByLabel("Bot for Plan").selectOption({ label: "Planner" });
+	await settings.getByLabel("Bot for Review").selectOption({ label: "Critic" });
 	await expect(settings.getByLabel("Rule label").first()).toHaveValue("bug");
 	await settings.getByRole("button", { name: "Save" }).click();
 	await expect(settings).toBeHidden();

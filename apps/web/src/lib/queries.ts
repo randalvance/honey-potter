@@ -1,6 +1,6 @@
 import type {
-	AgentId,
 	BoardId,
+	BotId,
 	Chat,
 	ChatId,
 	ChatMessage,
@@ -43,13 +43,13 @@ export const projectKeys = {
 	repoSources: ["repo-sources"] as const,
 };
 
-export const agentKeys = {
+export const botKeys = {
 	companion: ["companion"] as const,
 	companionActions: ["companion", "actions"] as const,
 	skills: ["skills"] as const,
-	agents: {
-		list: ["agents", "list"] as const,
-		detail: (id: AgentId) => ["agents", "detail", id] as const,
+	bots: {
+		list: ["bots", "list"] as const,
+		detail: (id: BotId) => ["bots", "detail", id] as const,
 	},
 };
 
@@ -219,10 +219,10 @@ export const repoSourceQueries = {
 		}),
 };
 
-export const agentQueries = {
+export const botQueries = {
 	companion: () =>
 		queryOptions({
-			queryKey: agentKeys.companion,
+			queryKey: botKeys.companion,
 			queryFn: async () =>
 				(await unwrap(client.api.companion.$get())).companion,
 		}),
@@ -230,8 +230,8 @@ export const agentQueries = {
 		queryOptions({
 			queryKey:
 				chatId === undefined
-					? agentKeys.companionActions
-					: ([...agentKeys.companionActions, chatId] as const),
+					? botKeys.companionActions
+					: ([...botKeys.companionActions, chatId] as const),
 			queryFn: async () =>
 				(
 					await unwrap(
@@ -243,26 +243,26 @@ export const agentQueries = {
 		}),
 	skills: () =>
 		queryOptions({
-			queryKey: agentKeys.skills,
+			queryKey: botKeys.skills,
 			queryFn: async () => (await unwrap(client.api.skills.$get())).skills,
 		}),
-	agents: {
+	bots: {
 		list: () =>
 			queryOptions({
-				queryKey: agentKeys.agents.list,
-				queryFn: async () => (await unwrap(client.api.agents.$get())).agents,
+				queryKey: botKeys.bots.list,
+				queryFn: async () => (await unwrap(client.api.bots.$get())).bots,
 			}),
-		detail: (id: AgentId) =>
+		detail: (id: BotId) =>
 			queryOptions({
-				queryKey: agentKeys.agents.detail(id),
+				queryKey: botKeys.bots.detail(id),
 				queryFn: async () =>
 					(
 						await unwrap(
-							client.api.agents[":agentId"].$get({
-								param: { agentId: id },
+							client.api.bots[":botId"].$get({
+								param: { botId: id },
 							}),
 						)
-					).agent,
+					).bot,
 				retry: retryUnlessNotFound,
 			}),
 	},
@@ -569,11 +569,11 @@ export const staleAfter: {
 		boardKeys.all,
 		factoryKeys.all,
 	],
-	"companion.changed": () => [agentKeys.companion],
-	"agent.changed": (event) => [
-		agentKeys.agents.list,
-		agentKeys.agents.detail(event.agentId),
-		// A task shows its agent's name, and deleting the agent leaves the task unassigned.
+	"companion.changed": () => [botKeys.companion],
+	"bot.changed": (event) => [
+		botKeys.bots.list,
+		botKeys.bots.detail(event.botId),
+		// A task shows its bot's name, and deleting the bot leaves the task unassigned.
 		boardKeys.all,
 		taskKeys.all,
 		factoryKeys.all,
@@ -642,7 +642,7 @@ export const staleAfter: {
 		permissionKeys.decisions,
 	],
 	"question.changed": () => [questionKeys.all],
-	"companion.action": () => [agentKeys.companionActions],
+	"companion.action": () => [botKeys.companionActions],
 };
 
 function staleFor(event: StoredEvent): QueryKey[] {

@@ -1,5 +1,5 @@
 import type {
-	AgentId,
+	BotId,
 	ProjectId,
 	RepoKey,
 	Run,
@@ -28,12 +28,7 @@ import {
 	useParams,
 } from "react-router";
 import { ApiRequestError, client, unwrap } from "@/lib/api";
-import {
-	agentQueries,
-	projectQueries,
-	runKeys,
-	runQueries,
-} from "@/lib/queries";
+import { botQueries, projectQueries, runKeys, runQueries } from "@/lib/queries";
 
 function stateLabel(state: RunState): string {
 	return state.kind === "waiting" ? "waiting for you" : state.kind;
@@ -88,10 +83,10 @@ function StartRunForm() {
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const projects = useQuery(projectQueries.list());
-	const agents = useQuery(agentQueries.agents.list());
+	const agents = useQuery(botQueries.bots.list());
 	const [projectId, setProjectId] = useState("");
 	const [repo, setRepo] = useState("");
-	const [agentId, setAgentId] = useState("");
+	const [botId, setBotId] = useState("");
 	const [brief, setBrief] = useState("");
 
 	const effectiveProjectId = projectId || projects.data?.[0]?.id || "";
@@ -104,7 +99,7 @@ function StartRunForm() {
 		: repos[0]
 			? repoKey(repos[0])
 			: "";
-	const effectiveAgentId = agentId || agents.data?.[0]?.id || "";
+	const effectiveBotId = botId || agents.data?.[0]?.id || "";
 
 	const startRun = useMutation({
 		mutationFn: async () =>
@@ -113,7 +108,7 @@ function StartRunForm() {
 					client.api.runs.$post({
 						json: {
 							projectId: effectiveProjectId as ProjectId,
-							agentId: effectiveAgentId as AgentId,
+							botId: effectiveBotId as BotId,
 							repo: effectiveRepo as RepoKey,
 							brief: brief.trim(),
 						},
@@ -133,7 +128,7 @@ function StartRunForm() {
 		if (
 			!effectiveProjectId ||
 			!effectiveRepo ||
-			!effectiveAgentId ||
+			!effectiveBotId ||
 			!brief.trim()
 		) {
 			return;
@@ -192,16 +187,16 @@ function StartRunForm() {
 				</NativeSelect>
 			</div>
 			<div className="flex flex-col gap-1">
-				<Label htmlFor="run-agent">Agent</Label>
+				<Label htmlFor="run-agent">Bot</Label>
 				<NativeSelect
 					id="run-agent"
 					size="sm"
 					className="w-full"
-					value={effectiveAgentId}
-					onChange={(event) => setAgentId(event.target.value)}
+					value={effectiveBotId}
+					onChange={(event) => setBotId(event.target.value)}
 				>
 					{!agents.data?.length && (
-						<NativeSelectOption value="">No agents</NativeSelectOption>
+						<NativeSelectOption value="">No bots</NativeSelectOption>
 					)}
 					{agents.data?.map((agent) => (
 						<NativeSelectOption key={agent.id} value={agent.id}>
@@ -228,7 +223,7 @@ function StartRunForm() {
 					startRun.isPending ||
 					!effectiveProjectId ||
 					!effectiveRepo ||
-					!effectiveAgentId ||
+					!effectiveBotId ||
 					!brief.trim()
 				}
 			>
@@ -246,7 +241,7 @@ function RunListItem({ run }: { run: Run }) {
 				className="flex flex-col gap-1 rounded-md px-2.5 py-2 text-sm transition-colors hover:bg-muted/60 aria-[current=page]:bg-muted"
 			>
 				<div className="flex items-center justify-between gap-2">
-					<span className="truncate font-medium">{run.agent.name}</span>
+					<span className="truncate font-medium">{run.bot.name}</span>
 					<Badge
 						variant={runStateVariant[run.state.kind]}
 						className="h-4 px-1.5 text-[10px]"
@@ -310,7 +305,7 @@ function RunDetailView({ runId }: { runId: RunId }) {
 				<div className="flex flex-wrap items-center justify-between gap-2">
 					<div className="flex flex-wrap items-center gap-2">
 						<h2 className="font-heading text-lg font-semibold">
-							{current.agent.name}
+							{current.bot.name}
 						</h2>
 						<Badge variant={runStateVariant[current.state.kind]}>
 							{stateLabel(current.state)}
