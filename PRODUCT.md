@@ -41,7 +41,7 @@ Two doors, both a person's decision. A person commands through the companion and
 - Name: Honey Potter. The product's own metaphor (companion, agents, playbooks, workflows, factories) is the voice, used plainly, without irony.
 - Design system: Primepaw (design-system/README.md, published at https://claude.ai/artifact/5H2XcnffC5FCoSaVbk7TEF) is binding for every surface: its components in libs/ui, its tokens, and its themes.
 - Design goes to the prototype under apps/prototype first, then is applied to the real app under apps/web. Design critique runs against the prototype.
-- Open: the design system and the prototype call the product Primepaw and use their own words (workspace, thread, Triage). Which name and which words the product uses is undecided.
+- Resolved ([ADR 0025](docs/adr/0025-rename-to-honey-potter.md)): the product is Honey Potter and its vocabulary is fixed in `docs/domain.md`. Primepaw stays the design system's name only (`design-system/`, `libs/ui`, and `apps/prototype`).
 
 ## Evidence on Hand
 
