@@ -32,6 +32,7 @@ import {
 	LayersIcon,
 	type LucideIcon,
 	MoreHorizontalIcon,
+	NotebookTextIcon,
 	PinIcon,
 	PinOffIcon,
 	PlugIcon,
@@ -131,6 +132,18 @@ export function AppSidebar() {
 												<Kbd>⌘I</Kbd>
 											)}
 										</span>
+									</a>
+								</SidebarMenuButton>
+							</SidebarMenuItem>
+							<SidebarMenuItem>
+								<SidebarMenuButton
+									asChild
+									isActive={route.name === "notes"}
+									tooltip="Notes"
+								>
+									<a href={href({ name: "notes", view: "pages" })}>
+										<NotebookTextIcon />
+										<span>Notes</span>
 									</a>
 								</SidebarMenuButton>
 							</SidebarMenuItem>

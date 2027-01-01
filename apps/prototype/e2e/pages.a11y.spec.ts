@@ -24,6 +24,13 @@ const pages: Record<string, string> = {
 	"Inbox: updates": "#/inbox/updates",
 	"Inbox: done": "#/inbox/done",
 	"Inbox: missing item": "#/inbox/needs/does-not-exist",
+	Notes: "#/notes",
+	"Notes: page": "#/notes/page/gift-card-launch",
+	"Notes: what changed on a page": "#/notes/page/ways-of-working/ch-shape-up",
+	"Notes: missing page": "#/notes/page/does-not-exist",
+	"Notes: sources": "#/notes/sources",
+	"Notes: source": "#/notes/source/src-postmortem",
+	"Notes: changes": "#/notes/changes",
 	Factories: "#/factories",
 	"Factory board": "#/factories/fac-storefront",
 	"Factory board, pointing at a card":
@@ -281,6 +288,28 @@ test.describe("Thread Git view", () => {
 			testInfo,
 			"a thread with the Git sheet open",
 		);
+	});
+});
+
+test.describe("Notes", () => {
+	test("A note filed, an answer and a check", async ({ page }, testInfo) => {
+		await page.goto("/#/notes");
+		for (const [ask, done] of [
+			[/Gift cards slip/, "Filed in 3 pages"],
+			[/What do I know about checkout/, "Save as a page"],
+			[/Check my notes/, "Start the page"],
+		] as const) {
+			await page.getByRole("button", { name: ask }).click();
+			await expect(page.getByText(done)).toBeVisible({ timeout: 15_000 });
+		}
+		await expectNoViolations(page, testInfo, "a conversation about notes");
+	});
+
+	test("Pages as a sheet on a narrow screen", async ({ page }, testInfo) => {
+		await page.setViewportSize({ width: 800, height: 800 });
+		await page.goto("/#/notes/page/checkout-latency");
+		await expect(page.getByRole("dialog", { name: "Pages" })).toBeVisible();
+		await expectNoViolations(page, testInfo, "the pages sheet");
 	});
 });
 

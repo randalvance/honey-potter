@@ -13,6 +13,7 @@ import { Home } from "@/components/chat/home";
 import { ThreadView } from "@/components/thread/thread-view";
 import { FilesProvider } from "@/data/files-store";
 import { GitProvider } from "@/data/git-store";
+import { NotesProvider } from "@/data/notes-store";
 import { StoreProvider } from "@/data/store";
 import {
 	getLastAppHash,
@@ -25,13 +26,15 @@ import { FactoriesPage } from "@/pages/factories-page";
 import { GeneralSettingsPage } from "@/pages/general-settings-page";
 import { InboxPage } from "@/pages/inbox-page";
 import { McpPage } from "@/pages/mcp-page";
+import { NotesPage } from "@/pages/notes-page";
 import { SkillsPage } from "@/pages/skills-page";
 import { WorkspacesPage } from "@/pages/workspaces-page";
 
 /** Toasts sit bottom right, except where the composer is: there they move to the top, clear of it. */
 function Toasts() {
 	const route = useRoute();
-	const composing = route.name === "thread" || route.name === "home";
+	const composing =
+		route.name === "thread" || route.name === "home" || route.name === "notes";
 	return (
 		<Toaster
 			position={composing ? "top-right" : "bottom-right"}
@@ -93,6 +96,7 @@ function Workspace() {
 			{route.name === "workspaces" && <WorkspacesPage id={route.id} />}
 			{route.name === "agents" && <AgentsPage id={route.id} />}
 			{route.name === "inbox" && <InboxPage tab={route.tab} id={route.id} />}
+			{route.name === "notes" && <NotesPage route={route} />}
 			{route.name === "factories" && (
 				<FactoriesPage id={route.id} cardId={route.cardId} />
 			)}
@@ -110,10 +114,12 @@ export default function App() {
 				<StoreProvider>
 					<FilesProvider>
 						<GitProvider>
-							<SidebarProvider>
-								<AppSidebar />
-								<Workspace />
-							</SidebarProvider>
+							<NotesProvider>
+								<SidebarProvider>
+									<AppSidebar />
+									<Workspace />
+								</SidebarProvider>
+							</NotesProvider>
 							<Toasts />
 						</GitProvider>
 					</FilesProvider>

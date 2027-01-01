@@ -7,6 +7,10 @@ import { type InboxTab, inboxTabs } from "@/data/types";
  *   #/                              home (new Triage thread)
  *   #/t/:id                         thread
  *   #/inbox[/:tab[/:id]]            inbox: tab is needs (default), updates or done
+ *   #/notes                         notes: the conversation, with the list of pages
+ *   #/notes/page/:id[/:changeId]    a page, or what one change did to it
+ *   #/notes/source/:id              something you gave the Librarian
+ *   #/notes/sources, /changes       the list of sources, and of changes
  *   #/factories[/:id[/:cardId]]     factory board, optionally pointing at a card
  *   #/settings                      settings → general (appearance)
  *   #/settings/workspaces[/:id]     workspace manager
@@ -15,10 +19,16 @@ import { type InboxTab, inboxTabs } from "@/data/types";
  *   #/settings/skills[/:id]         skill manager
  *   #/settings/mcp[/:id]            MCP server manager
  */
+export type NotesView =
+	| { view: "pages" | "sources" | "changes" }
+	| { view: "page"; id: string; changeId?: string }
+	| { view: "source"; id: string };
+
 export type Route =
 	| { name: "home" }
 	| { name: "thread"; id: string }
 	| { name: "inbox"; tab: InboxTab; id?: string }
+	| ({ name: "notes" } & NotesView)
 	| { name: "factories"; id?: string; cardId?: string }
 	| { name: "settings" }
 	| { name: "workspaces"; id?: string }
@@ -40,7 +50,7 @@ export const isSettingsRoute = (r: Route) =>
 	(settingsSections as readonly string[]).includes(r.name);
 
 export function parseRoute(hash: string): Route {
-	const [, section, a, b] = hash.replace(/^#/, "").split("/");
+	const [, section, a, b, c] = hash.replace(/^#/, "").split("/");
 	switch (section) {
 		case "t":
 			return a ? { name: "thread", id: a } : { name: "home" };
@@ -48,6 +58,14 @@ export function parseRoute(hash: string): Route {
 			return a !== undefined && (inboxTabs as readonly string[]).includes(a)
 				? { name: "inbox", tab: a as InboxTab, id: b || undefined }
 				: { name: "inbox", tab: "needs" };
+		case "notes":
+			if (a === "page" && b)
+				return { name: "notes", view: a, id: b, changeId: c || undefined };
+			if (a === "source" && b) return { name: "notes", view: a, id: b };
+			return {
+				name: "notes",
+				view: a === "sources" || a === "changes" ? a : "pages",
+			};
 		case "factories":
 			return {
 				name: "factories",
@@ -78,6 +96,13 @@ export function href(route: Route): string {
 				: route.tab === "needs"
 					? "#/inbox"
 					: `#/inbox/${route.tab}`;
+		case "notes":
+			if (route.view === "pages") return "#/notes";
+			if (route.view === "page")
+				return `#/notes/page/${route.id}${route.changeId ? `/${route.changeId}` : ""}`;
+			return route.view === "source"
+				? `#/notes/source/${route.id}`
+				: `#/notes/${route.view}`;
 		case "factories":
 			return `#/factories${route.id ? `/${route.id}${route.cardId ? `/${route.cardId}` : ""}` : ""}`;
 		case "settings":
