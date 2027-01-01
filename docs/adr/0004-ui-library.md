@@ -44,3 +44,7 @@ The design repo's content moves into this repo at commit `c0234a29`. The Agentic
 - **Keep the design repo's Nx setup.** It used a `project.json` for the library and the `@nx/oxlint` plugin. ADR 0002 has no `project.json` and no plugin, and ADR 0001 has one linter. The library's targets became `package.json` scripts with no loss.
 - **Consume a built library.** The library can build `dist/` with type declarations. The apps would then need a build before every typecheck, and ADR 0001 has no build step.
 - **Rename everything to Honeypot during the move.** The name appears on 339 lines of the design repo and in the published artifact. Moving the files unchanged let a script prove the move byte for byte. A rename is a separate change in either direction.
+
+## Note (2027-01-01)
+
+The open naming decision in Consequences is resolved by [ADR 0025](0025-rename-to-honey-potter.md): the product is Honey Potter, its domain vocabulary lives in [`docs/domain.md`](../domain.md), and Primepaw stays the design system's name only.

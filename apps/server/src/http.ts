@@ -31,6 +31,7 @@ export type ApiErrorBody = {
 					| "github_unavailable"
 					| "internal";
 				readonly message: string;
+				readonly issues?: readonly ApiIssue[];
 		  };
 };
 export type ApiErrorCode = ApiErrorBody["error"]["code"];

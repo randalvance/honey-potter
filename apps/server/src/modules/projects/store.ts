@@ -7,6 +7,7 @@ import {
 	inspectProjectRunLimits,
 	MIN_RELEASE_AGE_DAYS,
 } from "../runs/packages.ts";
+import type { Settings } from "../settings/store.ts";
 import type { GitHub } from "./github.ts";
 import type { LocalRepos } from "./local.ts";
 import {
@@ -66,6 +67,7 @@ export function createProjects(deps: {
 	readonly github: GitHub;
 	readonly local: LocalRepos;
 	readonly workspaceDir?: string;
+	readonly settings?: Pick<Settings, "setLastProjectParent">;
 }): Projects {
 	const { db, github, local } = deps;
 	/**
@@ -138,15 +140,33 @@ export function createProjects(deps: {
 		get,
 
 		async create(input) {
-			const repos = await resolve(input.repos);
+			if (input.kind === "existing") {
+				const repos = await resolve(input.repos);
+				const id = ProjectId.parse(randomUUID());
+				db.commit((tx) => {
+					tx.insert(projects).values({ id, name: input.name }).run();
+					tx.insert(projectRepos)
+						.values(repos.map((repo) => repoRow(id, repo)))
+						.run();
+					return { value: undefined, events: changed(id) };
+				});
+				return get(id);
+			}
+			const created = await local.create(input.newFolder);
 			const id = ProjectId.parse(randomUUID());
-			db.commit((tx) => {
-				tx.insert(projects).values({ id, name: input.name }).run();
-				tx.insert(projectRepos)
-					.values(repos.map((repo) => repoRow(id, repo)))
-					.run();
-				return { value: undefined, events: changed(id) };
-			});
+			try {
+				db.commit((tx) => {
+					tx.insert(projects).values({ id, name: input.name }).run();
+					tx.insert(projectRepos)
+						.values([repoRow(id, created.repo)])
+						.run();
+					return { value: undefined, events: changed(id) };
+				});
+			} catch (error) {
+				await created.cleanup();
+				throw error;
+			}
+			deps.settings?.setLastProjectParent(created.parent);
 			return get(id);
 		},
 

@@ -16,6 +16,8 @@ export type ModelId = z.infer<typeof ModelId>;
 export interface AppSettings {
 	/** App-wide default model used by any agent without its own model. Unset uses the SDK's default. */
 	readonly defaultModel?: string;
+	/** Last parent folder path used when creating a project in a new folder. */
+	readonly lastProjectParent?: string;
 }
 
 export const AppSettingsInput = z.strictObject({

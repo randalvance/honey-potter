@@ -40,9 +40,15 @@ export const test = base.extend<{ app: AppServer }>({
 					);
 					const gateDir = join(dataDir, "gate");
 					mkdirSync(gateDir);
+					const gitConfigPath = join(dataDir, "gitconfig");
+					writeFileSync(
+						gitConfigPath,
+						"[user]\n\tname = E2E User\n\temail = e2e@example.invalid\n",
+					);
 					const workspaceDir = join(dataDir, "workspace");
 					const env = {
 						...process.env,
+						GIT_CONFIG_GLOBAL: gitConfigPath,
 						HONEY_POTTER_PORT: String(e2ePorts.server),
 						HONEY_POTTER_DB_PATH: join(dataDir, "honeypot.db"),
 						HONEY_POTTER_SKILLS_DIR: skillsDir,

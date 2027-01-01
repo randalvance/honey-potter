@@ -66,12 +66,14 @@ export async function start(config: Config): Promise<RunningServer> {
 	const db = openDatabase(config.dbPath, broadcast);
 	const workflows = createWorkflows({ db });
 	const playbooks = createPlaybooks({ db });
+	const settings = createSettings({ db });
 	const github = createGitHub(config.github);
 	const projects = createProjects({
 		db,
 		github,
 		local: createLocalRepos({ serverUrl: config.github.serverUrl }),
 		workspaceDir: config.workspaceDir,
+		settings,
 	});
 	const boards = createBoards({ db, projects, github });
 	const library = createSkillsLibrary(config.skillsDir);
@@ -85,7 +87,6 @@ export async function start(config: Config): Promise<RunningServer> {
 	].map((dir) => resolve(dir));
 	const questions = createQuestions({ db });
 	const permissions = createPermissions({ db, bots, questions });
-	const settings = createSettings({ db });
 	const runtime = createRuntime(config.runtime, {
 		skillsDir: config.skillsDir,
 		hiddenDirs,
