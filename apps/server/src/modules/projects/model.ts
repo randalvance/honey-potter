@@ -224,22 +224,97 @@ export type ProjectSummary = Pick<Project, "id" | "name" | "repos">;
 
 export const ProjectName = z.string().trim().min(1).max(120);
 
+export const FolderParentPath = z
+	.string()
+	.trim()
+	.min(1, "Enter a parent folder path.")
+	.refine(
+		(value) => !value.includes("\0"),
+		"Parent folder path contains an invalid character.",
+	)
+	.refine(
+		(value) => value.startsWith("/") || value === "~" || value.startsWith("~/"),
+		"Use an absolute folder path, such as /path/to/parent or ~/projects.",
+	);
+
+export const FolderName = z
+	.string()
+	.trim()
+	.min(1, "Enter a folder name.")
+	.max(255, "Folder name must be 255 characters or fewer.")
+	.refine(
+		(value) => !value.includes("\0"),
+		"Folder name contains an invalid character.",
+	)
+	.refine(
+		(value) => !value.includes("/") && !value.includes("\\"),
+		"Folder name can't contain path separators.",
+	)
+	.refine(
+		(value) => value !== "." && value !== "..",
+		'Folder name can\'t be "." or "..".',
+	);
+
+export const NewFolderInput = z.object({
+	parent: FolderParentPath,
+	name: FolderName,
+});
+export type NewFolderInput = z.infer<typeof NewFolderInput>;
+
+export type NewProject =
+	| {
+			readonly kind: "existing";
+			readonly name: string;
+			readonly repos: readonly [RepoSource, ...RepoSource[]];
+	  }
+	| {
+			readonly kind: "new_folder";
+			readonly name: string;
+			readonly newFolder: NewFolderInput;
+	  };
+
 export const SetupCommandInput = z
 	.string()
 	.max(2000)
 	.refine((value) => !value.includes("\n"), "setup command must be one line")
 	.transform((value) => value.trim());
 
-export const NewProject = z.object({
-	name: ProjectName,
-	repos: z
-		.array(RepoSource)
-		.refine(
-			(repos): repos is [RepoSource, ...RepoSource[]] => repos.length > 0,
-			"a project needs at least one repo",
-		),
-});
-export type NewProject = z.infer<typeof NewProject>;
+export const NewProject = z
+	.object({
+		name: ProjectName,
+		repos: z.array(RepoSource).optional(),
+		newFolder: NewFolderInput.optional(),
+	})
+	.transform((input, ctx): NewProject => {
+		if (input.repos !== undefined && input.newFolder !== undefined) {
+			ctx.addIssue({
+				code: "custom",
+				message: "provide either repos or newFolder, not both",
+			});
+			return z.NEVER;
+		}
+		if (input.newFolder !== undefined) {
+			return {
+				kind: "new_folder",
+				name: input.name,
+				newFolder: input.newFolder,
+			};
+		}
+		const [first, ...rest] = input.repos ?? [];
+		if (first === undefined) {
+			ctx.addIssue({
+				code: "custom",
+				path: ["repos"],
+				message: "a project needs at least one repo",
+			});
+			return z.NEVER;
+		}
+		return {
+			kind: "existing",
+			name: input.name,
+			repos: [first, ...rest],
+		};
+	});
 
 export const ProjectPatch = z
 	.strictObject({

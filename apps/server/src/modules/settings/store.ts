@@ -6,6 +6,7 @@ import { appSettings } from "./schema.ts";
 export interface Settings {
 	get(): AppSettings;
 	save(input: AppSettingsInput): AppSettings;
+	setLastProjectParent(parent: string): void;
 }
 
 export function createSettings(deps: { readonly db: Database }): Settings {
@@ -13,7 +14,12 @@ export function createSettings(deps: { readonly db: Database }): Settings {
 
 	const read = (reader: Reader): AppSettings => {
 		const row = reader.select().from(appSettings).get();
-		return row?.defaultModel != null ? { defaultModel: row.defaultModel } : {};
+		return {
+			...(row?.defaultModel != null ? { defaultModel: row.defaultModel } : {}),
+			...(row?.lastProjectParent != null
+				? { lastProjectParent: row.lastProjectParent }
+				: {}),
+		};
 	};
 
 	return {
@@ -38,6 +44,26 @@ export function createSettings(deps: { readonly db: Database }): Settings {
 					.run();
 				return {
 					value: read(tx),
+					events: [{ type: "settings.changed" }],
+				};
+			});
+		},
+
+		setLastProjectParent(parent) {
+			db.commit((tx) => {
+				const existing = tx.select().from(appSettings).get();
+				if (existing?.lastProjectParent === parent) {
+					return { value: undefined, events: [] };
+				}
+				tx.insert(appSettings)
+					.values({ id: 1, lastProjectParent: parent })
+					.onConflictDoUpdate({
+						target: appSettings.id,
+						set: { lastProjectParent: parent },
+					})
+					.run();
+				return {
+					value: undefined,
 					events: [{ type: "settings.changed" }],
 				};
 			});

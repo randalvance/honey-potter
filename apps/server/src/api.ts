@@ -116,6 +116,7 @@ export type {
 	ContextId,
 	GitHubRepoRef,
 	LocalRepoRef,
+	NewFolderInput,
 	Project,
 	ProjectId,
 	ProjectPatch,

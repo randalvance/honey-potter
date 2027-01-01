@@ -15,7 +15,7 @@ This page defines the words Honey Potter uses and the data shape behind each one
 | Memory note | One named markdown note in a bot's memory, marked as written by the user (`user`) or by the bot (`bot`). A bot reads its notes at the start of a session and can add or edit notes. |
 | Project | The owner of a body of work. A project has one or more repos and context. |
 | Repo | A Git repo that a project works in. It is a GitHub repo or a local repo. |
-| Local repo | A Git repo in a folder on the server's disk. Honey Potter reads it and never writes to it. |
+| Local repo | A Git repo in a folder on the server's disk. Honey Potter can create and initialize a new local repo folder when creating a project, and reads existing local repos without writing to them. |
 | Origin | What a local repo's `origin` remote names, as Honey Potter last read it: a GitHub repo, no remote, or somewhere else. An issue sync reads the issues of a GitHub origin. |
 | Repo key | One repo's identity: `owner/name` for a GitHub repo and the folder's path for a local repo. |
 | Repo source | What a person types to name a repo: `owner/name`, a GitHub URL, or an absolute folder path. |
@@ -149,6 +149,13 @@ type RepoSource =
 	| { kind: "github"; repo: string }
 	| { kind: "local"; path: string };
 
+interface NewFolderInput {
+	/** Existing directory on the server's disk where the single new folder will be created. */
+	parent: string;
+	/** Single folder name (non-empty, no path separators, not "." or ".."). */
+	name: string;
+}
+
 type RepoInspection =
 	| { kind: "github"; repo: Extract<RepoRef, { kind: "github" }>; usedBy: Pick<Project, "id" | "name">[] }
 	| { kind: "local"; repo: Extract<RepoRef, { kind: "local" }>; uncommitted: number; usedBy: Pick<Project, "id" | "name">[] };
@@ -245,6 +252,8 @@ type StartTaskResult =
 interface AppSettings {
 	/** App-wide default model used by any bot without its own model. Unset keeps the SDK default. */
 	defaultModel?: string;
+	/** Last parent folder path used when creating a project in a new folder. */
+	lastProjectParent?: string;
 }
 
 interface AvailableModel {
