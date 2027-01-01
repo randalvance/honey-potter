@@ -1,10 +1,18 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	realpathSync,
+	rmSync,
+} from "node:fs";
+import { rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import { initRepo } from "../apps/server/test/git.ts";
-import { expect, test } from "./fixtures.ts";
+import type { Run } from "../apps/server/src/api.ts";
+import { stubGateFile } from "../apps/server/src/modules/runs/stub.ts";
+import { git, initRepo } from "../apps/server/test/git.ts";
+import { allowEdits, expect, test } from "./fixtures.ts";
 
 const folders: string[] = [];
 test.afterEach(() => {
@@ -279,4 +287,131 @@ test("project settings show folder limits, allowed registries, package toggles, 
 	await expect(
 		page.getByText("Using detected default: pnpm install --frozen-lockfile"),
 	).toBeVisible();
+});
+
+test("creating a project in a new folder initializes a Git repo, remembers the parent, validates fields, and supports runs", async ({
+	page,
+	request,
+	app,
+}) => {
+	const parent = tempFolder();
+	const realParent = realpathSync(parent);
+
+	await page.goto("/projects");
+	await page.getByRole("button", { name: "New project" }).click();
+	const dialog = newProjectDialog(page);
+	await dialog.getByRole("tab", { name: "Create new folder" }).click();
+	await expect(
+		dialog.getByRole("button", { name: "Browse" }),
+		"plain browser mode hides the Browse button on the parent field",
+	).toBeHidden();
+
+	const nameInput = dialog.getByLabel("Project name");
+	const parentInput = dialog.getByLabel("Parent folder");
+	const folderInput = dialog.getByLabel("Folder name");
+	const submit = dialog.getByRole("button", { name: "Create project" });
+
+	await nameInput.fill("Billing Service");
+	await expect(
+		folderInput,
+		"folder name is suggested from the project name",
+	).toHaveValue("billing-service");
+	await parentInput.fill(parent);
+	await expect(
+		dialog.getByRole("region", { name: "New folder preview" }),
+	).toContainText(`${parent}/billing-service`);
+	expect(
+		existsSync(join(parent, "billing-service")),
+		"typing never creates the folder on disk",
+	).toBe(false);
+
+	// Invalid folder name surfaces an error on the Folder name field.
+	await folderInput.fill("../escape");
+	await submit.click();
+	await expect(folderInput).toHaveAttribute("aria-invalid", "true");
+	await expect(dialog.getByRole("alert")).toContainText("path separators");
+
+	// Missing parent directory surfaces an error on the Parent folder field.
+	await folderInput.fill("billing-api");
+	await parentInput.fill(join(parent, "does-not-exist"));
+	await submit.click();
+	await expect(parentInput).toHaveAttribute("aria-invalid", "true");
+	await expect(dialog.getByRole("alert")).toContainText("There's no folder at");
+
+	// Valid parent + edited folder name creates the folder, git repo, and project.
+	await parentInput.fill(parent);
+	await expect(
+		dialog.getByRole("region", { name: "New folder preview" }),
+	).toContainText(`${parent}/billing-api`);
+	await submit.click();
+
+	await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}$/);
+	const projectId = new URL(page.url()).pathname.split("/").at(-1);
+	if (!projectId) throw new Error("expected projectId in URL");
+	const createdPath = join(realParent, "billing-api");
+	await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+		"Billing Service",
+	);
+	const repos = page.getByRole("list", { name: "Repos" }).getByRole("listitem");
+	await expect(repos).toHaveCount(1);
+	await expect(repos.first()).toContainText(createdPath);
+	await expect(repos.first()).toContainText("main");
+	expect(await git(createdPath, "symbolic-ref", "--short", "HEAD")).toBe(
+		"main",
+	);
+
+	// Verify a run and worktree succeed on the freshly created project.
+	const botRes = await request.post("/api/bots", {
+		data: {
+			name: "Scout",
+			profile: { systemPrompt: "", skills: [], mcpServers: {} },
+		},
+	});
+	expect(botRes.status()).toBe(201);
+	const { bot } = (await botRes.json()) as { bot: { id: string } };
+	await allowEdits(request, bot.id);
+	const runRes = await request.post("/api/runs", {
+		data: {
+			projectId,
+			botId: bot.id,
+			repo: createdPath,
+			brief: "first edit in new folder",
+		},
+	});
+	expect(runRes.status()).toBe(201);
+	const { run: started } = (await runRes.json()) as { run: Run };
+	await expect
+		.poll(() => existsSync(stubGateFile(app.gateDir, started.id)))
+		.toBe(true);
+	await rm(stubGateFile(app.gateDir, started.id));
+	await expect
+		.poll(async () => {
+			const res = await request.get(`/api/runs/${started.id}`);
+			const body = (await res.json()) as { run: Run };
+			return body.run.state.kind;
+		})
+		.toBe("succeeded");
+	expect(await git(started.worktree, "show", "HEAD:README.md")).toBe(
+		"first edit in new folder",
+	);
+
+	// Reopening the dialog remembers the last parent used and rejects reusing the existing folder.
+	await page
+		.getByRole("navigation", { name: "Sections" })
+		.getByRole("link", { name: "Projects" })
+		.click();
+	await page.getByRole("button", { name: "New project" }).click();
+	const secondDialog = newProjectDialog(page);
+	await secondDialog.getByRole("tab", { name: "Create new folder" }).click();
+	await expect(secondDialog.getByLabel("Parent folder")).toHaveValue(
+		realParent,
+	);
+	await secondDialog.getByLabel("Project name").fill("Duplicate");
+	await secondDialog.getByLabel("Folder name").fill("billing-api");
+	await secondDialog.getByRole("button", { name: "Create project" }).click();
+	await expect(secondDialog.getByLabel("Folder name")).toHaveAttribute(
+		"aria-invalid",
+		"true",
+	);
+	await expect(secondDialog.getByRole("alert")).toContainText("already exists");
 });

@@ -31,7 +31,7 @@ export class ApiRequestError extends Error {
 	readonly error: ApiErrorBody["error"];
 	constructor(status: number, error: ApiErrorBody["error"]) {
 		super(
-			"issues" in error && error.issues.length > 0
+			"issues" in error && error.issues !== undefined && error.issues.length > 0
 				? error.issues.map((issue) => issue.message).join(". ")
 				: error.message,
 		);
