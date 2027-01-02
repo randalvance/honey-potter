@@ -302,6 +302,26 @@ test.describe("Notes", () => {
 			await page.getByRole("button", { name: ask }).click();
 			await expect(page.getByText(done)).toBeVisible({ timeout: 15_000 });
 		}
+		// Conversation smooth-scrolls via a rAF spring that ignores prefers-reduced-motion,
+		// sweeping new buttons across the pointer and triggering hover transitions.
+		const log = page.getByRole("log");
+		await expect
+			.poll(() =>
+				log.evaluate((el) => {
+					const scroller = el.firstElementChild;
+					if (!scroller) return false;
+					const atBottom =
+						scroller.scrollHeight -
+							scroller.clientHeight -
+							scroller.scrollTop <=
+						2;
+					const transitions = document
+						.getAnimations()
+						.filter((a) => a instanceof CSSTransition);
+					return atBottom && transitions.length === 0;
+				}),
+			)
+			.toBe(true);
 		await expectNoViolations(page, testInfo, "a conversation about notes");
 	});
 
