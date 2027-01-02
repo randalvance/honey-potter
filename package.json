@@ -13,7 +13,7 @@
 		"prototype": "nx run @primepaw/prototype:dev",
 		"storybook": "nx run @primepaw/ui:storybook",
 		"design-system": "nx run @primepaw/ui:design-system",
-		"lint": "biome ci .",
+		"lint": "biome ci . && node scripts/check-devcontainer.mjs",
 		"format": "biome check --write .",
 		"typecheck": "tsc && nx run-many -t typecheck",
 		"test": "nx run @primepaw/ui:test && nx run-many -t test --exclude=@primepaw/ui",

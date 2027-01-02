@@ -1,0 +1,166 @@
+name: Dev container
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".devcontainer/**"
+      - "scripts/check-devcontainer.mjs"
+      - "package.json"
+      - "pnpm-workspace.yaml"
+      - ".nvmrc"
+      - ".github/workflows/devcontainer.yml"
+  pull_request:
+    paths:
+      - ".devcontainer/**"
+      - "scripts/check-devcontainer.mjs"
+      - "package.json"
+      - "pnpm-workspace.yaml"
+      - ".nvmrc"
+      - ".github/workflows/devcontainer.yml"
+
+concurrency:
+  group: devcontainer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build image
+        run: |
+          start=$(date +%s)
+          docker build -t honey-potter-dev .devcontainer
+          end=$(date +%s)
+          echo "Build time: $((end - start))s"
+          docker images --format 'Image size: {{.Size}}' honey-potter-dev
+      - name: Prepare git worktree
+        run: |
+          worktree="/tmp/honey-potter-worktree"
+          git worktree add --detach "$worktree" HEAD
+          common=$(git -C "$worktree" rev-parse --path-format=absolute --git-common-dir)
+          echo "WORKTREE=$worktree" >> "$GITHUB_ENV"
+          echo "GIT_COMMON=$common" >> "$GITHUB_ENV"
+      - name: Verify tools as non-root uid
+        run: |
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -e CI=true \
+            -e NX_DAEMON=false \
+            -v "$WORKTREE:$WORKTREE" \
+            -v "$GIT_COMMON:$GIT_COMMON" \
+            -w "$WORKTREE" \
+            honey-potter-dev \
+            sh -ec '
+              id
+              node -v
+              which pnpm
+              pnpm --version
+              git status --short
+              gh --version
+              bwrap --version
+              socat -V | head -n 2
+            '
+      - name: Install dependencies
+        id: install
+        run: |
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -e CI=true \
+            -e NX_DAEMON=false \
+            -v "$WORKTREE:$WORKTREE" \
+            -v "$GIT_COMMON:$GIT_COMMON" \
+            -w "$WORKTREE" \
+            honey-potter-dev \
+            pnpm install --frozen-lockfile
+      - name: Lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -e CI=true \
+            -e NX_DAEMON=false \
+            -v "$WORKTREE:$WORKTREE" \
+            -v "$GIT_COMMON:$GIT_COMMON" \
+            -w "$WORKTREE" \
+            honey-potter-dev \
+            pnpm lint
+      - name: Typecheck
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -e CI=true \
+            -e NX_DAEMON=false \
+            -v "$WORKTREE:$WORKTREE" \
+            -v "$GIT_COMMON:$GIT_COMMON" \
+            -w "$WORKTREE" \
+            honey-potter-dev \
+            pnpm typecheck
+      - name: Migrations match schema
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -e CI=true \
+            -e NX_DAEMON=false \
+            -v "$WORKTREE:$WORKTREE" \
+            -v "$GIT_COMMON:$GIT_COMMON" \
+            -w "$WORKTREE" \
+            honey-potter-dev \
+            pnpm db:check
+      - name: Tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -e CI=true \
+            -e NX_DAEMON=false \
+            -v "$WORKTREE:$WORKTREE" \
+            -v "$GIT_COMMON:$GIT_COMMON" \
+            -w "$WORKTREE" \
+            honey-potter-dev \
+            pnpm test
+      - name: Design system matches the UI library
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -e CI=true \
+            -e NX_DAEMON=false \
+            -v "$WORKTREE:$WORKTREE" \
+            -v "$GIT_COMMON:$GIT_COMMON" \
+            -w "$WORKTREE" \
+            honey-potter-dev \
+            sh -ec '
+              pnpm design-system
+              if [ -n "$(git status --porcelain -- design-system)" ]; then
+                echo "::error::design-system/ is out of date with libs/ui. Run pnpm design-system and commit the output."
+                git status --short -- design-system
+                exit 1
+              fi
+            '
+      - name: Smoke test
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -e CI=true \
+            -e NX_DAEMON=false \
+            -v "$WORKTREE:$WORKTREE" \
+            -v "$GIT_COMMON:$GIT_COMMON" \
+            -w "$WORKTREE" \
+            honey-potter-dev \
+            pnpm smoke
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: devcontainer-playwright-report
+          path: /tmp/honey-potter-worktree/playwright-report/
+      - name: Clean up
+        if: always()
+        run: |
+          git worktree remove --force /tmp/honey-potter-worktree || true
+          docker rmi -f honey-potter-dev || true
