@@ -12,8 +12,7 @@
 			"!**/*.md",
 			"!apps/server/drizzle/meta",
 			"!.impeccable",
-			"!design-system",
-			"!.devcontainer/devcontainer-lock.json"
+			"!design-system"
 		]
 	},
 	"css": {
