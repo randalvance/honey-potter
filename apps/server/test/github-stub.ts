@@ -360,7 +360,13 @@ export async function startGitHubStub(
 			server.closeAllConnections();
 			server.close();
 			await once(server, "close");
-			await rm(gitRoot, { recursive: true, force: true });
+			// A git process left running by a push can still be writing here.
+			await rm(gitRoot, {
+				recursive: true,
+				force: true,
+				maxRetries: 10,
+				retryDelay: 100,
+			});
 		},
 	};
 }

@@ -7,6 +7,9 @@ export default defineConfig({
 	testDir: "e2e",
 	forbidOnly: !!process.env.CI,
 	workers: 1,
+	// The accessibility checks in every theme take over 30 seconds, Playwright's
+	// default, on a 4-processor machine. A hung test still fails.
+	timeout: 60_000,
 	reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "list",
 	use: { baseURL: web, trace: "retain-on-failure" },
 	projects: [

@@ -71,8 +71,13 @@ test("stop resolves while a client that never reads holds a large replay", {
 		socket.destroy();
 	});
 	socket.write("GET /api/events?after=0 HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
-	await vi.waitFor(() =>
-		expect(socket.readableLength, "the replay has started").toBeGreaterThan(0),
+	// The first byte of a large replay can take seconds on a slow machine.
+	await vi.waitFor(
+		() =>
+			expect(socket.readableLength, "the replay has started").toBeGreaterThan(
+				0,
+			),
+		{ timeout: 10_000 },
 	);
 
 	const outcome = await Promise.race([
@@ -97,8 +102,13 @@ test("a client that never reads holds the server to a page of memory through a l
 		socket.destroy();
 	});
 	socket.write("GET /api/events?after=0 HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
-	await vi.waitFor(() =>
-		expect(socket.readableLength, "the replay has started").toBeGreaterThan(0),
+	// The first byte of a large replay can take seconds on a slow machine.
+	await vi.waitFor(
+		() =>
+			expect(socket.readableLength, "the replay has started").toBeGreaterThan(
+				0,
+			),
+		{ timeout: 10_000 },
 	);
 	server.db.commit(() => ({ value: undefined, events: burst }));
 
